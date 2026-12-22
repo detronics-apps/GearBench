@@ -17,12 +17,17 @@ test('the key table is ordered and covers the usual shaft sizes', () => {
   }
   // the hub slot is always shallower than the key is tall — the rest sits in
   // the shaft
-  for (const row of KEY_TABLE) assert.ok(row.t2 < row.h, `${row.b}x${row.h}`);
+  for (const row of KEY_TABLE) {
+    assert.ok(row.t2 < row.h, `${row.b}x${row.h}`);
+    // Room above the key, but never so much that it is loose in its slot.
+    const over = row.t1 + row.t2 - row.h;
+    assert.ok(over > 0.15 && over < 0.45, `${row.b}x${row.h}: ${over}`);
+  }
 });
 
 test('keyForBore picks the DIN 6885 row for the bore', () => {
-  assert.deepEqual(keyForBore(20), { b: 6, h: 6, t2: 2.8, standard: true });
-  assert.deepEqual(keyForBore(22), { b: 6, h: 6, t2: 2.8, standard: true }, 'boundaries are inclusive');
+  assert.deepEqual(keyForBore(20), { b: 6, h: 6, t1: 3.5, t2: 2.8, standard: true });
+  assert.deepEqual(keyForBore(22), { b: 6, h: 6, t1: 3.5, t2: 2.8, standard: true }, 'boundaries are inclusive');
   assert.equal(keyForBore(23).b, 8, 'and the next row starts just above');
   assert.equal(keyForBore(10).b, 3);
   assert.equal(keyForBore(1000).standard, false, 'off the end of the table, but still answers');

@@ -19,12 +19,13 @@
 
 import {
   nodeById, geometryOf, gearSpec, widthOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  scaleTrain, setGroup, updateNode, updateShaft, solveTrain, MODEL_VERSION,
+  scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
 import { wrapOutline, standOn } from './wrap.js';
+import { layShaft } from './shaft.js';
 import { toothCapacity, meshForces, shaftForTorque } from './strength.js';
 
 /* ------------------------------------------------------------ bearings -- */
@@ -47,10 +48,13 @@ export const BEARINGS = Object.freeze([
 ]);
 export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Heavy', none: 'None' };
 
-/** The bearing that goes on a shaft: the biggest bore the shaft can step down to. */
-export function bearingFor(shaftD, series = 'standard') {
+/**
+ * The bearing that goes on a shaft: the biggest hole that fits it. With `step`
+ * it has to be smaller than the shaft, so there is an edge for it to sit against.
+ */
+export function bearingFor(shaftD, series = 'standard', step = false) {
   if (series === 'none') return null;
-  const row = [...BEARINGS].reverse().find(([bore]) => bore <= shaftD + 1e-9) || BEARINGS[0];
+  const row = [...BEARINGS].reverse().find(([bore]) => bore <= shaftD + (step ? -1e-9 : 1e-9)) || BEARINGS[0];
   const [D, B] = row[1 + Math.max(0, BEARING_SERIES.indexOf(series))];
   return { series, d: row[0], D, B, exact: Math.abs(row[0] - shaftD) < 1e-9 };
 }
@@ -93,7 +97,8 @@ export function shaftsOf(model, result = null) {
     const exit = SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
     const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
     const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
-    const suggested = suggestedShaft(torque);
+    const step = setting.ends !== 'straight';
+    const suggested = suggestedShaft(torque, step);
     const d = setting.d || suggested;
     return {
       id,
@@ -107,16 +112,24 @@ export function shaftsOf(model, result = null) {
       d,
       suggested,
       dAuto: !setting.d,
-      bearing: bearingFor(d, setting.bearing || 'standard'),
+      bearing: bearingFor(d, setting.bearing || 'standard', step),
       bearingSeries: setting.bearing || 'standard',
+      settings: setting,
     };
   });
 }
 
-/** Next stocked bearing bore that carries the torque, so shaft and bearing agree. */
-export function suggestedShaft(torque) {
-  const wanted = torque === null ? 10 : shaftForTorque(torque);
-  return (BEARINGS.find(([bore]) => bore >= wanted - 1e-9) || [Math.ceil(wanted / 10) * 10])[0];
+/**
+ * A shaft that carries the torque, in sizes bearings come in. The torque leaves
+ * by the thin end, so with a step down it is the end that has to be big enough,
+ * and the middle is the next size up.
+ */
+export function suggestedShaft(torque, step = true) {
+  if (torque === null) return 10;
+  const wanted = shaftForTorque(torque);
+  const i = BEARINGS.findIndex(([bore]) => bore >= wanted - 1e-9);
+  const row = BEARINGS[i < 0 ? -1 : i + (step ? 1 : 0)];
+  return row ? row[0] : Math.ceil(wanted / 10) * 10 + (step ? 10 : 0);
 }
 
 export const shaftOf = (shafts, nodeId) => shafts.find((s) => s.gearIds.includes(nodeId)) || null;
@@ -310,6 +323,10 @@ export function gearboxOf(model, layout, result = null) {
       shaft.reach.top ? { side: 'top', z0: low - wall, z1: low - wall + B } : null,
       shaft.reach.bottom ? { side: 'bottom', z0: high + wall - B, z1: high + wall } : null,
     ].filter(Boolean);
+    shaft.design = layShaft(shaft, own.map(({ id, node, z0, z1, r, internal }) => ({
+      id, z0, z1, r, name: node.name || id, held: !internal && node.kind !== 'planetary',
+      bore: boreSpecOf(node, shaft), material: materialIdOf(model, node),
+    })), { wall });
   }
 
   // One blend for both lines keeps the wall the same thickness round every bend.
@@ -364,7 +381,7 @@ const overlapZ = (a, b) => Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 1e-6;
 
 /** What stops this being built, in the words someone building it would use. */
 function boxProblems({ model, shafts, gears, clearance, wall }) {
-  const problems = [];
+  const problems = shafts.flatMap((shaft) => shaft.design.problems);
   const nameOf = (id) => nodeById(model, id)?.name || id;
 
   for (const shaft of shafts) {
@@ -521,7 +538,7 @@ export function trainStrength(model, result) {
     return parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal'].includes(n.link);
   });
   const input = Object.keys(model.drives || {})[0]?.split('.')[0];
-  const steps = stepsFrom(model, input);
+  const steps = stepsFromInput(model);
 
   const gears = {};
   const thrust = {};
@@ -571,18 +588,3 @@ export function trainStrength(model, result) {
     maxInputTorque: worst && worst[1].use > 0 ? model.inputTorque / worst[1].use : null,
   };
 }
-
-/** How many links away each gear is from the input, so we know who drives whom. */
-function stepsFrom(model, startId) {
-  const steps = {};
-  let edge = startId && nodeById(model, startId) ? [startId] : [model.nodes[0]?.id];
-  for (let n = 0; edge.length; n += 1) {
-    for (const id of edge) steps[id] = n;
-    edge = model.nodes.flatMap((node) => [
-      edge.includes(node.parent) ? node.id : null,
-      edge.includes(node.id) ? node.parent : null,
-    ]).filter((id) => id && !(id in steps));
-  }
-  return steps;
-}
-

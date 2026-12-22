@@ -445,6 +445,21 @@ function teethOfBody(model, node, bodyId) {
   return node.z;
 }
 
+/** How many links away each gear is from the input, so we know who drives whom. */
+export function stepsFromInput(model) {
+  const startId = Object.keys(model.drives || {})[0]?.split('.')[0];
+  const steps = {};
+  let edge = startId && nodeById(model, startId) ? [startId] : [model.nodes[0]?.id];
+  for (let n = 0; edge.length; n += 1) {
+    for (const id of edge) steps[id] = n;
+    edge = model.nodes.flatMap((node) => [
+      edge.includes(node.parent) ? node.id : null,
+      edge.includes(node.id) ? node.parent : null,
+    ]).filter((id) => id && !(id in steps));
+  }
+  return steps;
+}
+
 /* --------------------------------------------------------------- solver -- */
 
 /**
@@ -699,7 +714,7 @@ export function scaleTrain(model, factor) {
     scale(node, ['m', 'width', 'distance']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
   }
-  for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d']);
+  for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW']);
   return next;
 }
 
@@ -745,6 +760,14 @@ export function toggleGround(model, bodyId) {
 /** Which sides of the box a shaft can come out of, and how heavy its bearings are. */
 export const SHAFT_EXITS = ['none', 'top', 'bottom', 'both'];
 export const BEARING_SERIES = ['light', 'standard', 'heavy', 'none'];
+/** How a shaft is made and what holds things on it. Left out, js/shaft.js decides. */
+const SHAFT_CHOICES = {
+  ends: ['straight'],                  // no step down for the bearings
+  stop: ['top', 'bottom', 'none'],     // which side the end stop is
+  hold: ['collar', 'ring', 'none'],    // what keeps the gears against it
+  tailFix: ['plain', 'keyway'],        // what is cut into an end that sticks out
+  fixed: ['top', 'bottom'],            // the bearing that may not slide
+};
 
 /** A usable length from an untrusted value, or 0 for "not set". */
 const positive = (value) => (Number(value) > 0 && Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -844,6 +867,8 @@ export function migrateTrain(incoming) {
       ...(positive(raw.d) ? { d: positive(raw.d) } : {}),
       ...(SHAFT_EXITS.includes(raw.exit) ? { exit: raw.exit } : {}),
       ...(BEARING_SERIES.includes(raw.bearing) ? { bearing: raw.bearing } : {}),
+      ...Object.fromEntries(Object.entries(SHAFT_CHOICES).filter(([key, allowed]) => allowed.includes(raw[key])).map(([key]) => [key, raw[key]])),
+      ...Object.fromEntries(['tail', 'stopD', 'stopW'].filter((key) => positive(raw[key])).map((key) => [key, positive(raw[key])])),
     };
   }
 

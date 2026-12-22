@@ -17,16 +17,19 @@
 
 import { gearGeometry, involute, tangentialForce, pitchLineVelocity, DEG } from './gearmath.js';
 
-/** Working (not breaking) bending stress for a gear tooth, MPa. Indicative. */
+/**
+ * Working (not breaking) stresses, MPa. Indicative. `sigma` is a tooth bending,
+ * `crush` the side of a keyway being pushed on.
+ */
 export const MATERIALS = {
-  steel: { id: 'steel', label: 'Steel (C45)', sigma: 140, note: 'The ordinary choice for a machined gear.' },
-  hardened: { id: 'hardened', label: 'Hardened steel', sigma: 300, note: 'Case-hardened. What car gearboxes use.' },
-  iron: { id: 'iron', label: 'Cast iron', sigma: 50, note: 'Quiet and cheap, but it hates shock.' },
-  bronze: { id: 'bronze', label: 'Bronze', sigma: 60, note: 'Runs well against steel.' },
-  aluminium: { id: 'aluminium', label: 'Aluminium (6082)', sigma: 60, note: 'Light. The teeth wear quickly.' },
-  pom: { id: 'pom', label: 'Acetal (POM)', sigma: 25, note: 'Runs dry and quiet, at light loads.' },
-  nylon: { id: 'nylon', label: 'Nylon', sigma: 20, note: 'Tough and forgiving. Swells when damp.' },
-  pla: { id: 'pla', label: '3D-printed PLA', sigma: 12, note: 'Layer direction matters more than this number does.' },
+  steel: { id: 'steel', label: 'Steel (C45)', sigma: 140, crush: 100, note: 'The ordinary choice for a machined gear.' },
+  hardened: { id: 'hardened', label: 'Hardened steel', sigma: 300, crush: 100, note: 'Case-hardened. What car gearboxes use.' },
+  iron: { id: 'iron', label: 'Cast iron', sigma: 50, crush: 50, note: 'Quiet and cheap, but it hates shock.' },
+  bronze: { id: 'bronze', label: 'Bronze', sigma: 60, crush: 40, note: 'Runs well against steel.' },
+  aluminium: { id: 'aluminium', label: 'Aluminium (6082)', sigma: 60, crush: 40, note: 'Light. The teeth wear quickly.' },
+  pom: { id: 'pom', label: 'Acetal (POM)', sigma: 25, crush: 15, note: 'Runs dry and quiet, at light loads.' },
+  nylon: { id: 'nylon', label: 'Nylon', sigma: 20, crush: 10, note: 'Tough and forgiving. Swells when damp.' },
+  pla: { id: 'pla', label: '3D-printed PLA', sigma: 12, crush: 8, note: 'Layer direction matters more than this number does.' },
 };
 export const materialOf = (id) => MATERIALS[id] || MATERIALS.steel;
 

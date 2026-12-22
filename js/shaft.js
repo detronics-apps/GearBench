@@ -1,0 +1,289 @@
+/**
+ * One shaft, from end to end: its steps, its keyways, and what goes on it. Pure.
+ *
+ * A shaft is not a rod, and the reason is assembly. Everything on it has to
+ * slide on from one end and stop somewhere. So it is thickest at one place — the
+ * end stop, a flange turned out of the shaft itself — and never gets thicker
+ * again on the way out to either end:
+ *
+ *   bearing seat | gap | end stop | gear seat … collar … | bearing seat | end
+ *
+ * The gears slide on from the free side, up against the stop, and a collar or a
+ * ring keeps them there. A step down at each end gives the bearing an edge to
+ * sit against. Splines run on from the last gear to the free side, because a
+ * cutter has to come out somewhere and the gears have to go on over them.
+ *
+ * Nothing here is typed in twice: it is all worked out from the gears on the
+ * shaft and where js/gearbox.js put them. z is along the shaft, as it is there.
+ * The top of the box is small z.
+ */
+
+import { resolveBore, keyForBore } from './bore.js';
+import { shaftForTorque, materialOf } from './strength.js';
+
+export const STOPS = ['top', 'bottom', 'none'];
+export const HOLDS = ['collar', 'ring', 'none'];
+export const HOLD_LABEL = { collar: 'Collar', ring: 'Snap ring', none: 'Nothing', screw: 'End screw' };
+
+/** Set collars, DIN 705: hole, outside, width. Slides on, held by a grub screw. */
+export const COLLARS = Object.freeze([
+  [3, 7, 5], [4, 8, 5], [5, 10, 6], [6, 12, 8], [8, 16, 8], [10, 20, 10], [12, 22, 12], [15, 25, 12],
+  [16, 28, 12], [20, 32, 14], [25, 40, 16], [30, 45, 16], [35, 56, 16], [40, 63, 18], [45, 70, 18],
+  [50, 80, 18], [60, 90, 20], [70, 100, 20], [80, 110, 22],
+]);
+
+/** Snap rings, DIN 471: shaft, ring thickness, diameter at the bottom of the groove. */
+export const SNAP_RINGS = Object.freeze([
+  [3, 0.4, 2.8], [4, 0.4, 3.8], [5, 0.6, 4.8], [6, 0.7, 5.7], [8, 0.8, 7.6], [10, 1, 9.6], [12, 1, 11.5],
+  [15, 1, 14.3], [17, 1, 16.2], [20, 1.2, 19], [25, 1.2, 23.9], [30, 1.5, 28.6], [35, 1.5, 33],
+  [40, 1.75, 37.5], [45, 1.75, 42.5], [50, 2, 47], [55, 2, 52], [60, 2, 57], [65, 2.5, 62], [70, 2.5, 67],
+  [75, 2.5, 72], [80, 2.5, 76.5], [90, 3, 86.5], [100, 3, 96.5],
+]);
+
+/** Lengths parallel keys are sold in. */
+const KEY_LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 50, 56, 63, 70, 80, 90, 100, 110, 125, 140, 160, 180, 200];
+
+/** The table row for a size, or the next one up, scaled for anything past the end. */
+function sized(table, d) {
+  const row = table.find(([bore]) => bore >= d - 1e-9) || table[table.length - 1];
+  return { row, exact: Math.abs(row[0] - d) < 1e-9 };
+}
+export function collarFor(d) {
+  const { row: [bore, D, w], exact } = sized(COLLARS, d);
+  return { D: Math.max(D, exact ? D : d + (D - bore)), w, exact };
+}
+export function snapRingFor(d) {
+  const { row: [bore, s, groove], exact } = sized(SNAP_RINGS, d);
+  return { s, groove: exact ? groove : d * (groove / bore), exact };
+}
+
+const half = (value) => Math.round(value * 2) / 2;
+
+/**
+ * The key for one gear: the longest stocked one that stays inside the hub.
+ * `depth` is how far the slot goes into the shaft, which is the deeper of the two.
+ */
+export function keyFor(bore, width) {
+  if (bore.type !== 'keyway' && bore.type !== 'keyway2') return null;
+  const table = keyForBore(bore.diameter);
+  const room = Math.max(1, width - 2);
+  const length = [...KEY_LENGTHS].reverse().find((l) => l <= room) ?? room;
+  // A slot somebody made wider takes a key of the same proportions.
+  const k = bore.slotWidth / table.b;
+  return { width: bore.slotWidth, height: table.h * k, depth: table.t1 * k, length, count: bore.count };
+}
+
+/**
+ * The torque a key can pass on before its side is crushed, N·m. The side of the
+ * key standing up in the hub is what pushes, and the rounded ends do not count.
+ */
+export const keyTorque = (key, d, material) => (key.count * materialOf(material).crush
+  * d * (key.height - key.depth) * Math.max(0, key.length - key.width)) / 2000;
+
+/**
+ * Lay out one shaft.
+ *
+ * @param {object} shaft  from `shaftsOf`, with `z0 z1 reach bearings` filled in
+ * @param {Array}  gears  what sits on it: `{ id, name, z0, z1, bore, r, held }`,
+ *                        `bore` in the form js/bore.js takes, `held` false for a
+ *                        ring gear, which is a cup and has no hole
+ * @param {{wall:number}} box
+ */
+export function layShaft(shaft, gears, { wall }) {
+  const set = shaft.settings || {};
+  const own = [...gears].sort((a, b) => a.z0 - b.z0);
+  const first = own[0];
+  const last = own[own.length - 1];
+  const d = shaft.d;
+  const seat = shaft.bearing?.d ?? d;
+  const inWall = shaft.bearing?.B ?? wall;
+
+  const bores = Object.fromEntries(own.filter((g) => g.held).map((g) => [g.id, resolveBore(g.bore)]));
+  const splines = Object.values(bores).filter((b) => b.type === 'spline');
+  const spline = splines[0] || null;
+  // The teeth of a spline stand out from the shaft, so everything has to clear them.
+  const body = spline ? Math.max(d, spline.majorDiameter) : d;
+
+  const problems = [];
+  const parts = [];
+  const cuts = [];
+
+  /* -- which way things slide on ------------------------------------------ */
+
+  // Held at one end only, the gear has to go on from the other.
+  const only = shaft.reach.top === shaft.reach.bottom ? null : shaft.reach.top ? 'top' : 'bottom';
+  const stop = STOPS.includes(set.stop) ? set.stop : only || 'top';
+  const edge = {
+    top: shaft.reach.top ? shaft.z0 + inWall : first.z0,
+    bottom: shaft.reach.bottom ? shaft.z1 - inWall : last.z1,
+  };
+  const room = { top: first.z0 - edge.top, bottom: edge.bottom - last.z1 };
+  // Something sitting against a gear on one side, `w` wide.
+  const beside = (side, w) => (side === 'top' ? { z0: first.z0 - w, z1: first.z0 } : { z0: last.z1, z1: last.z1 + w });
+
+  let flange = null;
+  if (stop !== 'none') {
+    const D = Math.max(set.stopD || half(body * 1.3 + 1), body + 1);
+    const wanted = set.stopW || Math.max(2, half(d * 0.2));
+    const w = shaft.reach[stop] ? Math.min(wanted, Math.max(0.5, room[stop] - 0.5)) : wanted;
+    flange = { kind: 'stop', side: stop, D, ...beside(stop, w) };
+    if (shaft.reach[stop] && room[stop] < 1.5) {
+      problems.push({ level: 'warn', text: `${shaft.name}: there is only ${mm(room[stop])} between the bearing and the gear, which is too little for an end stop. Leave more gap beside the gears.` });
+    }
+  }
+
+  const holdOn = (side) => {
+    const collar = collarFor(body);
+    const ring = snapRingFor(body);
+    if (!shaft.reach[side]) return { kind: 'screw', side, D: half(body * 1.5), ...beside(side, 2) };
+    const kind = HOLDS.includes(set.hold) ? set.hold
+      : collar.w <= room[side] - 0.5 ? 'collar' : ring.s + 1 <= room[side] ? 'ring' : 'none';
+    if (kind === 'none') return null;
+    if (kind === 'ring') return { kind, side, D: body * 1.12, groove: ring.groove, ...beside(side, ring.s) };
+    if (collar.w > room[side]) {
+      problems.push({ level: 'warn', text: `${shaft.name}: the collar is ${mm(collar.w)} wide and there is ${mm(Math.max(0, room[side]))} for it. Use a snap ring, or leave more gap beside the gears.` });
+    }
+    return { kind, side, D: collar.D, exact: collar.exact, ...beside(side, collar.w) };
+  };
+  const holders = ['top', 'bottom'].filter((side) => side !== stop).map(holdOn).filter(Boolean);
+  const loose = holders.length < (stop === 'none' ? 2 : 1);
+
+  /* -- the steps ----------------------------------------------------------- */
+
+  const out = (side) => shaft.exit === side || shaft.exit === 'both';
+  const tail = set.tail || Math.max(8, Math.round(seat * 2.5));
+  const steps = [];
+  const step = (kind, z0, z1, D, extra = {}) => { if (z1 - z0 > 1e-6) steps.push({ kind, z0, z1, d: D, ...extra }); };
+
+  if (shaft.reach.top) {
+    if (out('top')) step('end', shaft.z0 - tail, shaft.z0, seat, { side: 'top' });
+    step('bearing', shaft.z0, edge.top, seat, { side: 'top' });
+  }
+  const from = Math.min(edge.top, flange?.side === 'top' ? flange.z0 : Infinity);
+  const to = Math.max(edge.bottom, flange?.side === 'bottom' ? flange.z1 : -Infinity);
+  const seats = (a, b) => step(spline ? 'spline' : 'seat', a, b, body, spline ? { spline } : {});
+  if (flange?.side === 'top') {
+    step('gap', from, flange.z0, d);
+    step('stop', flange.z0, flange.z1, flange.D);
+    seats(flange.z1, to);
+  } else if (flange) {
+    seats(from, flange.z0);
+    step('stop', flange.z0, flange.z1, flange.D);
+    step('gap', flange.z1, to, d);
+  } else seats(from, to);
+  if (shaft.reach.bottom) {
+    step('bearing', edge.bottom, shaft.z1, seat, { side: 'bottom' });
+    if (out('bottom')) step('end', shaft.z1, shaft.z1 + tail, seat, { side: 'bottom' });
+  }
+
+  /* -- what is cut into it ------------------------------------------------- */
+
+  for (const gear of own) {
+    const bore = bores[gear.id];
+    const key = bore && keyFor(bore, gear.z1 - gear.z0);
+    if (!key) continue;
+    const middle = (gear.z0 + gear.z1) / 2;
+    cuts.push({ kind: 'key', for: gear.id, d, ...key, z0: middle - key.length / 2, z1: middle + key.length / 2 });
+  }
+  const endKey = (set.tailFix || (seat >= 6 ? 'keyway' : 'plain')) === 'keyway';
+  for (const end of steps.filter((s) => s.kind === 'end')) {
+    if (!endKey) continue;
+    const key = keyFor(resolveBore({ type: 'keyway', diameter: seat }), end.z1 - end.z0);
+    // Clear of the wall, open to nobody: a little in from the very end.
+    const z0 = end.side === 'top' ? end.z0 + 1 : end.z1 - 1 - key.length;
+    cuts.push({ kind: 'key', for: 'end', side: end.side, d: seat, ...key, z0, z1: z0 + key.length });
+  }
+  for (const h of holders) {
+    if (h.kind === 'ring') cuts.push({ kind: 'groove', z0: h.z0, z1: h.z1, d: h.groove });
+    if (h.kind === 'screw') cuts.push({ kind: 'thread', side: h.side, z0: h.side === 'top' ? first.z0 : last.z1, z1: h.side === 'top' ? first.z0 : last.z1, d: Math.max(2, Math.round(d * 0.4)) });
+  }
+
+  /* -- what goes on it, from the top of the box down ----------------------- */
+
+  for (const b of shaft.bearings) parts.push({ kind: 'bearing', side: b.side, z0: b.z0, z1: b.z1, d: seat, D: shaft.bearing.D, B: shaft.bearing.B });
+  own.forEach((gear, i) => {
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held });
+    const next = own[i + 1];
+    if (next && next.z0 - gear.z1 > 0.5) {
+      parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: body, D: half(body * 1.3 + 1) });
+    }
+  });
+  for (const h of holders) parts.push({ kind: h.kind, side: h.side, z0: h.z0, z1: h.z1, d: body, D: h.D, exact: h.exact });
+  if (flange) parts.push({ kind: 'stop', side: flange.side, z0: flange.z0, z1: flange.z1, d, D: flange.D });
+  parts.sort((a, b) => a.z0 + a.z1 - b.z0 - b.z1);
+  parts.forEach((part, i) => { part.n = i + 1; });
+
+  /* -- what is wrong with it ----------------------------------------------- */
+
+  if (loose) problems.push({ level: 'info', text: `${shaft.name}: nothing keeps the gears from sliding back off. Add a collar or a snap ring, or press them on.` });
+  if (spline && splines.length < Object.keys(bores).length) {
+    problems.push({ level: 'warn', text: `${shaft.name}: one gear is on splines and another is not. The splines stand ${mm((body - d) / 2)} proud of the shaft, so the other gear cannot slide over them. Give every gear on this shaft the same fixing.` });
+  }
+  const T = shaft.torque || 0;
+  const need = shaftForTorque(T);
+  if (steps.some((s) => s.kind === 'end') && seat < need - 0.05) {
+    problems.push({ level: 'warn', text: `${shaft.name}: the ends are ${mm(seat)} thick and carry ${Number(T.toPrecision(3))} N·m. They should be at least ${mm(Math.ceil(need * 2) / 2)}. Use a thicker shaft.` });
+  }
+  const keys = cuts.filter((c) => c.kind === 'key').map((cut) => {
+    const gear = own.find((g) => g.id === cut.for);
+    return { ...cut, torque: keyTorque(cut, cut.d, gear?.material || 'steel') };
+  });
+  const weak = keys.filter((k) => k.for !== 'end' && T > k.torque).sort((a, b) => a.torque - b.torque)[0];
+  if (weak) {
+    problems.push({ level: 'warn', text: `${shaft.name}: the key in ${own.find((g) => g.id === weak.for).name} would be crushed. It can pass on about ${Number(weak.torque.toPrecision(2))} N·m and the shaft carries ${Number(T.toPrecision(3))}. Use two keys, a wider gear or splines.` });
+  }
+
+  const z0 = steps[0].z0;
+  const z1 = steps[steps.length - 1].z1;
+  return {
+    steps, cuts, parts, keys, problems, stop, body, seat, spline,
+    z0, z1, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)),
+    order: assembly({ shaft, parts, cuts, stop, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)) }),
+  };
+}
+
+const mm = (value) => `${Number(value.toFixed(1))} mm`;
+
+/** What a part is called on a parts list or beside a number on the drawing. */
+export function partLabel(part) {
+  const size = (v) => Number(v.toFixed(1));
+  switch (part.kind) {
+    case 'bearing': return `Bearing ${size(part.d)} × ${size(part.D)} × ${size(part.B)}`;
+    case 'gear': return part.name;
+    case 'spacer': return `Spacer ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
+    case 'collar': return `Collar ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
+    case 'ring': return `Snap ring for ${size(part.d)} mm`;
+    case 'screw': return 'End screw and washer';
+    case 'stop': return `End stop Ø${size(part.D)}, part of the shaft`;
+    default: return part.kind;
+  }
+}
+
+/** The order it goes together in, as instructions. */
+function assembly({ shaft, parts, cuts, stop, length, thickest }) {
+  const free = stop === 'top' ? 'bottom' : 'top';
+  const out = [`Turn the shaft from ${Math.ceil(thickest)} mm bar, ${Number(length.toFixed(1))} mm long.`];
+  const row = parts.filter((p) => !['bearing', 'stop'].includes(p.kind));
+  // Nearest the stop goes on first.
+  if (stop === 'bottom') row.reverse();
+  row.forEach((part, i) => {
+    if (part.kind === 'gear') {
+      const key = cuts.find((c) => c.for === part.id);
+      if (key) out.push(`Put ${key.count > 1 ? 'both keys' : 'the key'} for ${part.name} in ${key.count > 1 ? 'their slots' : 'its slot'}: ${[key.width, key.height, key.length].map((v) => Number(v.toFixed(1))).join(' × ')} mm.`);
+      out.push(`Slide ${part.name} on from the ${free}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
+    } else if (part.kind === 'spacer') out.push(`Slide the ${Number((part.z1 - part.z0).toFixed(1))} mm spacer up against it.`);
+    else if (part.kind === 'collar') out.push('Slide the collar up tight and turn its grub screw in.');
+    else if (part.kind === 'ring') out.push('Snap the ring into its groove.');
+    else if (part.kind === 'screw') out.push('Screw the washer onto the end.');
+  });
+  const bearings = parts.filter((p) => p.kind === 'bearing').length;
+  if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
+  if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');
+  return out;
+}
+
+/** The outside line of the bare shaft, for drawing and cutting: x along it, y out from its middle. */
+export function shaftOutline({ steps }) {
+  const top = steps.flatMap((s) => [{ x: s.z0, y: s.d / 2 }, { x: s.z1, y: s.d / 2 }]);
+  return [...top, ...[...top].reverse().map(({ x, y }) => ({ x, y: -y }))];
+}

@@ -28,26 +28,28 @@ export const BORE_TYPES = {
  * Parallel keys to DIN 6885-1 / ISO 773, by shaft diameter.
  *
  * `b` is the key width, `h` its height, `t2` how deep the slot goes into the
- * hub — measured out from the bore surface, which is what this module needs.
+ * hub, measured out from the bore surface, and `t1` how deep it goes into the
+ * shaft, measured in. Together they are a little more than `h`, so the key never
+ * bottoms out.
  * `upTo` is the largest shaft the row covers.
  */
 export const KEY_TABLE = Object.freeze([
-  { upTo: 8, b: 2, h: 2, t2: 1.0 },
-  { upTo: 10, b: 3, h: 3, t2: 1.4 },
-  { upTo: 12, b: 4, h: 4, t2: 1.8 },
-  { upTo: 17, b: 5, h: 5, t2: 2.3 },
-  { upTo: 22, b: 6, h: 6, t2: 2.8 },
-  { upTo: 30, b: 8, h: 7, t2: 3.3 },
-  { upTo: 38, b: 10, h: 8, t2: 3.3 },
-  { upTo: 44, b: 12, h: 8, t2: 3.3 },
-  { upTo: 50, b: 14, h: 9, t2: 3.8 },
-  { upTo: 58, b: 16, h: 10, t2: 4.3 },
-  { upTo: 65, b: 18, h: 11, t2: 4.4 },
-  { upTo: 75, b: 20, h: 12, t2: 4.9 },
-  { upTo: 85, b: 22, h: 14, t2: 5.4 },
-  { upTo: 95, b: 25, h: 14, t2: 5.4 },
-  { upTo: 110, b: 28, h: 16, t2: 6.4 },
-  { upTo: 130, b: 32, h: 18, t2: 7.4 },
+  { upTo: 8, b: 2, h: 2, t1: 1.2, t2: 1.0 },
+  { upTo: 10, b: 3, h: 3, t1: 1.8, t2: 1.4 },
+  { upTo: 12, b: 4, h: 4, t1: 2.5, t2: 1.8 },
+  { upTo: 17, b: 5, h: 5, t1: 3, t2: 2.3 },
+  { upTo: 22, b: 6, h: 6, t1: 3.5, t2: 2.8 },
+  { upTo: 30, b: 8, h: 7, t1: 4, t2: 3.3 },
+  { upTo: 38, b: 10, h: 8, t1: 5, t2: 3.3 },
+  { upTo: 44, b: 12, h: 8, t1: 5, t2: 3.3 },
+  { upTo: 50, b: 14, h: 9, t1: 5.5, t2: 3.8 },
+  { upTo: 58, b: 16, h: 10, t1: 6, t2: 4.3 },
+  { upTo: 65, b: 18, h: 11, t1: 7, t2: 4.4 },
+  { upTo: 75, b: 20, h: 12, t1: 7.5, t2: 4.9 },
+  { upTo: 85, b: 22, h: 14, t1: 9, t2: 5.4 },
+  { upTo: 95, b: 25, h: 14, t1: 9, t2: 5.4 },
+  { upTo: 110, b: 28, h: 16, t1: 10, t2: 6.4 },
+  { upTo: 130, b: 32, h: 18, t1: 11, t2: 7.4 },
 ]);
 
 /**
@@ -60,7 +62,7 @@ export function keyForBore(diameter) {
   if (!Number.isFinite(d) || d <= 0) return null;
   const row = KEY_TABLE.find((entry) => d <= entry.upTo) || KEY_TABLE[KEY_TABLE.length - 1];
   return {
-    b: row.b, h: row.h, t2: row.t2,
+    b: row.b, h: row.h, t1: row.t1, t2: row.t2,
     standard: d <= KEY_TABLE[KEY_TABLE.length - 1].upTo && d > 6,
   };
 }
