@@ -38,8 +38,9 @@ test('every part of every preset builds, keeps to its box and has a key of its o
 });
 
 test('slanted teeth still fit each other at every height', () => {
+  let tried = 0;
   for (const helix of ['helical', 'double']) for (const [id, model] of Object.entries(all)) {
-    const cut = { ...model, defaults: { ...model.defaults, helix, betaDeg: 20 }, nodes: model.nodes.map(({ helix: h, betaDeg, ...n }) => n) };
+    const cut = { ...model, nodes: model.nodes.map((n) => (n.kind === 'gear' && !n.chain ? { ...n, helix, betaDeg: 20 } : n)) };
     const { layout, result, box } = laid(cut);
     const { angles } = trainPhases(cut, layout, result.speeds, 0.9);
     for (const node of cut.nodes.filter((n) => n.link === 'mesh' || n.link === 'internal')) {
@@ -49,6 +50,9 @@ test('slanted teeth still fit each other at every height', () => {
       const middle = (a.z0 + a.z1) / 2;
       const at = (g, z) => angles[g.id] + twistAt(g.geometry, g.width, handOf(cut, g.node))(z - g.z0);
       const theta = Math.atan2(b.y - a.y, b.x - a.x);
+      assert.equal(a.geometry.betaDeg, 20);
+      assert.ok(Math.abs(at(a, a.z0) - angles[a.id]) > 0.01, 'this is a straight gear');
+      tried += 1;
       for (const z of [-0.4, 0, 0.45]) {
         const h = middle + z * Math.min(a.width, b.width);
         const error = meshError({ zDriver: a.node.z, zDriven: b.node.z, theta, driverAngle: at(a, h), drivenAngle: at(b, h), internal: node.link === 'internal' });
@@ -56,6 +60,7 @@ test('slanted teeth still fit each other at every height', () => {
       }
     }
   }
+  assert.ok(tried > 15);
 });
 
 test('the list to print has each shape once and nothing you would buy', () => {
