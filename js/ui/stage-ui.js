@@ -66,6 +66,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   let panning = false;
   let camera = { zoom: 1, dx: 0, dy: 0 };
   let cameraTool = null;
+  let pictured = null;
   let satellites = null;
   let said = null;
 
@@ -76,12 +77,16 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     on = interactiveOn(state);
     document.documentElement.toggleAttribute('data-interactive', on);
     if (!on) { open = null; sheet.close(); clear(chrome); return null; }
-    if (cameraTool !== state.tool) { camera = { zoom: 1, dx: 0, dy: 0 }; cameraTool = state.tool; open = null; }
+    if (cameraTool !== state.tool) open = null;
+    // A different picture starts from the whole of it.
+    const picture = `${state.tool}:${state.view.main}`;
+    if (pictured !== picture) { camera = { zoom: 1, dx: 0, dy: 0 }; pictured = picture; }
+    cameraTool = state.tool;
 
     const w = Math.max(200, stage.clientWidth);
     const h = Math.max(200, stage.clientHeight);
-    // The top view sits bottom right, so the gears are centred in what it leaves.
-    const above = state.view.topView !== 'off' && ['train', 'gear'].includes(state.tool);
+    // The small window sits bottom right, so the big one is centred in what it leaves.
+    const above = state.view.inset === 'open' && tools.find((t) => t.meta.id === state.tool)?.meta.views;
     const side = landscape(w, h);
     const right = side ? (above ? Math.min(260, w * 0.5) + EDGE : EDGE) : 8;
     const bottom = EDGE + (above && !side ? Math.min(h * 0.28, 200) + 40 : 0);
@@ -89,7 +94,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     return { width: free.w, height: free.h };
   }
 
-  const drawing = () => stage.querySelector('.train-svg, .gear-svg');
+  const drawing = () => stage.querySelector(':scope > svg');
 
   /** Point the drawing's viewBox at what the camera sees. */
   function look() {
@@ -229,9 +234,9 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
       ]),
       el('div', { class: 'stage-ui__cluster stage-ui__cluster--br' }, [
         round('pan', 'Drag to move the view', () => { panning = !panning; render(); }, { pressed: panning, key: 'pan' }),
-        round('zoomIn', 'Zoom in', () => zoomMiddle(1.3)),
-        round('zoomOut', 'Zoom out', () => zoomMiddle(1 / 1.3)),
-        round('home', 'Show it all', () => { camera = { zoom: 1, dx: 0, dy: 0 }; look(); }, { key: 'home' }),
+        round('zoomIn', 'Zoom in', () => (touch.camera ? touch.camera.zoom(1.3) : zoomMiddle(1.3))),
+        round('zoomOut', 'Zoom out', () => (touch.camera ? touch.camera.zoom(1 / 1.3) : zoomMiddle(1 / 1.3))),
+        round('home', 'Show it all', () => { camera = { zoom: 1, dx: 0, dy: 0 }; touch.camera?.home(); look(); }, { key: 'home' }),
       ]),
       el('div', { class: 'stage-ui__cluster stage-ui__cluster--bl' }, [
         state.tool === 'gear' ? null : round(running ? 'pause' : 'play', running ? 'Pause' : 'Play', () => update((draft) => { draft.view.animate = !running; }), { key: 'play' }),
@@ -285,6 +290,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   const fingers = new Map();
   let pinch = null;
   let drag = null;
+  let dragged = false;
 
   const span = ([a, b]) => Math.hypot(a.x - b.x, a.y - b.y);
   const middle = ([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -292,7 +298,8 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   // Capturing, so a second finger or the hand tool is dealt with before the
   // drawing under it hears that somebody wants to swing a gear.
   stage.addEventListener('pointerdown', (event) => {
-    if (!on || event.target.closest('.top-view')) return;
+    if (!on || event.target.closest('.inset, .inset-tab')) return;
+    dragged = false;
     fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (fingers.size === 2) {
       window.dispatchEvent(new Event('pointercancel'));       // let go of any gear
@@ -320,6 +327,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
       const dy = event.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < TAP_SLOP) return;
       drag = { x: event.clientX, y: event.clientY, moved: true };
+      dragged = true;
       pan(dx, dy);
       look();
     }
@@ -338,6 +346,11 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
+
+  // Letting go after moving the view is not a tap on whatever is under it.
+  stage.addEventListener('click', (event) => {
+    if (on && dragged) { dragged = false; event.stopPropagation(); }
+  }, true);
 
   stage.addEventListener('wheel', (event) => {
     if (!on) return;

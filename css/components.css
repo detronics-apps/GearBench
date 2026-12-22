@@ -587,23 +587,55 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   left: calc(var(--space-2) * -1 - 1px); background: var(--border);
 }
 
-/* --- The gearbox from above --------------------------------------------- *
- * In the bottom right-hand corner of the drawing it belongs to. */
+/* --- The small window --------------------------------------------------- *
+ * In the bottom right-hand corner of the big one. The whole picture is the
+ * button that swaps them; js/ui/views.js. */
 
-.viewport__stage > .top-view {
+.viewport__stage > .inset {
   width: auto; max-width: 100%; margin: 0; align-self: flex-end; margin-left: auto; flex: 0 0 auto;
   border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--panel); overflow: hidden;
 }
-.viewport__stage > .top-view--big { margin: 0 auto; }
-.top-view svg { display: block; max-width: 100%; margin: 0 auto; }
-.top-view figcaption {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
-  padding: var(--space-1) var(--space-2);
+.inset__swap {
+  display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; cursor: pointer;
+}
+.inset__swap:hover { background: var(--panel-2); }
+.inset__swap:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.inset__swap > * { display: block; max-width: 100%; margin: 0 auto; pointer-events: none; }
+.inset figcaption {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding-left: var(--space-3);
   border-top: 1px solid var(--border);
   font-size: 11px; color: var(--text-faint);
 }
+.inset__down {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 32px;
+  border: 0; background: none; color: var(--text-dim); cursor: pointer;
+}
+.inset__down:hover { background: var(--panel-2); color: var(--text); }
+.viewport__stage > .inset-tab {
+  width: auto; margin: 0 0 0 auto; align-self: flex-end; flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-height: 34px; padding: 0 var(--space-3);
+  border: 1px solid var(--border); border-radius: 999px; background: var(--panel);
+  color: var(--text-dim); font: 600 12px/1 var(--font); cursor: pointer;
+}
+.viewport__stage > .inset-tab:hover { border-color: var(--accent); color: var(--text); }
 .top-shaft { cursor: pointer; }
+
+.viewport__stage > .view-tools {
+  position: absolute; top: var(--space-2); right: var(--space-2); width: auto;
+  display: flex; align-items: center; gap: 2px; padding: 2px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.view-tools__btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
+  border: 0; border-radius: 999px; background: none; color: var(--text-dim); cursor: pointer;
+}
+.view-tools__btn:hover { background: var(--panel-2); color: var(--text); }
+.view-tools__now { min-width: 38px; text-align: center; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+svg.is-zoomed { cursor: grab; touch-action: none; }
 
 /* --- The wear map ------------------------------------------------------- */
 

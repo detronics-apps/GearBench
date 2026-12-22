@@ -39,7 +39,8 @@ import { el } from './dom.js';
 
 export function capDiagramScale(host) {
   for (const node of host.querySelectorAll('svg[viewBox]')) {
-    const width = Number(node.getAttribute('viewBox').split(/\s+/)[2]);
+    // A zoomed drawing keeps its full size in `home`; it is that size on screen.
+    const width = Number((node.dataset.home || node.getAttribute('viewBox')).split(/\s+/)[2]);
     if (Number.isFinite(width) && width > 0) node.style.maxWidth = `${Math.round(width)}px`;
   }
 }

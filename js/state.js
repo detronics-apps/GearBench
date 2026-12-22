@@ -18,6 +18,7 @@
 import { createTrain, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { MATERIALS } from './strength.js';
+import { VIEWS, INSETS, pickViews } from './views.js';
 
 const KEY = 'gear-bench';
 export const STATE_VERSION = 3;
@@ -81,7 +82,11 @@ export const defaults = () => ({
     showLabels: true,
     showGrid: true,
     showBox: true,
-    topView: 'small',      // small | big | off
+    // Which drawing is big, which is in the corner, and whether the corner one
+    // is open, put away at the bottom, or off. See js/views.js.
+    main: 'gears',
+    small: 'box',
+    inset: 'open',
     animate: true,
     speed: 1,
   },
@@ -172,7 +177,7 @@ export function migrate(incoming) {
       showLabels: bool(incoming.view?.showLabels, base.view.showLabels),
       showGrid: bool(incoming.view?.showGrid, base.view.showGrid),
       showBox: bool(incoming.view?.showBox, base.view.showBox),
-      topView: oneOf(incoming.view?.topView, ['small', 'big', 'off'], base.view.topView),
+      ...viewsFrom(incoming.view, base.view),
       animate: bool(incoming.view?.animate, base.view.animate),
       speed: Math.max(0.05, Math.min(8, number(incoming.view?.speed, base.view.speed))),
     },
@@ -187,6 +192,16 @@ export function migrate(incoming) {
       locked: sectionFlags(incoming.ui?.locked),
       quickStartSeen: bool(incoming.ui?.quickStartSeen, base.ui.quickStartSeen),
     },
+  };
+}
+
+/** Before the drawings could swap there was one `topView`: small, big or off. */
+function viewsFrom(incoming, base) {
+  const old = incoming?.topView;
+  const wanted = old === 'big' ? { main: 'box', small: 'gears' } : incoming;
+  return {
+    ...pickViews({ main: oneOf(wanted?.main, VIEWS, base.main), small: oneOf(wanted?.small, VIEWS, base.small) }),
+    inset: oneOf(incoming?.inset, INSETS, old === 'off' ? 'off' : base.inset),
   };
 }
 

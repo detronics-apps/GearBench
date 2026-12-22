@@ -267,10 +267,10 @@ export function strokeFor({ selected, driven, grounded }) {
  * paints on screen. See references/pitfalls.md #4.
  */
 export function renderSingleGear(geometry, {
-  width = 520, showCircles = true, caption = '', boreProfile = null, showGrid = false,
+  width = 520, showCircles = true, caption = '', boreProfile = null, showGrid = false, small = false,
 } = {}) {
   const reach = geometry.internal ? rimRadius(geometry) : geometry.ra;
-  const margin = 24;
+  const margin = small ? 8 : 24;
   const captionRoom = caption ? 24 : 0;
   const scale = Math.max(0.3, Math.min(7, (width - margin * 2) / (reach * 2)));
   const size = reach * 2 * scale + margin * 2;
@@ -306,7 +306,7 @@ export function renderSingleGear(geometry, {
       fill: 'var(--text-dim)', 'font-family': 'var(--font)',
     }, caption));
   }
-  root.appendChild(scaleBar(scale, { x: (size - wide) / 2 + 10, y: size - 26, grid: showGrid ? gridStep(scale) : 0 }));
+  if (!small) root.appendChild(scaleBar(scale, { x: (size - wide) / 2 + 10, y: size - 26, grid: showGrid ? gridStep(scale) : 0 }));
   return root;
 }
 
@@ -317,7 +317,6 @@ export const CONCENTRIC_LABEL_GAP = 16;
 
 const STAGE_WIDTH = 860;
 const STAGE_MIN_WIDTH = 380;
-const MARGIN = 34;
 
 /**
  * The whole train, built once.
@@ -328,8 +327,8 @@ const MARGIN = 34;
  */
 export function buildTrainScene(model, layout, result, {
   zoom = 1, selectedId = null, showPitch = true, showLabels = true, steps = 10,
-  showGrid = false, box = null, showBox = false, canvas = null,
-  page = { width: STAGE_WIDTH, height: STAGE_WIDTH * 0.6 },
+  showGrid = false, box = null, showBox = false, small = false, canvas = false,
+  width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
   // With the enclosure drawn, that is the outside edge rather than the gears.
   const bounds = box && showBox ? {
@@ -344,7 +343,8 @@ export function buildTrainScene(model, layout, result, {
   //
   // Full screen, the canvas *is* the screen, so the text comes out at its real
   // size on a phone instead of being shrunk along with an 860 px drawing.
-  const room = canvas || page;
+  const MARGIN = small ? 8 : 34;
+  const room = { width: roomWidth, height: roomHeight };
   const fit = Math.min(
     (room.width - MARGIN * 2) / contentWidth,
     (room.height - MARGIN * 2) / contentHeight,
@@ -356,8 +356,8 @@ export function buildTrainScene(model, layout, result, {
     ? CONCENTRIC_LABEL_GAP + 20
     : 0;
 
-  const width = Math.max(canvas ? 0 : STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
-  const height = contentHeight * scale + MARGIN * 2 + 16 + labelPad * 2;
+  const width = Math.max(canvas || small ? 0 : STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
+  const height = contentHeight * scale + MARGIN * 2 + (small ? 0 : 16) + labelPad * 2;
 
   const root = svg('svg', {
     viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`,
@@ -498,7 +498,7 @@ export function buildTrainScene(model, layout, result, {
     overlay.appendChild(part.arrowHolder);
   }
 
-  root.appendChild(scaleBar(scale, { x: 10, y: height - 22, grid: showGrid ? gridStep(scale) : 0 }));
+  if (!small) root.appendChild(scaleBar(scale, { x: 10, y: height - 22, grid: showGrid ? gridStep(scale) : 0 }));
 
   const apply = (phases, solved) => {
     for (const part of parts) {

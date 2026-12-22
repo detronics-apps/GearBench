@@ -11,8 +11,8 @@
  * bottom here. Gears higher up hide the ones beneath, as they would.
  */
 
-import { el, svg } from './dom.js';
-import { enclosurePath, planeFill, strokeFor } from './gear-svg.js';
+import { svg } from './dom.js';
+import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
 import { handOf } from '../train.js';
 import { DEG } from '../gearmath.js';
 
@@ -20,7 +20,7 @@ const STUB = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
 
 export function buildTopView(model, layout, box, {
-  selectedShaft = null, width = 300, height = 150, bare = false,
+  selectedShaft = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null,
 } = {}) {
   // A bearing can be wider than the box is long. That is a problem, and it is
   // reported; the drawing still has to show it.
@@ -28,9 +28,10 @@ export function buildTopView(model, layout, box, {
   const x0 = Math.min(box.outer.x0, ...box.shafts.map((s, i) => s.x - reach[i]));
   const x1 = Math.max(box.outer.x1, ...box.shafts.map((s, i) => s.x + reach[i]));
   const inside = { w: width - EDGE * 2, h: height - (STUB + EDGE) * 2 };
-  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width);
+  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, 9);
   const W = (x1 - x0) * scale + EDGE * 2;
-  const H = box.size.width * scale + (STUB + EDGE) * 2;
+  const bar = small ? 0 : 26;
+  const H = box.size.width * scale + (STUB + EDGE) * 2 + bar;
   const px = (x) => EDGE + (x - x0) * scale;
   const pz = (z) => EDGE + STUB + (z - box.outer.z0) * scale;
 
@@ -38,10 +39,12 @@ export function buildTopView(model, layout, box, {
     viewBox: `0 0 ${W.toFixed(1)} ${H.toFixed(1)}`, class: 'top-svg', role: 'img',
     'aria-label': `Gearbox from above, ${box.size.length.toFixed(0)} by ${box.size.width.toFixed(0)} millimetres`,
   });
+  if (showGrid && !small) root.appendChild(gridLayer(scale, px(0), pz(0)));
   // One gear on its own has no box, and nothing is driving it either.
   if (!bare) root.appendChild(enclosurePath(box.top, px, pz));
 
   const turning = [];
+  const names = [];
   // Highest last, because from above the highest is the nearest.
   for (const shaft of [...box.shafts].sort((a, b) => a.y - b.y)) {
     const selected = shaft.id === selectedShaft;
@@ -78,17 +81,32 @@ export function buildTopView(model, layout, box, {
         holder.appendChild(teeth);
         turning.push({ id, gear, teeth, hand: handOf(model, gear.node) });
       }
+      if (!small && !bare && showLabels && gear.width * scale > 15) {
+        names.push(svg('text', {
+          x, y: pz((gear.z0 + gear.z1) / 2) + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600',
+          fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
+        }, gear.node.name || id));
+      }
     }
 
     for (const side of ['top', 'bottom']) if (out(side) && !bare) holder.append(...exitMark(shaft, side, x, side === 'top' ? y0 : y1, half));
     root.appendChild(holder);
   }
 
+  root.append(...names);
+
   const apply = (phases) => {
     for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz));
   };
   apply(null);
-  return { svg: root, apply, scale };
+  if (!small) root.appendChild(scaleBar(scale, { x: 10, y: H - 20, grid: showGrid ? gridStep(scale) : 0 }));
+  if (onPick) {
+    root.addEventListener('click', (event) => {
+      const id = event.target.closest('[data-shaft]')?.dataset.shaft;
+      if (id) onPick(id);
+    });
+  }
+  return { node: root, apply, scale };
 }
 
 /**
@@ -150,39 +168,4 @@ function exitMark(shaft, side, x, y, half) {
       'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3,
     }, shaft.role === 'input' ? 'in' : 'out'),
   ];
-}
-
-/**
- * The top view as it sits on the bench: small in the corner, or big when you
- * want to work in it. Clicking a shaft selects it.
- */
-export function topViewPanel(model, layout, box, { selectedShaft, size, canvas, onSize, onPick, title = null, bare = false }) {
-  if (size === 'off') return null;
-  const big = size === 'big';
-  // Full screen on a phone, "small" has to leave the gears some room. The floor
-  // is for one lying flat, where a share of the height is less than the margins.
-  const room = canvas
-    ? { width: Math.min(big ? 560 : 260, canvas.width * (big ? 0.82 : 0.5)), height: Math.max(big ? 200 : 160, canvas.height * (big ? 0.45 : 0.28)) }
-    : { width: big ? 820 : 320, height: big ? 420 : 190 };
-  const view = buildTopView(model, layout, box, { selectedShaft, bare, ...room });
-
-  view.svg.style.width = `${Math.round(Number(view.svg.getAttribute('viewBox').split(' ')[2]))}px`;
-  view.svg.addEventListener('click', (event) => {
-    const id = event.target.closest('[data-shaft]')?.dataset.shaft;
-    if (id) onPick(id);
-  });
-
-  const mm = (value) => Math.round(value * 10) / 10;
-  const node = el('figure', { class: `top-view top-view--${size}` }, [
-    view.svg,
-    el('figcaption', {}, [
-      el('span', { text: title || `From above · ${mm(box.size.length)} × ${mm(box.size.width)} mm` }),
-      el('button', {
-        class: 'btn btn-sm', type: 'button', 'data-field': 'top-size',
-        text: big ? 'Smaller' : 'Bigger',
-        on: { click: () => onSize(big ? 'small' : 'big') },
-      }),
-    ]),
-  ]);
-  return { ...view, node };
 }

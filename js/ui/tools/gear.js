@@ -12,8 +12,9 @@ import {
   section, numberField, selectField, toggleField, chipField,
   sliderField, stat, bannerList, buttonRow, button, table, atLeast,
 } from '../widgets.js';
-import { topViewPanel } from '../top-view.js';
-import { helicalPanel } from './train.js';
+import { buildTopView } from '../top-view.js';
+import { placeViews, viewChips } from '../views.js';
+import { helicalPanel, FILE } from './train.js';
 import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
@@ -27,7 +28,7 @@ import { BORE_TYPES, boreOutline, resolveBore, boreProblems, keyForBore, splineF
 import { fmtNum, fmtMm, fmtDeg, fmtPct } from '../../format.js';
 import { downloadSvg, downloadPng, downloadGearDxf } from '../export.js';
 
-export const meta = { id: 'gear', label: 'Single gear', short: 'Gear' };
+export const meta = { id: 'gear', label: 'Single gear', short: 'Gear', views: true };
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
@@ -61,21 +62,24 @@ export function render(ctx) {
 
   /* -- drawing --------------------------------------------------------- */
 
-  const drawing = renderSingleGear(geometry, {
-    boreProfile: borePoints,
-    showGrid: state.view.showGrid,
-    ...(ctx.drawing.canvas ? { width: Math.min(ctx.drawing.canvas.width, ctx.drawing.canvas.height) } : {}),
-    caption: ctx.drawing.canvas ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
+  const drawGear = (room) => renderSingleGear(geometry, {
+    boreProfile: borePoints, small: room.small,
+    showGrid: state.view.showGrid && !room.small,
+    width: Math.min(520, room.width, room.height),
+    caption: room.canvas || room.small ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
   });
-  stage.appendChild(drawing);
 
   const flat = layoutTrain(solo);
-  const above = topViewPanel(solo, flat, gearboxOf(solo, flat), {
-    size: state.view.topView, canvas: ctx.drawing.canvas, title: `${Math.round(g.width * 10) / 10} mm wide, from above`, bare: true,
-    onSize: (size) => update((draft) => { draft.view.topView = size; }),
-    onPick: () => ctx.openSheet?.('make'),
-  });
-  if (above) stage.appendChild(above.node);
+  const views = {
+    gears: { label: 'Face on', aspect: 1, draw: (room) => ({ node: drawGear(room) }) },
+    box: {
+      label: 'From above', caption: `From above · ${Math.round(g.width * 10) / 10} mm wide`, aspect: 2,
+      draw: (room) => buildTopView(solo, flat, gearboxOf(solo, flat), {
+        bare: true, showGrid: state.view.showGrid, ...room, onPick: room.small ? null : () => ctx.openSheet?.('make'),
+      }),
+    },
+  };
+  const shown = placeViews(ctx, views);
 
   /* -- numbers --------------------------------------------------------- */
 
@@ -249,10 +253,15 @@ export function render(ctx) {
 
     section('Every dimension', [dimensionTable(geometry, g.m)], { key: 'dimensions', group: 'gear', level: 'advanced' }),
 
+    section('View', [
+      ...viewChips(state, update, views),
+      toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
+    ], { key: 'view', group: 'gear', level: 'advanced' }),
+
     section('Export', [
       buttonRow([
-        button('SVG', () => downloadSvg(drawing, `gear-m${g.m}-z${g.z}`), { small: true }),
-        button('PNG', () => downloadPng(drawing, `gear-m${g.m}-z${g.z}`), { small: true }),
+        button('SVG', () => downloadSvg(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
+        button('PNG', () => downloadPng(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
         button('DXF', () => downloadGearDxf(geometry, {
           name: 'gear', bore: g.bore / 2, boreProfile: borePoints,
         }), { small: true, primary: true }),
@@ -338,7 +347,8 @@ export function render(ctx) {
   return {
     touch: {
       headline: `Ø${fmtNum(geometry.da, 4)} mm · ${g.z} teeth`,
-      anchor: drawing.querySelector('.gear'),
+      anchor: shown.big.node.querySelector('.gear, .top-shaft'),
+      camera: shown.big.camera,
       actions: [
         node ? { label: '‹ Gear train', run: () => update((draft) => { draft.selectedId = node.id; draft.tool = 'train'; }) } : null,
         { label: 'Teeth', sheet: 'gear' },

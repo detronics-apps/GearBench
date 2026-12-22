@@ -13,6 +13,7 @@ import {
   section, numberField, chipField, stat, bannerList, buttonRow, button, table,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
+import { placeViews } from '../views.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
 import { MODEL_VERSION, DEFAULT_RPM, solveTrain, migrateTrain } from '../../train.js';
@@ -43,12 +44,16 @@ export function render(ctx) {
   const model = chosen ? modelFor(r.mode, chosen) : null;
   const layout = model ? layoutTrain(model) : null;
   const result = model ? solveTrain(model) : null;
-  const scene = model
-    ? buildTrainScene(model, layout, result, ctx.drawing)
-    : null;
-
-  if (scene) stage.appendChild(scene.svg);
-  else stage.appendChild(el('p', { class: 'muted', text: 'Nothing within the tooth limits reaches that ratio. Widen the range, or split it over two stages.' }));
+  const shown = model ? placeViews(ctx, {
+    gears: {
+      label: 'Gears', aspect: layout.bounds.width / layout.bounds.height,
+      draw: (room) => {
+        const drawn = buildTrainScene(model, layout, result, { ...ctx.drawing, ...room });
+        return { node: drawn.svg, apply: (phases) => drawn.apply(phases, result) };
+      },
+    },
+  }) : null;
+  if (!shown) stage.appendChild(el('p', { class: 'muted', text: 'Nothing within the tooth limits reaches that ratio. Widen the range, or split it over two stages.' }));
 
   /* -- numbers --------------------------------------------------------- */
 
@@ -138,11 +143,10 @@ export function render(ctx) {
   explainHost.append(...explainStack(panels(r, chosen, results)));
 
   return {
-    ...(scene && result
-      ? { frame: (seconds) => scene.apply(trainPhases(model, layout, result.speeds, seconds), result) } : {}),
+    ...(shown ? { frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)) } : {}),
     touch: {
       headline: chosen ? `${describe(r.mode, chosen)} · ${fmtRatio(chosen.ratio)}` : `Nothing reaches ${fmtRatio(r.target)}`,
-      anchor: scene?.svg.querySelector('.planes') ?? null,
+      anchor: shown?.big.node.querySelector('.planes') ?? null,
       actions: [{ label: `I need ${fmtRatio(r.target)}`, sheet: 'target' }, { label: 'Candidates', sheet: 'candidates' }],
       addTitle: 'Add to this answer',
       adds: r.mode === 'single' ? [{

@@ -15,7 +15,8 @@ import {
   stat, statInput, bannerList, buttonRow, button, rpmStep, table, atLeast,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
-import { topViewPanel } from '../top-view.js';
+import { buildTopView } from '../top-view.js';
+import { placeViews, viewChips } from '../views.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
 import {
@@ -39,7 +40,7 @@ import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
 import { fmtNum, fmtRatio, fmtDirection, reduceRatio } from '../../format.js';
 import { downloadSvg, downloadPng, downloadTrainDxf } from '../export.js';
 
-export const meta = { id: 'train', label: 'Gear train', short: 'Train' };
+export const meta = { id: 'train', label: 'Gear train', short: 'Train', views: true };
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
@@ -55,28 +56,28 @@ export function render(ctx) {
 
   /* -- the drawing ----------------------------------------------------- */
 
-  // Beside the top view the drawing has less room, so it is drawn for that room:
-  // shrinking a wide one to fit would shrink its lettering too. A long, low
-  // train keeps the full width and the top view goes under it.
   const extent = state.view.showBox ? { width: box.size.length, height: box.size.height } : layout.bounds;
-  const beside = state.view.topView === 'small' && extent.width < extent.height * 1.7;
-  const scene = buildTrainScene(model, layout, result, {
-    ...ctx.drawing, selectedId, box, showBox: state.view.showBox,
-    ...(beside ? { page: { width: 580, height: 516 } } : {}),
-  });
-  stage.appendChild(scene.svg);
-  attachPointer(scene, model, layout, update, selectedId);
-
   const shaft = shaftOf(box.shafts, selectedId);
-  const above = topViewPanel(model, layout, box, {
-    selectedShaft: shaft?.id, size: state.view.topView, canvas: ctx.drawing.canvas,
-    onSize: (size) => update((draft) => { draft.view.topView = size; }),
-    onPick: (id) => { update((draft) => { draft.selectedId = id; }); ctx.openSheet?.('shaft'); },
+  const drawGears = (room) => {
+    const scene = buildTrainScene(model, layout, result, {
+      ...ctx.drawing, selectedId, box, showBox: state.view.showBox,
+      ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
+    });
+    if (!room.small) attachPointer(scene, model, layout, update, selectedId);
+    return { node: scene.svg, apply: (phases) => scene.apply(phases, result) };
+  };
+  const drawBox = (room) => buildTopView(model, layout, box, {
+    selectedShaft: shaft?.id, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    onPick: room.small ? null : (id) => { update((draft) => { draft.selectedId = id; }); ctx.openSheet?.('shaft'); },
   });
-  if (above) {
-    if (!beside) scene.svg.style.flexBasis = '100%';
-    stage.appendChild(above.node);
-  }
+  const views = {
+    gears: { label: 'Gears', aspect: extent.width / extent.height, draw: drawGears },
+    box: {
+      label: 'Gearbox', caption: `From above · ${mm0(box.size.length)} × ${mm0(box.size.width)} mm`,
+      aspect: box.size.length / box.size.width, draw: drawBox,
+    },
+  };
+  const shown = placeViews(ctx, views);
 
   /* -- the numbers ----------------------------------------------------- */
 
@@ -139,8 +140,8 @@ export function render(ctx) {
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
     driveSection(model, list, result, selectedId, update),
-    viewSection(state, update),
-    exportSection(scene, above, model, layout, result, box),
+    viewSection(state, update, views),
+    exportSection({ gears: () => drawGears(FILE).node, box: () => drawBox(FILE).node }, model, layout, result, box),
   );
 
   /* -- the teaching panel ---------------------------------------------- */
@@ -148,16 +149,13 @@ export function render(ctx) {
   explainHost.append(...explainStack(explainPanels(model, layout, result, output, box, strength, selected, update)));
 
   return {
-    frame: (seconds) => {
-      const phases = trainPhases(model, layout, result.speeds, seconds);
-      scene.apply(phases, result);
-      above?.apply(phases);
-    },
+    frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
     touch: {
       headline: output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
-      anchor: scene.svg.querySelector(`[data-node="${CSS.escape(selectedId || '')}"]`),
+      anchor: shown.big.node.querySelector(`[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
+      camera: shown.big.camera,
       // A gear on its parent's shaft has nowhere to swing to, nor has the first.
       swings: (id) => { const n = nodeById(model, id); return !!n?.parent && n.link !== 'shaft'; },
       actions: selected ? [
@@ -176,6 +174,9 @@ export function render(ctx) {
     },
   };
 }
+
+/** A drawing going into a file is the full-size one, whatever is on screen. */
+export const FILE = { width: 860, height: 516, small: false, canvas: false };
 
 const mm0 = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 const canAdd = (node, link) => !!node && (node.kind !== 'planetary' || link.id === 'shaft');
@@ -900,7 +901,7 @@ function driveSection(model, list, result, selectedId, update) {
   ], { key: 'drive', group: 'train', level: 'advanced' });
 }
 
-function viewSection(state, update) {
+function viewSection(state, update, views) {
   const set = (key) => (value) => update((draft) => { draft.view[key] = value; });
   return section('View', [
     toggleField('Animate', state.view.animate, set('animate')),
@@ -909,14 +910,9 @@ function viewSection(state, update) {
     }),
     toggleField('Gearbox walls', state.view.showBox, set('showBox')),
     toggleField('Labels and speeds', state.view.showLabels, set('showLabels')),
-    chipField('Top view', [
-      { value: 'off', label: 'Off' }, { value: 'small', label: 'Small' }, { value: 'big', label: 'Big' },
-    ], state.view.topView, set('topView')),
+    ...viewChips(state, update, views),
     atLeast('advanced') ? toggleField('Pitch circles', state.view.showPitch, set('showPitch'), {
       info: 'The circles that actually roll on each other. Two gears mesh when their pitch circles touch — the teeth only stop them slipping.',
-    }) : null,
-    atLeast('advanced') ? sliderField('Zoom', state.view.zoom, set('zoom'), {
-      min: 0.4, max: 3, step: 0.1, format: (v) => `${Math.round(v * 100)}%`,
     }) : null,
     atLeast('advanced') ? sliderField('Animation speed', state.view.speed, set('speed'), {
       min: 0.05, max: 4, step: 0.05, format: (v) => `${v.toFixed(2)}×`,
@@ -925,12 +921,12 @@ function viewSection(state, update) {
   ], { key: 'view', group: 'train' });
 }
 
-function exportSection(scene, above, model, layout, result, box) {
+function exportSection(drawn, model, layout, result, box) {
   return section('Export', [
     buttonRow([
-      button('SVG', () => downloadSvg(scene.svg, 'gear-train'), { small: true }),
-      button('PNG', () => downloadPng(scene.svg, 'gear-train'), { small: true }),
-      above ? button('Top view SVG', () => downloadSvg(above.svg, 'gearbox-top'), { small: true }) : null,
+      button('SVG', () => downloadSvg(drawn.gears(), 'gear-train'), { small: true }),
+      button('PNG', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
+      button('Gearbox SVG', () => downloadSvg(drawn.box(), 'gearbox-from-above'), { small: true }),
       button('DXF', () => downloadTrainDxf(model, layout, {
         phases: trainPhases(model, layout, result.speeds, 0),
         bore: 4,

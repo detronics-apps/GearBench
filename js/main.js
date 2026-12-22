@@ -355,16 +355,16 @@ export function render() {
   const canvas = dom.stageUi.begin();
   current = tool.render({
     // How every drawing is drawn, whichever tool it belongs to. Full screen the
-    // zoom belongs to the fingers, so the slider's is left out of it.
+    // zoom belongs to the fingers; on the page js/ui/views.js does it.
     drawing: {
       canvas,
-      zoom: canvas ? 1 : state.view.zoom,
       showPitch: state.view.showPitch,
       showLabels: state.view.showLabels,
       showGrid: state.view.showGrid,
     },
     openSheet: canvas ? dom.stageUi.openSheet : null,
     state,
+    tool: tool.meta.id,
     stage: dom.stage,
     sidebar: dom.sidebar,
     readout: dom.readout,
