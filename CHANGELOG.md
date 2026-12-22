@@ -5,8 +5,9 @@
 **A gearbox, not only gears.** Every train now has shafts, bearings and a box
 around it, seen from above beside the main drawing. Click a shaft to make it the
 input, an idler or an output, and to choose which side it comes out of. One
-input can have several outputs. The box is a rectangle or a shrink-wrap that
-keeps the same gap round each set of gears.
+input can have several outputs. The box is a rectangle or a shrink-wrap. From the
+side, shrink-wrap follows the round of every gear with an even gap and wall and no
+sharp corners. It can have a flat base, carried down as far as you like.
 
 **Scale to fit.** Type the length, height or width you have and every gear is
 resized to suit. No ratio changes; the new tooth size is shown.

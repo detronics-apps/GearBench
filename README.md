@@ -80,7 +80,7 @@ runner with nothing to install:
 npm test
 ```
 
-302 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
+321 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
 its pitch circle and checked against the tooth thickness the formula predicts; the animation
 is checked to turn every gear at exactly the speed the solver worked out; and every mesh is
 checked to be phased tooth-against-space at several instants.
@@ -125,6 +125,7 @@ js/layout.js          where every gear sits, axial planes, collisions
 js/phase.js           tooth phasing, so the animation actually meshes
 js/ratios.js          the ratio search
 js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
+js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat base
 js/strength.js        tooth bending strength, materials, shaft sizing
 js/hunting.js         which teeth meet which
 js/levels.js          Simple, Advanced, Expert, and the Interactive layout

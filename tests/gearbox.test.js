@@ -81,8 +81,8 @@ test('every gear clears the wall by exactly the clearance, in both kinds of box'
   for (const each of [model, wrap(model)]) {
     const box = boxOf(each);
     for (const g of box.gears) {
-      const home = box.rooms.find((r) => r.x0 <= g.x0 - 8 + 1e-9 && r.x1 >= g.x1 + 8 - 1e-9
-        && r.z0 <= g.z0 - 8 + 1e-9 && r.z1 >= g.z1 + 8 - 1e-9);
+      const home = box.rooms.find((r) => r.x0 <= g.x0 - 10 + 1e-9 && r.x1 >= g.x1 + 10 - 1e-9
+        && r.z0 <= g.z0 - 10 + 1e-9 && r.z1 >= g.z1 + 10 - 1e-9);
       assert.ok(home, `${each.box.mode}: ${g.id} is not inside a room`);
     }
   }
@@ -109,7 +109,7 @@ test('the box gets longer sideways and wider with every gear on a shaft', () => 
   assert.ok(longer.length > one.length);
   near(longer.width, one.width);
   const stacked = boxOf(addGear(createTrain(), 'g2', 'shaft', { z: 20 }).model).size;
-  near(stacked.width, one.width + 20 + 4);
+  near(stacked.width, one.width + 20 + 5);
 });
 
 test('three gears on one shaft sit side by side, and can go either side of the first', () => {
@@ -129,7 +129,7 @@ test('three gears on one shaft sit side by side, and can go either side of the f
 test('scaling to fit lands on the size asked for, never over it', () => {
   for (const preset of Object.values(PRESETS)) {
     for (const mode of ['rect', 'wrap']) {
-      const model = { ...preset.build(), box: { mode, clearance: 8, wall: 6 } };
+      const model = { ...preset.build(), box: { mode, clearance: 8, wall: 6, base: mode === 'wrap' ? 12 : null } };
       for (const fit of [{ length: 100, height: 0, width: 0 }, { length: 100, height: 50, width: 0 }, { length: 0, height: 0, width: 30 }]) {
         const { size } = boxOf(scaleTrain(model, fitScale(boxOf(model).size, fit)));
         const tightest = Math.max(...Object.keys(fit).filter((k) => fit[k]).map((k) => size[k] / fit[k]));
@@ -283,7 +283,7 @@ test('everything new survives a save and an open, and junk does not', () => {
   let model = helical(PRESETS.compound.build());
   model = updateNode(model, 'g3', { width: 33, material: 'bronze', side: 'below', fix: { type: 'keyway', slotWidth: 0, slotDepth: 0, count: 0, major: 0 } });
   model = updateShaft(model, 'g2', { d: 17, exit: 'both', bearing: 'heavy' });
-  model = { ...model, box: { mode: 'wrap', clearance: 5, wall: 4 }, fit: { length: 100, height: 0, width: 50 } };
+  model = { ...model, box: { mode: 'wrap', clearance: 5, wall: 4, base: 12 }, fit: { length: 100, height: 0, width: 50 } };
   const saved = JSON.parse(JSON.stringify(model));
   assert.deepEqual(JSON.parse(JSON.stringify(migrateTrain(saved))), saved);
 

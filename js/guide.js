@@ -93,7 +93,7 @@ export const HOWTOS = [
       'Click a shaft in it. Under Shaft, say whether it is the input, an idler that stays inside, or an output.',
       'Pick which side an input or output comes out of: top, bottom or both.',
       'Set the shaft diameter and the bearing size there too, or leave both to the app.',
-      'Under Gearbox, choose Rectangle or Shrink-wrap for the box around it all.',
+      'Under Gearbox, choose Rectangle or Shrink-wrap for the box around it all. Shrink-wrap can have a flat base to stand on.',
     ],
   },
   {
@@ -203,7 +203,7 @@ export const FAQS = [
   },
   {
     q: 'What is the difference between Rectangle and Shrink-wrap?',
-    a: 'Rectangle is one plain box around everything, which is the easiest to make. Shrink-wrap keeps the same gap around each set of gears and leaves out the empty corners, so it is lighter and smaller but has more walls.',
+    a: 'Rectangle is one plain box around everything, which is the easiest to make. Shrink-wrap follows the round of every gear with the same gap and the same wall all the way, and rounds off the hollows between them. It is lighter, and good for 3D printing. Add a flat base if it has to stand on something.',
   },
   {
     q: 'Does scaling the gearbox change my ratios?',

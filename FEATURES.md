@@ -30,8 +30,8 @@ carry a load for a living still needs ISO 6336.
 ### Gearbox around the gears            (v2.0.0, 2026-12-22)
 **What it does:** shafts, bearings and a box, drawn from above beside the gears.
 **Why it is there:** "I want people to be able to not just design the gears meshing with each other, but also end up with like a gearbox."
-**How it was decided:** everything is worked out from the train, so nothing can disagree with it. Bearings are sizes only, as asked. Rectangle or shrink-wrap.
-**Show it:** Gear train → Compound train → Gearbox → Shrink-wrap, then click a shaft.
+**How it was decided:** everything is worked out from the train, so nothing can disagree with it. Bearings are sizes only, as asked. Rectangle or shrink-wrap: "diameters bigger than the gears that kind of shrink wrap… and then we like even it out so that you can kind of like 3D print those gearboxes." The base is solid and the hollow inside does not change.
+**Show it:** Gear train → Compound train → Gearbox → Shrink-wrap → Flat base, then click a shaft.
 
 ### Hunting tooth            (v2.0.0, 2026-12-22)
 **What it does:** shows which teeth one bad tooth hits, for 10:40, 11:41 and your own pair, and offers the nearest better count.

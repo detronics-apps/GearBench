@@ -24,6 +24,7 @@ import {
 import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
+import { wrapOutline, standOn } from './wrap.js';
 import { toothCapacity, meshForces, shaftForTorque } from './strength.js';
 
 /* ------------------------------------------------------------ bearings -- */
@@ -214,9 +215,13 @@ const spanning = (list) => ({
  * by the widest and longest thing in it. A shrink-wrapped one has a room per
  * set of meshing gears, and where two sets share a shaft their rooms overlap
  * into one — which leaves about the same gap between gear and wall all round.
+ *
+ * From the side a shrink-wrapped box is round where the gears are round; see
+ * js/wrap.js. Its rooms are the squares those curves fit in, which is all the
+ * view from above can see of them.
  */
 export function gearboxOf(model, layout, result = null) {
-  const box = { mode: 'rect', clearance: 8, wall: 6, ...model.box };
+  const box = { mode: 'rect', clearance: 10, wall: 6, base: null, ...model.box };
   const { clearance, wall } = box;
   const gap = clearance / 2;
   const shafts = shaftsOf(model, result);
@@ -254,10 +259,31 @@ export function gearboxOf(model, layout, result = null) {
     for (const set of mates) sets.splice(sets.indexOf(set), 1);
     sets.push([gear, ...mates.flat()]);
   }
+  const wrapped = box.mode === 'wrap';
   const hollow = sets.map((set) => grown(spanning(set), clearance));
-  const rooms = box.mode === 'wrap' ? hollow : [spanning(hollow)];
+  // Where a shaft counts as passing through a room, whatever shape its wall is.
+  const spans = wrapped ? hollow : [spanning(hollow)];
+  for (const shaft of shafts) {
+    const { x, y } = gearOf(shaft.gearIds[0]);
+    Object.assign(shaft, { x, y, spans: spans.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) });
+  }
+
+  const circles = sets.map((set, k) => [...set.map(({ x, y, r }) => ({ x, y, r })), ...bridges(model, set), ...bosses(set, hollow[k])]);
+  const rooms = !wrapped ? spans : hollow.map((room, k) => ({
+    ...room, ...grown({ ...spanning(circles[k].map(squareRound)), z0: 0, z1: 0 }, clearance), z0: room.z0, z1: room.z1,
+  }));
   const outsides = rooms.map((room) => grown(room, wall));
   const outer = spanning(outsides);
+  if (wrapped && box.base !== null) outer.y0 -= box.base;
+
+  /** A shaft that passes a set without a gear in it still needs wall to sit in. */
+  function bosses(set, room) {
+    const own = spanning(set);
+    return shafts.filter((s) => s.spans.includes(room) && !set.some((g) => s.gearIds.includes(g.id))).map(({ x, y, bearing }) => ({
+      // Bearings do not scale with the train, so one may not push the walls out.
+      x, y, r: Math.max(0, Math.min((bearing?.D ?? 0) / 2 - clearance, x - own.x0, own.x1 - x, y - own.y0, own.y1 - y)),
+    }));
+  }
 
   /*
    * How far each shaft runs. Normally wall to wall, with a bearing at each end.
@@ -266,9 +292,7 @@ export function gearboxOf(model, layout, result = null) {
    */
   for (const shaft of shafts) {
     const own = shaft.gearIds.map(gearOf);
-    const { x, y } = own[0];
-    Object.assign(shaft, { x, y });
-    const here = rooms.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+    const here = shaft.spans;
     const low = Math.min(...here.map((r) => r.z0));
     const high = Math.max(...here.map((r) => r.z1));
     const cup = own.some((g) => g.internal) ? cupSide(shaft) : null;
@@ -288,18 +312,44 @@ export function gearboxOf(model, layout, result = null) {
     ].filter(Boolean);
   }
 
+  // One blend for both lines keeps the wall the same thickness round every bend.
+  const blend = clearance + wall + 2 * (clearance + wall);
+  const round = (offset) => wrapOutline(circles.flat(), blend, offset);
+  const skin = wrapped ? round(clearance + wall) : null;
   const flat = (rects, a, b) => rects.map((r) => ({ x0: r.x0, x1: r.x1, y0: r[`${a}0`], y1: r[`${b}1`] }));
   return {
     ...box, gap, shafts, gears, rooms, outer,
     // Length along the train, height as seen from the side, width along the shafts.
     size: { length: outer.x1 - outer.x0, height: outer.y1 - outer.y0, width: outer.z1 - outer.z0 },
     top: { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
-    side: { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
+    side: wrapped
+      ? { inner: round(clearance), outer: box.base === null ? skin : standOn(skin, outer.y0) }
+      : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
     problems: boxProblems({ model, shafts, gears, clearance, wall }),
   };
 }
 
 const joined = (a, b) => (a.parent === b.id && a.link !== 'shaft') || (b.parent === a.id && b.link !== 'shaft');
+const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, z0: 0, z1: 0 });
+
+/**
+ * A belt runs between its pulleys, so the box has to as well. Circles along it,
+ * from the size of one pulley to the size of the other.
+ * ponytail: close-set circles, not a true straight side; the ripple is under a
+ * thousandth of the pulley radius.
+ */
+function bridges(model, set) {
+  return set.flatMap((b) => {
+    const a = b.node.link === 'belt' && set.find((g) => g.id === b.node.parent);
+    if (!a) return [];
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (Math.min(a.r, b.r) * 0.12));
+    return Array.from({ length: n - 1 }, (_, i) => {
+      const t = (i + 1) / n;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, r: a.r + (b.r - a.r) * t };
+    });
+  });
+}
+
 const cupSide = (shaft) => (shaft?.exit === 'bottom' ? 'bottom' : 'top');
 
 /** The ring gear a pinion runs inside, whichever of the two was drawn first. */

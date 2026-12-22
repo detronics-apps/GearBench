@@ -111,7 +111,8 @@ export function createTrain() {
     grounds: [],
     inputTorque: 1,
     shafts: {},
-    box: { mode: 'rect', clearance: 8, wall: 6 },
+    // `base` is how far a shrink-wrapped box is carried down to stand on. Null is no base.
+    box: { mode: 'rect', clearance: 10, wall: 6, base: null },
     fit: { length: 0, height: 0, width: 0 },
     nextId: 3,
   };
@@ -693,7 +694,7 @@ export function scaleTrain(model, factor) {
     for (const key of keys) if (host?.[key]) host[key] = Math.floor(host[key] * factor * 1000 + 1e-6) / 1000;
   };
   scale(next.defaults, ['m', 'width']);
-  scale(next.box, ['clearance', 'wall']);
+  scale(next.box, ['clearance', 'wall', 'base']);
   for (const node of next.nodes) {
     scale(node, ['m', 'width', 'distance']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
@@ -778,6 +779,7 @@ export function migrateTrain(incoming) {
       mode: incoming.box?.mode === 'wrap' ? 'wrap' : 'rect',
       clearance: positive(incoming.box?.clearance) || base.box.clearance,
       wall: positive(incoming.box?.wall) || base.box.wall,
+      base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? incoming.box.base : null,
     },
     fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
     nextId: Number(incoming.nextId) || 1,

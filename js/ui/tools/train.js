@@ -755,10 +755,20 @@ function boxSection(model, box, update) {
   return section('Gearbox', [
     chipField('Box shape', [
       { value: 'rect', label: 'Rectangle', title: 'One plain box round everything' },
-      { value: 'wrap', label: 'Shrink-wrap', title: 'Follows each set of gears, with about the same gap all round' },
+      { value: 'wrap', label: 'Shrink-wrap', title: 'Follows the round of every gear, with the same gap all round' },
     ], box.mode, (mode) => set('box', { mode }), {
-      info: 'They only differ when gears are stacked on a shaft. A rectangle is easier to make; a shrink-wrapped box is smaller and lighter.',
+      info: 'A rectangle is easier to machine. Shrink-wrap follows the gears with one even wall and no sharp corners, so it is lighter and prints well.',
     }),
+    box.mode === 'wrap' ? chipField('Underneath', [
+      { value: 'round', label: 'Round', title: 'Follows the gears all the way round' },
+      { value: 'flat', label: 'Flat base', title: 'Straight sides down to a flat bottom it can stand on' },
+    ], box.base === null ? 'round' : 'flat', (value) => set('box', { base: value === 'flat' ? 10 : null }), {
+      info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at. Drag a gear to swing it round.',
+    }) : null,
+    box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
+      min: 0, max: 1000, step: 5, unit: 'mm', key: 'box-base',
+      hint: 'Below the lowest point of the wall. At 0 it is only flattened off.',
+    }) : null,
     el('dl', { class: 'dims' }, [
       ['Length', box.size.length], ['Height', box.size.height], ['Width', box.size.width],
     ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: `${mm0(value)} mm` })])),
@@ -775,7 +785,7 @@ function boxSection(model, box, update) {
       }), { small: true, key: 'fit-standard', title: 'The next size down that cutters are sold in, so it still fits' }) : null,
     ].filter(Boolean)) : null,
 
-    atLeast('advanced') ? numberField('Gap from gear to wall', box.clearance, (clearance) => set('box', { clearance }), {
+    atLeast('advanced') || box.mode === 'wrap' ? numberField('Gap from gear to wall', box.clearance, (clearance) => set('box', { clearance }), {
       min: 0.5, max: 200, step: 1, unit: 'mm', key: 'box-clearance',
       hint: 'Gears next to each other on a shaft are kept half of this apart.',
     }) : null,
