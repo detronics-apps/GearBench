@@ -169,9 +169,21 @@ function renderTabs() {
   ));
 }
 
+/**
+ * Tools legitimately pass null for a section or a tile that does not apply:
+ * nothing is selected, or it is above the current detail level. Native
+ * `append()` stringifies that null and drops the word "null" into the panel, so
+ * it is filtered once here rather than at every call site.
+ */
+function skipNulls(node) {
+  const native = node.append.bind(node);
+  node.append = (...kids) => native(...kids.filter(Boolean));
+}
+
 function buildViewport() {
   dom.stage = el('div', { class: 'viewport__stage', id: 'stage' });
   dom.readout = el('div', { class: 'readout', id: 'readout' });
+  skipNulls(dom.readout);
   dom.banners = el('div', { class: 'banners', id: 'banners' });
   dom.explain = el('div', { class: 'explain-host', id: 'explain' });
   dom.stageUi = createStageUi({
@@ -341,6 +353,7 @@ export function render() {
   // Applied here rather than only at the toggle, so every route that can change
   // the theme — the button, opening a project, a share link — takes effect.
   applyTheme();
+  document.documentElement.dataset.level = state.ui.level;
   renderTabs();
   // The guide switches the stage to a reading column; reset it so the next tool
   // gets the drawing canvas back.
@@ -379,6 +392,17 @@ export function render() {
     explainHost: dom.explain,
     update,
   }) || null;
+
+  // A warning may ask for something this level does not show. Say where it is.
+  if (state.ui.level === 'simple' && dom.banners.querySelector('.banner-warn, .banner-danger, .notices__item--warn, .notices__item--error')) {
+    dom.banners.append(el('p', { class: 'more-settings' }, [
+      'Not on your screen? ',
+      el('button', {
+        class: 'linkish', type: 'button', text: 'Show the Advanced settings', 'data-field': 'show-advanced',
+        on: { click: () => update((draft) => { draft.ui.level = 'advanced'; }) },
+      }),
+    ]));
+  }
 
   // A drawing sized to its contents must never be magnified to fill the panel.
   // Called after the stage has been replaced, on every render — pitfalls.md #3.
@@ -485,12 +509,7 @@ function init() {
 
   dom.sidebar = el('aside', { class: 'sidebar', id: 'sidebar', 'aria-label': 'Controls' });
 
-  // Tools legitimately pass null for a section that does not apply — nothing is
-  // selected, or the section is above the current detail level. Native
-  // `append()` stringifies that null and drops the word "null" into the panel,
-  // so it is filtered once here rather than at every call site.
-  const nativeAppend = dom.sidebar.append.bind(dom.sidebar);
-  dom.sidebar.append = (...kids) => nativeAppend(...kids.filter(Boolean));
+  skipNulls(dom.sidebar);
   document.body.append(
     buildHeader(),
     el('main', { class: 'app-main' }, [buildViewport(), dom.sidebar]),

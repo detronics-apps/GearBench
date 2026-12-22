@@ -21,6 +21,8 @@ const ICONS = {
   up: ['M6 15l6-6 6 6'],
   zoomIn: ['M12 5v14', 'M5 12h14'],
   zoomOut: ['M5 12h14'],
+  pause: ['M9 5v14', 'M15 5v14'],
+  play: ['M7 4.5l12 7.5-12 7.5z'],
   home: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'],
 };
 
@@ -50,7 +52,7 @@ export function placeViews({ state, stage, update, drawing, tool }, views) {
   const big = views[main].draw({ ...(canvas || page), small: false, canvas: !!canvas });
   if (!canvas && !beside && inset === 'open') big.node.style.flexBasis = '100%';
   stage.appendChild(big.node);
-  if (!canvas) stage.appendChild(pageZoom({ state, set, node: big.node, camera: big.camera, of: `${tool}:${main}` }));
+  if (!canvas) stage.appendChild(pageZoom({ state, set, node: big.node, camera: big.camera, of: `${tool}:${main}`, turns: typeof big.apply === 'function' }));
 
   let corner = null;
   if (small && inset === 'open') {
@@ -110,7 +112,7 @@ export function viewChips(state, update, views) {
 }
 
 /** Zoom buttons for the page layout. Interactive has its own, in stage-ui.js. */
-function pageZoom({ state, set, node, camera, of }) {
+function pageZoom({ state, set, node, camera, of, turns }) {
   if (pan.of !== of) pan = { of, x: 0, y: 0 };
   const zoom = state.view.zoom;
   const isSvg = node.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -148,7 +150,10 @@ function pageZoom({ state, set, node, camera, of }) {
   const button = (icon, label, run, key) => el('button', {
     class: 'view-tools__btn', type: 'button', title: label, 'aria-label': label, 'data-field': `view:${key}`, on: { click: run },
   }, iconSvg(ICONS[icon], { size: 16, width: 2 }));
-  return el('div', { class: 'view-tools', role: 'group', 'aria-label': 'Zoom' }, [
+  const running = state.view.animate;
+  return el('div', { class: 'view-tools', role: 'group', 'aria-label': 'Movement and zoom' }, [
+    // Anything that moves has to have a stop beside it, at every level.
+    turns ? button(running ? 'pause' : 'play', running ? 'Stop the gears' : 'Turn the gears', () => set({ animate: !running }), 'play') : null,
     button('zoomOut', 'Zoom out', () => by(1 / 1.3), 'zoom-out'),
     camera ? null : el('span', { class: 'view-tools__now', text: `${Math.round(zoom * 100)}%` }),
     button('zoomIn', 'Zoom in', () => by(1.3), 'zoom-in'),

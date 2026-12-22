@@ -14,7 +14,7 @@
 import { el } from '../dom.js';
 import {
   section, numberField, chipField, toggleField, sliderField,
-  stat, bannerList, buttonRow, button, table, rpmStep,
+  stat, bannerList, buttonRow, button, table, rpmStep, atLeast,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
 import { placeViews, viewChips } from '../views.js';
@@ -98,10 +98,12 @@ export function render(ctx) {
       note: `rpm · ${fmtDirection(outputRpm)}`,
     }),
     stat('Output torque', ratio ? fmtNum(Math.abs(torques[output]), 4) : '—', {
+      level: 'advanced',
       note: `N·m · lossless`,
       info: 'The three torques are always in the ratio z_sun : z_ring : −(z_sun + z_ring), and they sum to zero. The carrier always takes the opposite sign, because it carries the reaction of both.',
     }),
     stat('Planet spin', Number.isFinite(result.speeds?.['p1.planet']) ? fmtNum(result.speeds['p1.planet'], 4) : '—', {
+      level: 'advanced',
       note: `rpm about its own axis, orbiting at ${fmtNum(result.speeds?.['p1.carrier'] ?? 0, 4)} rpm`,
     }),
     stat('Tooth counts', `${p.zSun} / ${p.zPlanet} / ${zRing}`, {
@@ -165,7 +167,7 @@ export function render(ctx) {
           : `${MEMBER_LABEL[output]} is the output.`,
       }),
       numberField('Input speed', p.inputRpm, (inputRpm) => patch({ inputRpm }), { unit: 'rpm', step: rpmStep(p.inputRpm), min: -100000, max: 100000 }),
-      numberField('Input torque', p.inputTorque, (inputTorque) => patch({ inputTorque }), { unit: 'N·m', min: 0, max: 100000, step: 1 }),
+      atLeast('advanced') && numberField('Input torque', p.inputTorque, (inputTorque) => patch({ inputTorque }), { unit: 'N·m', min: 0, max: 100000, step: 1 }),
     ], { key: 'members', group: 'planetary', info: 'Hold one member, drive another, and the third is the output. Which one you hold changes the ratio completely — that is the whole character of an epicyclic set.' }),
 
     section('Every way of driving this set', [
@@ -182,7 +184,7 @@ export function render(ctx) {
         })),
       ),
       el('p', { class: 'field__hint', text: 'The three sum to zero. The casing takes whatever the held member reacts against.' }),
-    ], { key: 'torque', group: 'planetary', level: 'advanced' }),
+    ], { key: 'torque', group: 'planetary' }),
 
     section('View', [
       ...viewChips(state, update, views),
@@ -193,15 +195,15 @@ export function render(ctx) {
       }),
       toggleField('Pitch circles', state.view.showPitch, (value) => update((draft) => { draft.view.showPitch = value; })),
       toggleField('Labels and speeds', state.view.showLabels, (value) => update((draft) => { draft.view.showLabels = value; })),
-    ], { key: 'view', group: 'planetary', level: 'advanced' }),
+    ], { key: 'view', group: 'planetary' }),
 
     section('Export', [
       buttonRow([
-        button('SVG', () => downloadSvg(draw(FILE).node, 'planetary'), { small: true }),
-        button('PNG', () => downloadPng(draw(FILE).node, 'planetary'), { small: true }),
-        button('DXF', () => downloadTrainDxf(model, layout, {
+        button('To cut (DXF)', () => downloadTrainDxf(model, layout, {
           phases: trainPhases(model, layout, result.speeds, 0), name: 'planetary', bore: 4,
-        }), { small: true }),
+        }), { small: true, title: 'Every gear in its place, full size in millimetres' }),
+        button('Picture (PNG)', () => downloadPng(draw(FILE).node, 'planetary'), { small: true }),
+        atLeast('advanced') ? button('SVG', () => downloadSvg(draw(FILE).node, 'planetary'), { small: true }) : null,
         button('Open in the train designer', () => update((draft) => {
           draft.train = migrateTrain(planetaryModel(draft.planetary));
           draft.gearOf = null;
@@ -209,9 +211,9 @@ export function render(ctx) {
           draft.selectedId = 'p1';
           draft.tool = 'train';
         }), { small: true, primary: true }),
-      ]),
+      ].filter(Boolean)),
       stlButtons(parts, 'planetary', { seen: shown.main === 'solid', phases: trainPhases(model, layout, result.speeds, 0) }),
-    ], { key: 'export', group: 'planetary', level: 'advanced' }),
+    ], { key: 'export', group: 'planetary' }),
   );
 
   /* -- teaching -------------------------------------------------------- */

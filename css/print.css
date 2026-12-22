@@ -1,6 +1,8 @@
 /* The printable sheet: the drawing, the numbers, and the working — nothing
    that only makes sense on a screen. */
 @media print {
+  /* A sheet is read away from the app, so it says why whatever the level was. */
+  html[data-level='simple'] .field__hint { display: block; }
   .app-header,
   .sidebar,
   .segmented,

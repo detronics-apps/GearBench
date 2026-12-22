@@ -39,7 +39,7 @@ import { chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../.
 import {
   gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
-import { MATERIALS, materialOf } from '../../strength.js';
+import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../strength.js';
 import { nearestHunting, huntingOf } from '../../hunting.js';
 import { boreOutline } from '../../bore.js';
 import { MEMBER_LABEL } from '../../planetary.js';
@@ -129,6 +129,7 @@ export function render(ctx) {
       info: 'Input speed divided by output speed. Above 1 is a reduction: slower, and stronger by the same factor.',
     }),
     stat('Output torque', output?.torque ? `${fmtNum(Math.abs(output.torque), 4)}` : '—', {
+      level: 'advanced',
       note: `N·m from ${fmtNum(model.inputTorque, 3)} N·m in`,
       info: 'Lossless: power in equals power out, so torque rises exactly as speed falls. Real gears lose 1–3% per stage. Valid while this shaft is the only one taking power out.',
     }),
@@ -137,6 +138,7 @@ export function render(ctx) {
       info: 'Length along the train, height as seen from the side, and width along the shafts. Outside the walls, not counting the shaft ends that stick out.',
     }),
     strength.maxInputTorque ? stat('Can take', fmtNum(strength.maxInputTorque, 3), {
+      level: 'advanced',
       note: `N·m in, before ${nameOf(model, strength.weakest)} is overloaded`,
       info: 'How hard you may turn the input before a tooth is bent more than its material should be. An estimate from tooth bending alone: it is for comparing designs, not for signing one off.',
     }) : null,
@@ -172,6 +174,7 @@ export function render(ctx) {
     upkeepSection(upkeep, update),
     partsSection(list),
     viewSection(state, update, views),
+    factorsSection(model, update),
     exportSection({ gears: () => drawGears(FILE).node, box: () => drawBox(FILE).node, parts, solid: shown.main === 'solid' }, model, layout, result, box),
   );
 
@@ -353,7 +356,7 @@ function geometrySection(model, layout, selectedId, update) {
       onRowClick: (row) => update((draft) => { draft.selectedId = row._id; }),
     }),
   ], {
-    key: 'geometry', group: 'train', level: 'advanced',
+    key: 'geometry', group: 'train',
     info: 'Everything a build needs: where each shaft goes relative to the input, and how far apart each meshing pair sits. Click a row to select that gear.',
   });
 }
@@ -512,7 +515,7 @@ function trainDefaults(model, update) {
       info: 'The angle the tooth flanks push at. Steeper means a stronger tooth and fewer teeth before undercut, at the cost of more force trying to shove the shafts apart.',
     }),
     playField(model.defaults.backlash, (backlash) => update((draft) => { draft.train = { ...draft.train, defaults: { ...draft.train.defaults, backlash } }; })),
-  ], { key: 'defaults', group: 'train', level: 'advanced' });
+  ], { key: 'defaults', group: 'train' });
 }
 
 /**
@@ -621,16 +624,16 @@ function chainSection(model, chain, update) {
       { key: 'pair', label: 'Front / back' }, { key: 'turns', label: 'Turns out', num: true }, { key: 'like', label: '' },
     ], ratios.map((x) => ({ pair: `${x.zFront} / ${x.zRear}`, turns: fmtNum(x.turns, 3), like: x.like ? `≈ ${x.like}` : '' })), {
       onRowClick: (_, i) => shift(ratios[i]), selectedIndex: at,
-    }) : el('p', { class: 'field__hint', text: 'Add another sprocket on either shaft and you can shift the chain between them.' }),
-    selectField('Chain size', Object.values(CHAINS).map((c) => ({ value: c.id, label: c.label })), node.chain, (value) => update((draft) => {
+    }) : el('p', { class: 'muted', text: 'Add another sprocket on either shaft and you can shift the chain between them.' }),
+    atLeast('advanced') && selectField('Chain size', Object.values(CHAINS).map((c) => ({ value: c.id, label: c.label })), node.chain, (value) => update((draft) => {
       draft.train = setChain(draft.train, node.id, value);
     }), { key: 'chain-size', hint: `${fmtNum(chain.size.p, 5)} mm from pin to pin. Every sprocket on it changes too.` }),
-    el('dl', { class: 'dims' }, [
+    atLeast('advanced') && el('dl', { class: 'dims' }, [
       ['Length', `${chain.links} links`],
       ['Just tight at', `${fmtNum(chain.taut, 4)} mm apart`],
       ['Shafts are now', `${fmtNum(chain.distance, 4)} mm apart`],
-      atLeast('advanced') && chain.pull !== null ? ['Pull in the chain', `${fmtNum(chain.pull, 3)} N`] : null,
-      atLeast('advanced') && chain.margin ? ['Breaks at', `${fmtNum(chain.margin, 2)} times that`] : null,
+      chain.pull !== null ? ['Pull in the chain', `${fmtNum(chain.pull, 3)} N`] : null,
+      chain.margin ? ['Breaks at', `${fmtNum(chain.margin, 2)} times that`] : null,
     ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
     chain.shifts ? el('p', { class: 'field__hint', text: 'Long enough for the two biggest wheels. On the smaller ones a sprung arm, the derailleur, takes up the slack.' }) : null,
   ], { key: 'chain', group: 'train', info: 'Click a row to move the chain there. You can also select a sprocket in the drawing.' });
@@ -641,8 +644,11 @@ function selectedSection(model, node, result, update) {
   const parent = nodeById(model, node.parent);
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
 
+  // Simple asks one thing of a gear: how many teeth. How it is attached was
+  // settled when it was added, and where it sits is settled by dragging it.
+  const more = atLeast('advanced');
   const fields = [
-    el('div', { class: 'field' }, [
+    more && el('div', { class: 'field' }, [
       el('div', { class: 'field__label', text: 'Name' }),
       el('input', {
         class: 'input', type: 'text', value: node.name || node.id,
@@ -674,31 +680,31 @@ function selectedSection(model, node, result, update) {
         min: 6, max: 300, step: 1, integer: true,
         info: node.chain ? 'One link of the chain goes over for every tooth.' : 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
       }),
-      canSprocket(model, node) && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
+      more && canSprocket(model, node) && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
         { value: 'gear', label: 'A gear' }, { value: 'chain', label: 'A chain' },
       ], node.chain ? 'chain' : 'gear', (value) => patch({ chain: value === 'chain' ? parent?.chain ?? DEFAULT_CHAIN : undefined }), {
         info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain. It cannot mesh with a gear.',
       }) : null,
     );
-    if (!node.chain) fields.push(
+    if (!node.chain && more) fields.push(
       chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), node.helix || 'spur', (helix) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, { helix });
       }), { info: 'How the teeth lie across the gear, which is why you see it in the top view. Gears that mesh have to match, so this changes them too.' }),
       el('p', { class: 'field__hint', text: TOOTH_CUTS[node.helix || 'spur'].hint }),
-      atLeast('advanced') && gearSpec(model, node).betaDeg ? sliderField('Slant', node.betaDeg ?? DEFAULT_HELIX_DEG, (betaDeg) => update((draft) => {
+      gearSpec(model, node).betaDeg ? sliderField('Slant', node.betaDeg ?? DEFAULT_HELIX_DEG, (betaDeg) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, { betaDeg });
       }), {
         min: 5, max: 45, step: 1, format: (v) => `${v}° ${handOf(model, node) > 0 ? 'right' : 'left'}-hand`,
         info: 'The helix angle. More slant runs quieter and pushes harder along the shaft. The gears also grow by 1/cos β, because the module you set is the cutter’s, measured square across the tooth.',
       }) : null,
-      atLeast('advanced') ? numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
+      numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'node-width',
         hint: node.width ? 'Set for this gear alone.' : 'Follows the whole train. Type here to change just this gear.',
-      }) : null,
-      atLeast('advanced') ? selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
-        materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }) : null,
+      }),
+      selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
+        materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
       atLeast('expert') ? numberField('Profile shift', node.x ?? 0, (x) => patch({ x }), {
         min: -1, max: 1.2, step: 0.05,
         info: 'Cuts the tooth from further out on the rack. A positive shift fattens the root of a small pinion and cures undercut; it also pushes the centres apart.',
@@ -712,7 +718,7 @@ function selectedSection(model, node, result, update) {
     );
   }
 
-  if (parent) {
+  if (parent && more) {
     const options = reparentOptions(model, node.id);
     if (options.length) {
       fields.push(selectField('Hangs off', options.map((other) => ({
@@ -762,7 +768,7 @@ function selectedSection(model, node, result, update) {
     }
   }
 
-  if (!isSet) {
+  if (!isSet && more) {
     fields.push(dimensionList(model, node));
     if (!node.chain) fields.push(buttonRow([
       button('Design this gear on its own', () => designGear(update, node.id), {
@@ -815,7 +821,7 @@ function shaftSection(model, shaft, strength, update) {
         info: 'Top and bottom as you see them from above.',
       }),
 
-    ...shaftSizeFields(shaft, patch),
+    ...(atLeast('advanced') ? shaftSizeFields(shaft, patch) : []),
 
     atLeast('advanced') ? el('dl', { class: 'dims' }, [
       ['Speed', Number.isFinite(shaft.rpm) ? `${fmtNum(shaft.rpm, 4)} rpm` : '—'],
@@ -823,7 +829,7 @@ function shaftSection(model, shaft, strength, update) {
       ['Sideways push', push ? `${fmtNum(push, 3)} N` : 'none'],
     ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])) : null,
 
-    buttonRow([button('Design this shaft', () => designShaft(update, shaft.id), {
+    atLeast('advanced') && buttonRow([button('Design this shaft', () => designShaft(update, shaft.id), {
       small: true, primary: true, key: 'design-shaft', title: 'Its steps, key slots, collars and bearings, on the Shafts page',
     })]),
   ], {
@@ -861,6 +867,7 @@ function boxSection(model, box, update) {
   const fit = (key) => (value) => update((draft) => {
     draft.train = fitTrain({ ...draft.train, fit: { ...draft.train.fit, [key]: value } });
   });
+  const more = atLeast('advanced');
   const asked = fitScale(box.size, model.fit);
   const m = model.defaults.m;
   const standard = [...MODULE_I].reverse().find((v) => v <= m + 1e-9);
@@ -876,17 +883,17 @@ function boxSection(model, box, update) {
     ], box.mode, (mode) => set('box', { mode }), {
       info: 'A rectangle is easier to machine. Shrink-wrap follows the gears with one even wall and no sharp corners, so it is lighter and prints well.',
     }),
-    box.mode === 'wrap' ? chipField('Underneath', [
+    more && box.mode === 'wrap' ? chipField('Underneath', [
       { value: 'round', label: 'Round', title: 'Follows the gears all the way round' },
       { value: 'flat', label: 'Flat base', title: 'Straight sides down to a flat bottom it can stand on' },
     ], box.base === null ? 'round' : 'flat', (value) => set('box', { base: value === 'flat' ? 10 : null }), {
       info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at. Drag a gear to swing it round.',
     }) : null,
-    box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
+    more && box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
       min: 0, max: 1000, step: 5, unit: 'mm', key: 'box-base',
       hint: 'Below the lowest point of the wall. At 0 it is only flattened off.',
     }) : null,
-    el('dl', { class: 'dims' }, [
+    more && el('dl', { class: 'dims' }, [
       ['Length', box.size.length], ['Height', box.size.height], ['Width', box.size.width],
     ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: `${mm0(value)} mm` })])),
 
@@ -897,16 +904,16 @@ function boxSection(model, box, update) {
       Math.abs(asked - 1) > 0.005 ? button('Scale to fit', () => update((draft) => { draft.train = fitTrain(draft.train); }), {
         small: true, primary: true, key: 'fit-now',
       }) : null,
-      standard && !isStandardModule(m) ? button(`Use standard module ${standard}`, () => update((draft) => {
+      more && standard && !isStandardModule(m) ? button(`Use standard module ${standard}`, () => update((draft) => {
         draft.train = scaleTrain(draft.train, standard / draft.train.defaults.m);
       }), { small: true, key: 'fit-standard', title: 'The next size down that cutters are sold in, so it still fits' }) : null,
     ].filter(Boolean)) : null,
 
-    atLeast('advanced') || box.mode === 'wrap' ? numberField('Gap from gear to wall', box.clearance, (clearance) => set('box', { clearance }), {
+    more ? numberField('Gap from gear to wall', box.clearance, (clearance) => set('box', { clearance }), {
       min: 0.5, max: 200, step: 1, unit: 'mm', key: 'box-clearance',
       hint: 'Gears next to each other on a shaft are kept half of this apart.',
     }) : null,
-    atLeast('advanced') ? numberField('Wall thickness', box.wall, (wall) => set('box', { wall }), {
+    more ? numberField('Wall thickness', box.wall, (wall) => set('box', { wall }), {
       min: 0.5, max: 200, step: 1, unit: 'mm', key: 'box-wall',
       info: 'The bearings sit in the wall, so it is best at least as thick as they are wide.',
     }) : null,
@@ -948,7 +955,7 @@ function strengthSection(model, strength, update) {
       class: 'field__hint',
       text: `It can take about ${fmtNum(strength.maxInputTorque, 3)} N·m at the input. ${nameOf(model, strength.weakest)} would give up first.`,
     }) : el('p', { class: 'field__hint', text: 'Drive the train and give it some torque to see what it can take.' }),
-    atLeast('advanced') && rows.length ? table([
+    rows.length ? table([
       { key: 'name', label: 'Gear' }, { key: 'force', label: 'Push, N', num: true },
       { key: 'able', label: 'Limit, N', num: true }, { key: 'use', label: 'Used', num: true },
     ], rows, { onRowClick: (row) => update((draft) => { draft.selectedId = row._id; }) }) : null,
@@ -961,7 +968,7 @@ function strengthSection(model, strength, update) {
 function addSection(model, selectedId, update) {
   const node = nodeById(model, selectedId);
   return section('Add', [
-    el('p', { class: 'field__hint', text: `Attached to ${node?.name || selectedId}.` }),
+    el('p', { class: 'muted', text: `Attached to ${node?.name || selectedId}.` }),
     el('div', { class: 'chipset' }, Object.values(LINKS).map((link) => el('button', {
       class: 'chip', type: 'button', title: link.summary, text: link.label, 'data-field': `add:${link.id}`,
       disabled: canAdd(node, link) ? null : true,
@@ -1014,7 +1021,7 @@ function driveSection(model, list, result, selectedId, update) {
     numberField('Input torque', model.inputTorque, (value) => update((draft) => {
       draft.train = { ...draft.train, inputTorque: value };
     }), { unit: 'N·m', min: 0, max: 100000, step: 1, key: 'input-torque' }),
-  ], { key: 'drive', group: 'train', level: 'advanced' });
+  ], { key: 'drive', group: 'train' });
 }
 
 function viewSection(state, update, views) {
@@ -1027,13 +1034,13 @@ function viewSection(state, update, views) {
     toggleField('Gearbox walls', state.view.showBox, set('showBox')),
     toggleField('Labels and speeds', state.view.showLabels, set('showLabels')),
     ...viewChips(state, update, views),
-    atLeast('advanced') ? toggleField('Pitch circles', state.view.showPitch, set('showPitch'), {
+    toggleField('Pitch circles', state.view.showPitch, set('showPitch'), {
       info: 'The circles that actually roll on each other. Two gears mesh when their pitch circles touch — the teeth only stop them slipping.',
-    }) : null,
-    atLeast('advanced') ? sliderField('Animation speed', state.view.speed, set('speed'), {
+    }),
+    sliderField('Animation speed', state.view.speed, set('speed'), {
       min: 0.05, max: 4, step: 0.05, format: (v) => `${v.toFixed(2)}×`,
       info: 'Real speed would be a blur, so the animation is slowed. The ratios between the gears are exact whatever this is set to.',
-    }) : null,
+    }),
   ], { key: 'view', group: 'train' });
 }
 
@@ -1058,7 +1065,24 @@ function upkeepSection(upkeep, update) {
     el('ol', { class: 'steps-list' }, rows.map((row) => el('li', {}, [el('strong', { text: `${row.what}. ` }), `${howOften(row)}. `, el('span', { class: 'field__hint', text: row.why })]))),
     ...wear.map((w) => el('p', { class: 'field__hint', text: `${w.small.name} and ${w.big.name}: ${w.text}` })),
     el('p', { class: 'field__hint', text: `Counted over ${fmtNum(year, 3)} running hours a year. Bearing lives are worked out. The oil times are rules of thumb.` }),
-  ], { key: 'upkeep', group: 'train', level: 'advanced', info: 'A plan for looking after this gearbox: when to change the oil, when to look inside, and how long the bearings last.' });
+  ], { key: 'upkeep', group: 'train', info: 'A plan for looking after this gearbox: when to change the oil, when to look inside, and how long the bearings last.' });
+}
+
+/** The bench's own assumptions, open to anybody who has better ones. */
+function factorsSection(model, update) {
+  const now = factorsOf(model);
+  const field = (key, label, options) => numberField(label, now[key], (value) => update((draft) => {
+    draft.train = { ...draft.train, factors: { ...factorsOf(draft.train), [key]: value } };
+  }), { min: FACTOR_RANGE[key][0], max: FACTOR_RANGE[key][1], key: `factor-${key}`, ...options });
+  return section('What the bench assumes', [
+    field('margin', 'Safety margin on teeth', { step: 0.1, info: 'At 1 a tooth may be pushed right up to the figure for its material, which already has some room in it. At 2 it may carry half of that.' }),
+    field('idler', 'A gear bent both ways may carry', { step: 0.05, unit: '× the rest', info: 'The teeth of an idler are pushed from one side and then from the other, and that tires them sooner.' }),
+    field('twist', 'Size shafts for', { step: 5, unit: 'MPa', info: 'How hard the steel of a shaft may be twisted when the bench picks its diameter. Lower gives thicker shafts.' }),
+    field('bend', 'A shaft may reach', { step: 5, unit: 'MPa', info: 'Bending and twisting together, on the Shafts page. Low for steel on purpose: there is a key slot in it, and it bends the other way on every half turn.' }),
+    JSON.stringify(now) === JSON.stringify(FACTORS) ? null : buttonRow([button('Back to the usual ones', () => update((draft) => {
+      draft.train = { ...draft.train, factors: { ...FACTORS } };
+    }), { small: true, key: 'factors-reset' })]),
+  ], { key: 'factors', group: 'train', info: 'Numbers that are a judgement rather than a sum. The bench has to pick something; this is where you pick something else.' });
 }
 
 const PART_COLUMNS = [
@@ -1081,7 +1105,7 @@ function partsSection({ parts, upkeep }) {
         },
       ]), { small: true }),
     ]),
-  ], { key: 'parts', group: 'train', level: 'advanced', info: 'Everything there is to make or buy, with how many of each. Parts that are the same share a line.' });
+  ], { key: 'parts', group: 'train', info: 'Everything there is to make or buy, with how many of each. Parts that are the same share a line.' });
 }
 
 function upkeepPanels({ service, oil, wear, bearings }) {
@@ -1118,22 +1142,22 @@ function upkeepPanels({ service, oil, wear, bearings }) {
 function exportSection(drawn, model, layout, result, box) {
   return section('Export', [
     buttonRow([
-      button('SVG', () => downloadSvg(drawn.gears(), 'gear-train'), { small: true }),
-      button('PNG', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
-      button('Gearbox SVG', () => downloadSvg(drawn.box(), 'gearbox-from-above'), { small: true }),
-      button('DXF', () => downloadTrainDxf(model, layout, {
+      button('To cut (DXF)', () => downloadTrainDxf(model, layout, {
         phases: trainPhases(model, layout, result.speeds, 0),
         bore: 4,
         boreFor: (node) => boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 48 }),
         enclosure: [...box.side.outer, ...box.side.inner],
-      }), { small: true, title: 'Every gear at its real centre, 1:1 in millimetres' }),
-    ]),
+      }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
+      button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
+      atLeast('advanced') ? button('SVG', () => downloadSvg(drawn.gears(), 'gear-train'), { small: true }) : null,
+      atLeast('advanced') ? button('Gearbox SVG', () => downloadSvg(drawn.box(), 'gearbox-from-above'), { small: true }) : null,
+    ].filter(Boolean)),
     el('p', {
       class: 'field__hint',
       text: 'The DXF is the real thing: every gear at its true centre distance with its own shaft hole, key or spline, and the walls of the box, in millimetres, one layer per feature.',
     }),
     stlButtons(drawn.parts, 'gear-train', { seen: drawn.solid, phases: trainPhases(model, layout, result.speeds, 0) }),
-  ], { key: 'export', group: 'train', level: 'advanced' });
+  ], { key: 'export', group: 'train' });
 }
 
 /** 3D files. The same buttons on every tab that has a 3D view. */
@@ -1141,10 +1165,10 @@ export function stlButtons(parts, name, { seen = false, phases = null } = {}) {
   return el('div', {}, [
     buttonRow([
       button('Parts to print (STL)', () => downloadParts(parts(), name), { small: true, title: 'A zip with one file for every different part' }),
-      button('All together (STL)', () => downloadAssembly(parts(), name, phases), { small: true, title: 'One file with everything in its place' }),
+      atLeast('advanced') ? button('All together (STL)', () => downloadAssembly(parts(), name, phases), { small: true, title: 'One file with everything in its place' }) : null,
       seen ? button('3D picture', async () => downloadBlob(await view3dBlob(), `${name}-3d.png`), { small: true }) : null,
     ].filter(Boolean)),
-    el('p', { class: 'field__hint', text: 'Millimetres. Printed teeth come out a little fat, so test one pair before you print the lot.' }),
+    el('p', { class: 'field__hint', text: 'Millimetres. Printed teeth come out a little fat, so give them some play and test one pair before you print the lot.' }),
   ]);
 }
 
@@ -1211,7 +1235,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
 
   if (output && Number.isFinite(output.ratio)) {
     panels.push({
-      level: 'simple',
+      level: 'advanced',
       title: 'Speed, torque and power',
       plain: [
         'Gears do not create power, they trade speed for turning force. Whatever a shaft gives up in speed it gains in torque, in exactly the same proportion.',
@@ -1261,7 +1285,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
       formula: 'F = σ · b · m · Y · K_v        what the tooth can take\nF = 2000 · T / d               what the torque asks of it\n\n  σ    working stress, MPa        b  face width, mm\n  Y    tooth shape, from the tooth count\n  K_v  6.1 / (6.1 + v), an allowance for speed',
       worked: [
         `${nameOf(model, node.id)}: ${materialOf(materialIdOf(model, node)).label}, σ = ${weak.sigma} MPa`,
-        `F = ${weak.sigma} × ${fmtNum(widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.idler ? ' × 0.7 (an idler bends both ways)' : ''} = ${fmtNum(weak.force, 4)} N`,
+        `F = ${weak.sigma} × ${fmtNum(widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.idler ? ` × ${fmtNum(factorsOf(model).idler, 3)} (an idler bends both ways)` : ''}${factorsOf(model).margin === 1 ? '' : ` / ${fmtNum(factorsOf(model).margin, 3)} (your margin)`} = ${fmtNum(weak.force, 4)} N`,
         `asked for: 2000 × ${fmtNum(weak.load, 4)} / ${fmtNum(weak.d, 4)} = ${fmtNum(weak.forces.tangential, 4)} N, ${fmtNum(weak.use * 100, 3)}% of it`,
         '',
         `so the input can take ${fmtNum(model.inputTorque, 4)} / ${fmtNum(weak.use, 4)} = ${fmtNum(strength.maxInputTorque, 4)} N·m`,
@@ -1342,7 +1366,7 @@ function chainPanels(chain, result) {
       worked: `${front.name}: ${front.z} teeth at ${fmtNum(n1, 4)} rpm\n${rear.name}: ${rear.z} teeth\n\nn₂ = ${fmtNum(n1, 4)} × ${front.z} / ${rear.z} = ${fmtNum(n2, 4)} rpm`,
     },
     chain.shifts ? {
-      level: 'simple',
+      level: 'advanced',
       title: 'Why a six-speed is not really six speeds',
       plain: [
         `${chain.ratios.length} combinations are not ${chain.ratios.length} different speeds. Some pairs come out nearly the same, so a rider only ever uses the ones that are different enough to feel.`,
@@ -1376,7 +1400,7 @@ function chainPanels(chain, result) {
 
 export function helicalPanel(spec, name, forces) {
   return {
-    level: 'simple',
+    level: 'advanced',
     title: 'Why slant the teeth',
     plain: [
       'Straight teeth meet along their whole width at once, so each one lands with a small knock. That is the whine of a car in reverse. Slanted teeth start at one end and slide across, and there is always more than one pair sharing the load, so they run quieter and carry more.',

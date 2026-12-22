@@ -26,7 +26,7 @@ import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
 import { wrapOutline, standOn } from './wrap.js';
 import { layShaft } from './shaft.js';
-import { toothCapacity, meshForces, shaftForTorque } from './strength.js';
+import { toothCapacity, meshForces, shaftForTorque, factorsOf } from './strength.js';
 
 /* ------------------------------------------------------------ bearings -- */
 
@@ -108,7 +108,7 @@ export function shaftsOf(model, result = null) {
     const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
     const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
     const step = setting.ends !== 'straight';
-    const suggested = suggestedShaft(torque, step);
+    const suggested = suggestedShaft(torque, step, factorsOf(model).twist);
     const d = setting.d || suggested;
     return {
       id,
@@ -134,9 +134,9 @@ export function shaftsOf(model, result = null) {
  * by the thin end, so with a step down it is the end that has to be big enough,
  * and the middle is the next size up.
  */
-export function suggestedShaft(torque, step = true) {
+export function suggestedShaft(torque, step = true, tau = undefined) {
   if (torque === null) return 10;
-  const wanted = shaftForTorque(torque);
+  const wanted = shaftForTorque(torque, tau);
   const i = BEARINGS.findIndex(([bore]) => bore >= wanted - 1e-9);
   const row = BEARINGS[i < 0 ? -1 : i + (step ? 1 : 0)];
   return row ? row[0] : Math.ceil(wanted / 10) * 10 + (step ? 10 : 0);
@@ -336,7 +336,7 @@ export function gearboxOf(model, layout, result = null) {
     shaft.design = layShaft(shaft, own.map(({ id, node, z0, z1, r, internal }) => ({
       id, z0, z1, r, name: node.name || id, held: !internal && node.kind !== 'planetary',
       bore: boreSpecOf(node, shaft), material: materialIdOf(model, node),
-    })), { wall });
+    })), { wall, twist: factorsOf(model).twist });
   }
 
   // With no box there are no walls to add up: just the wheels and their shafts.
@@ -580,7 +580,7 @@ export function trainStrength(model, result) {
       const able = toothCapacity(spec, {
         width: widthOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
       });
-      const factor = idler ? 0.7 : 1;
+      const factor = (idler ? factorsOf(model).idler : 1) / factorsOf(model).margin;
       gears[node.id] = {
         ...able, idler,
         force: able.force * factor,

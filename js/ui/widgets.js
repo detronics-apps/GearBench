@@ -15,7 +15,7 @@
 import { el, field, infoIcon, select, chips, iconSvg, LOCK_CLOSED, LOCK_OPEN } from './dom.js';
 import { parseEng } from '../units.js';
 import { fmtNum } from '../format.js';
-import { LEVELS, LEVEL_LABEL, LEVEL_HINT, INTERACTIVE, levelReaches } from '../levels.js';
+import { LEVELS, LEVEL_LABEL, LEVEL_HINT, INTERACTIVE, levelReaches, sectionLevel, CONNECTS } from '../levels.js';
 
 /**
  * `parseEng` is the shared Detronics number parser — `1500`, `1.5k`, `1k5` all
@@ -92,14 +92,17 @@ function collapseSiblings(group, exceptId) {
  * which exempts it from that — pin the panel you are working against and cycle
  * through the others around it.
  *
- * Returns null when the section is above the current detail level, so a caller
- * can list every section unconditionally.
+ * Which level a section belongs to is not said here but in js/levels.js, in one
+ * list. Returns null when that is above the current level, so a caller can list
+ * every section unconditionally.
  */
 export function section(title, children, {
-  info = null, actions = null, key = null, group = null, level = null,
+  info = null, actions = null, key = null, group = null,
 } = {}) {
-  if (level && !atLeast(level)) return null;
   const id = key || title;
+  const level = sectionLevel(group, id);
+  if (!atLeast(level)) return null;
+  const connects = atLeast('expert') ? CONNECTS[`${group}:${id}`] : null;
   const isLocked = !!sectionStore.locked(id);
 
   const lock = el('button', {
@@ -153,7 +156,10 @@ export function section(title, children, {
       actions,
       lock,
     ]),
-    el('div', { class: 'section__body' }, Array.isArray(children) ? children : [children]),
+    el('div', { class: 'section__body' }, [
+      ...(Array.isArray(children) ? children : [children]),
+      connects ? el('p', { class: 'connects' }, [el('strong', { text: 'How this connects. ' }), connects]) : null,
+    ]),
   ]);
   return node;
 }
@@ -321,7 +327,8 @@ export function chipField(label, options, value, onChange, { info } = {}) {
 /* -------------------------------------------------------------- readout -- */
 
 /** A headline number. `note` is where the units and the caveats go. */
-export function stat(label, value, { note = '', info = null, accent = false } = {}) {
+export function stat(label, value, { note = '', info = null, accent = false, level = 'simple' } = {}) {
+  if (!atLeast(level)) return null;
   return el('div', { class: `stat${accent ? ' stat--accent' : ''}` }, [
     el('div', { class: 'stat__label' }, [label, info ? infoIcon(info) : null]),
     el('div', { class: 'stat__value', text: value }),

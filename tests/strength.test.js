@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lewisY, toothCapacity, meshForces, shaftForTorque, speedFactor, MATERIALS } from '../js/strength.js';
+import { PRESETS, solveTrain } from '../js/train.js';
+import { trainStrength, shaftsOf } from '../js/gearbox.js';
+import { lewisY, toothCapacity, meshForces, shaftForTorque, speedFactor, MATERIALS, FACTORS, migrateFactors } from '../js/strength.js';
 
 const near = (a, b, tol, note) => assert.ok(Math.abs(a - b) <= tol, `${note || ''} ${a} vs ${b}`);
 
@@ -48,4 +50,25 @@ test('only a single helix pushes along the shaft', () => {
 test('shaft size follows the cube root of the torque', () => {
   near(shaftForTorque(5), 9.47, 0.01);
   near(shaftForTorque(40) / shaftForTorque(5), 2, 1e-9);
+});
+
+test('the bench measures against your assumptions when you give it some', () => {
+  const base = PRESETS.idler.build();
+  const at = (factors) => { const model = { ...base, factors: { ...FACTORS, ...factors } }; return { strength: trainStrength(model, solveTrain(model)), shafts: shaftsOf(model, solveTrain(model)) }; };
+  const usual = trainStrength(base, solveTrain(base));
+  near(at({}).strength.maxInputTorque, usual.maxInputTorque, 1e-9);
+  const idler = Object.keys(usual.gears).find((id) => usual.gears[id].idler);
+  near(at({ idler: 0.35 }).strength.gears[idler].torque, usual.gears[idler].torque / 2, 1e-9);
+  near(at({ margin: 2 }).strength.maxInputTorque, usual.maxInputTorque / 2, 1e-9);
+  assert.ok(shaftForTorque(5, 10) > shaftForTorque(5));
+  const thin = (x) => x.shafts.map((s) => s.d).reduce((a, b) => a + b, 0);
+  const loaded = { ...base, inputTorque: 20 };
+  const sum = (twist) => thin({ shafts: shaftsOf({ ...loaded, factors: { ...FACTORS, twist } }, solveTrain(loaded)) });
+  assert.ok(sum(5) > sum(30), 'gentler steel wants a thicker shaft');
+});
+
+test('assumptions from a file are kept in range, and missing ones are the usual', () => {
+  assert.deepEqual(migrateFactors(undefined), { ...FACTORS });
+  assert.deepEqual(migrateFactors({ margin: 'x', idler: 7, twist: -1, bend: 45 }), { ...FACTORS, idler: 1, bend: 45 });
+  assert.deepEqual(PRESETS.simple.build().factors, { ...FACTORS });
 });

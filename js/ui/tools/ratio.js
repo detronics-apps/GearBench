@@ -10,7 +10,7 @@
 
 import { el, toast } from '../dom.js';
 import {
-  section, numberField, chipField, stat, bannerList, buttonRow, button, table,
+  section, numberField, chipField, stat, bannerList, buttonRow, button, table, atLeast,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
 import { placeViews } from '../views.js';
@@ -58,7 +58,7 @@ export function render(ctx) {
   /* -- numbers --------------------------------------------------------- */
 
   readout.append(
-    stat('Target', fmtRatio(r.target), { note: 'what you asked for' }),
+    stat('Target', fmtRatio(r.target), { level: 'advanced', note: 'what you asked for' }),
     stat('Best available', chosen ? fmtRatio(chosen.ratio) : '—', {
       accent: true,
       note: chosen ? describe(r.mode, chosen) : 'no candidate in range',
@@ -68,6 +68,7 @@ export function render(ctx) {
       info: 'Whole tooth counts rarely land on an arbitrary ratio. What matters is whether the miss is small enough for the job — a clock cannot take 0.1%, a conveyor will not notice 3%.',
     }),
     stat('Teeth to cut', chosen ? String(chosen.teeth) : '—', {
+      level: 'advanced',
       note: 'total across the gearset',
       info: 'Between two equally accurate answers, the smaller gearbox wins. That is the second sort key.',
     }),
@@ -98,15 +99,15 @@ export function render(ctx) {
       }),
       chipField('Arrangement', MODES, r.mode, (mode) => patch({ mode })),
       el('p', { class: 'field__hint', text: MODES.find((mode) => mode.value === r.mode)?.hint || '' }),
-      numberField('Fewest teeth', r.minTeeth, (minTeeth) => patch({ minTeeth }), {
+      atLeast('advanced') && numberField('Fewest teeth', r.minTeeth, (minTeeth) => patch({ minTeeth }), {
         min: 6, max: 60, step: 1, integer: true,
         hint: 'Below about 17 a 20° gear undercuts unless it is profile-shifted.',
       }),
-      numberField('Most teeth', r.maxTeeth, (maxTeeth) => patch({ maxTeeth }), {
+      atLeast('advanced') && numberField('Most teeth', r.maxTeeth, (maxTeeth) => patch({ maxTeeth }), {
         min: 20, max: 200, step: 5, integer: true,
         hint: 'The practical limit is usually how big a blank you can hold.',
       }),
-      r.mode === 'planetary' ? numberField('Planets', r.planets, (planets) => patch({ planets }), {
+      r.mode === 'planetary' && atLeast('advanced') ? numberField('Planets', r.planets, (planets) => patch({ planets }), {
         min: 2, max: 6, step: 1, integer: true,
         hint: 'More planets share the load, but far fewer tooth counts will assemble.',
       }) : null,

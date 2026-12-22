@@ -87,9 +87,9 @@ export const keyTorque = (key, d, material) => (key.count * materialOf(material)
  * @param {Array}  gears  what sits on it: `{ id, name, z0, z1, bore, r, held }`,
  *                        `bore` in the form js/bore.js takes, `held` false for a
  *                        ring gear, which is a cup and has no hole
- * @param {{wall:number}} box
+ * @param {{wall:number, twist?:number}} box  `twist` is the MPa it is sized for
  */
-export function layShaft(shaft, gears, { wall }) {
+export function layShaft(shaft, gears, { wall, twist }) {
   const set = shaft.settings || {};
   const own = [...gears].sort((a, b) => a.z0 - b.z0);
   const first = own[0];
@@ -222,7 +222,7 @@ export function layShaft(shaft, gears, { wall }) {
     problems.push({ level: 'warn', text: `${shaft.name}: one gear is on splines and another is not. The splines stand ${mm((body - d) / 2)} proud of the shaft, so the other gear cannot slide over them. Give every gear on this shaft the same fixing.` });
   }
   const T = shaft.torque || 0;
-  const need = shaftForTorque(T);
+  const need = shaftForTorque(T, twist);
   if (steps.some((s) => s.kind === 'end') && seat < need - 0.05) {
     problems.push({ level: 'warn', text: `${shaft.name}: the ends are ${mm(seat)} thick and carry ${Number(T.toPrecision(3))} N·m. They should be at least ${mm(Math.ceil(need * 2) / 2)}. Use a thicker shaft.` });
   }

@@ -10,7 +10,7 @@
  */
 
 import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds } from './train.js';
-import { meshForces } from './strength.js';
+import { meshForces, FACTORS } from './strength.js';
 
 /** How much a belt or chain pulls its shafts together, for each newton it drives with. */
 const PULL = { belt: 1.5, chain: 1.1 };
@@ -136,7 +136,7 @@ export const shaftStress = (moment, torque, d) =>
   (32000 * Math.sqrt(moment ** 2 + 0.75 * torque ** 2)) / (Math.PI * d ** 3);
 
 /** A turned steel shaft with a keyway in it, bending both ways on every turn. */
-export const SHAFT_LIMIT = 60;
+export const SHAFT_LIMIT = FACTORS.bend;
 
 /** The hardest-worked place on a shaft: its stress, and which step it is in. */
 export function worstStep(design, statics, torque) {

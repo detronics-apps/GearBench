@@ -129,7 +129,7 @@ export function render(ctx) {
         class: 'field__hint',
         text: 'Involute flanks and a 0.38·m tangent root fillet — not the trochoid a hob cuts, a few hundredths of a millimetre different at the root. No backlash allowance is applied. Spline dimensions are the DIN 5463 medium series, indicative only.',
       }),
-    ], { key: 'guide-accuracy', group: 'guide', level: 'advanced' }) : null,
+    ], { key: 'guide-accuracy', group: 'guide' }) : null,
   );
 
   // Through the shared helper, so this one closes like every other notification.

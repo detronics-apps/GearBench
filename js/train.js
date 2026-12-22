@@ -17,7 +17,7 @@
 import { gearGeometry, centreDistance, meshProblems, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
 import { createService, migrateService } from './service.js';
-import { MATERIALS } from './strength.js';
+import { MATERIALS, FACTORS, migrateFactors } from './strength.js';
 import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
 import { solveLinear } from './linalg.js';
 import {
@@ -125,6 +125,7 @@ export function createTrain() {
     box: { mode: 'rect', clearance: 10, wall: 6, base: null },
     fit: { length: 0, height: 0, width: 0 },
     service: createService(),
+    factors: { ...FACTORS },
     nextId: 3,
   };
 }
@@ -937,6 +938,7 @@ export function migrateTrain(incoming) {
     },
     fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
     service: migrateService(incoming.service),
+    factors: migrateFactors(incoming.factors),
     nextId: Number(incoming.nextId) || 1,
   };
 

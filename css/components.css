@@ -575,7 +575,14 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   text-decoration: none;
   font-size: 12px;
 }
+button.linkish { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .linkish:hover { text-decoration: underline; }
+
+/* Simple shows the control and its name. The sentence under it answers "why",
+   which is what Advanced is for; one rule, so no new hint can slip through. */
+html[data-level='simple'] .field__hint { display: none; }
+.more-settings { margin: var(--space-2) 0 0; font-size: 13px; color: var(--text-dim); }
+.connects { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--accent-strong); background: var(--panel-2); font-size: 12px; line-height: 1.5; color: var(--text-dim); }
 
 /* --- How much to show: its own row, under the logo and over the tabs ---- *
  * It governs everything below it. Sharing a row with the tabs made it read as
@@ -767,7 +774,7 @@ svg.is-zoomed { cursor: grab; touch-action: none; }
 
 .guide__title { margin: 0; font-size: 20px; }
 .link-list { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.link-list .linkish { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.link-list .linkish { font-size: 13px; text-align: left; }
 
 .found { display: flex; flex-direction: column; gap: var(--space-3); }
 .found__count { margin: 0; font-size: 12px; color: var(--text-faint); }

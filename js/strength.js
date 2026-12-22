@@ -124,8 +124,26 @@ export function meshForces(spec, torqueNm) {
 }
 
 /**
+ * What the bench assumes, for a reader who knows better. Kept with the design,
+ * because two people looking at one gearbox should read the same warnings.
+ *
+ *   margin  divides what a tooth may carry; 1 leaves it at the material figure
+ *   idler   how much of that is left for a gear bent both ways
+ *   twist   MPa a shaft is sized for from its torque alone
+ *   bend    MPa a shaft may reach with bending and twisting together
+ */
+export const FACTORS = Object.freeze({ margin: 1, idler: 0.7, twist: 30, bend: 60 });
+export const FACTOR_RANGE = { margin: [0.5, 10], idler: [0.1, 1], twist: [1, 500], bend: [1, 1000] };
+export const factorsOf = (model) => model?.factors || FACTORS;
+export const migrateFactors = (raw) => Object.fromEntries(Object.entries(FACTORS).map(([key, base]) => {
+  const value = Number(raw?.[key]);
+  const [low, high] = FACTOR_RANGE[key];
+  return [key, value > 0 && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : base];
+}));
+
+/**
  * The thinnest steel shaft worth using for a torque, mm: T = π·τ·d³/16 at a
  * modest 30 MPa, which leaves room for the keyway and for bending.
  */
-export const shaftForTorque = (torqueNm, tau = 30) =>
+export const shaftForTorque = (torqueNm, tau = FACTORS.twist) =>
   Math.cbrt((16 * Math.abs(torqueNm) * 1000) / (Math.PI * tau));

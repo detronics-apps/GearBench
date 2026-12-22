@@ -101,16 +101,19 @@ export function render(ctx) {
       info: 'The circle that actually rolls. Two gears mesh when their pitch circles touch, so this is the number that decides where the shafts go.',
     }),
     stat('Tip diameter', fmtNum(geometry.da, 5), { note: 'mm · the blank you start from' }),
-    stat('Root diameter', fmtNum(geometry.df, 5), { note: 'mm · the bottom of the tooth space' }),
+    stat('Root diameter', fmtNum(geometry.df, 5), { level: 'advanced', note: 'mm · the bottom of the tooth space' }),
     stat('Base diameter', fmtNum(geometry.db, 5), {
+      level: 'advanced',
       note: 'mm · d · cos α',
       info: 'The circle the involute unwinds from. There is no tooth flank inside it at all — below the base circle the profile just runs straight.',
     }),
     stat('Tooth thickness', fmtNum(geometry.toothThickness, 5), {
+      level: 'advanced',
       note: 'mm · arc, on the pitch circle',
       info: 'Half the circular pitch when there is no profile shift, so a tooth and a space are the same width — which is why any two gears of the same module mesh.',
     }),
     stat('Can carry', fmtNum(capacity.torque, 3), {
+      level: 'advanced',
       note: load ? `N·m · the train asks for ${fmtNum(load.load, 3)}` : 'N·m, before the teeth bend too far',
       info: 'From tooth bending alone, with a margin in the material figure. Good for comparing gears, not for signing one off.',
     }),
@@ -218,7 +221,7 @@ export function render(ctx) {
        * tooth count; typing a module changes the diameter. Same object, two
        * ways in — the house pattern for bidirectional inputs.
        */
-      numberField('Pitch diameter', geometry.d, (d) => patch({ m: (g.m * d) / geometry.d }), {
+      atLeast('advanced') && numberField('Pitch diameter', geometry.d, (d) => patch({ m: (g.m * d) / geometry.d }), {
         min: 1, max: 4000, step: 1, unit: 'mm', key: 'pitch-diameter',
         info: 'The circle that actually rolls. Setting it here works out the module for the tooth count you have — which is how you hit a centre distance you have been given.',
         hint: `Ø${fmtNum(geometry.da, 5)} mm over the tips, Ø${fmtNum(geometry.df, 5)} mm at the roots.`,
@@ -239,22 +242,22 @@ export function render(ctx) {
         info: 'Cutting the tooth from further out on the rack. It fattens the root of a small pinion at the cost of a thinner tip, and it moves the centre distance.',
       }) : null,
       // In a train, being a ring is about what it meshes with, so it is set there.
-      node ? null : toggleField('Internal (ring gear)', g.internal, (internal) => patch({ internal }), {
+      node || !atLeast('advanced') ? null : toggleField('Internal (ring gear)', g.internal, (internal) => patch({ internal }), {
         info: 'Teeth pointing inward. A pinion running inside a ring turns the same way as the ring, meshes more quietly, and carries more load — which is why every planetary set has one.',
       }),
     ], { key: 'gear', group: 'gear' }),
 
-    section('Width, material and tooth cut', [
+    section(atLeast('advanced') ? 'Width, material and tooth cut' : 'Width', [
       numberField('Gear width', g.width, (width) => patch({ width }), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'gear-width',
         hint: 'Twice as wide carries twice the load. About ten times the module is usual.',
       }),
-      selectField('Made of', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })), g.material,
+      atLeast('advanced') && selectField('Made of', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })), g.material,
         (material) => patch({ material }), { key: 'gear-material', hint: materialOf(g.material).note }),
-      chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
+      atLeast('advanced') && chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), g.helix, (helix) => patch({ helix })),
-      el('p', { class: 'field__hint', text: TOOTH_CUTS[g.helix].hint }),
+      atLeast('advanced') && el('p', { class: 'field__hint', text: TOOTH_CUTS[g.helix].hint }),
       geometry.betaDeg && atLeast('advanced') ? sliderField('Slant', g.betaDeg, (betaDeg) => patch({ betaDeg }), {
         min: 5, max: 45, step: 1, format: (v) => `${v}°${node ? ` ${handOf(state.train, node) > 0 ? 'right' : 'left'}-hand` : ''}`,
         info: 'The helix angle. More slant runs quieter and pushes harder along the shaft.',
@@ -264,27 +267,27 @@ export function render(ctx) {
 
     g.internal ? null : boreSection(g, bore, geometry, patch, !!node),
 
-    section('Every dimension', [dimensionTable(geometry, g.m)], { key: 'dimensions', group: 'gear', level: 'advanced' }),
+    section('Every dimension', [dimensionTable(geometry, g.m)], { key: 'dimensions', group: 'gear' }),
 
     section('View', [
       ...viewChips(state, update, views),
       toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
-    ], { key: 'view', group: 'gear', level: 'advanced' }),
+    ], { key: 'view', group: 'gear' }),
 
     section('Export', [
       buttonRow([
-        button('SVG', () => downloadSvg(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
-        button('PNG', () => downloadPng(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
-        button('DXF', () => downloadGearDxf(geometry, {
+        button('To cut (DXF)', () => downloadGearDxf(geometry, {
           name: 'gear', bore: g.bore / 2, boreProfile: borePoints,
-        }), { small: true, primary: true }),
-        button('STL', () => downloadStl(part, `gear-m${g.m}-z${g.z}`), { small: true, title: 'A 3D file for printing, in millimetres' }),
-      ]),
+        }), { small: true, primary: true, title: 'Full size, for a laser, a router or a drawing program' }),
+        button('To print (STL)', () => downloadStl(part, `gear-m${g.m}-z${g.z}`), { small: true, title: 'A 3D file for printing, in millimetres' }),
+        button('Picture (PNG)', () => downloadPng(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
+        atLeast('advanced') ? button('SVG', () => downloadSvg(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }) : null,
+      ].filter(Boolean)),
       el('p', {
         class: 'field__hint',
         text: 'The DXF is 1:1 in millimetres with real involute flanks and a proper root fillet — profile, bore, pitch circle and centre marks each on their own layer.',
       }),
-    ], { key: 'export', group: 'gear', level: 'advanced' }),
+    ], { key: 'export', group: 'gear' }),
   );
 
   /* -- teaching -------------------------------------------------------- */
@@ -402,7 +405,9 @@ function boreSection(g, bore, geometry, patch, onShaft) {
     el('p', { class: 'field__hint', text: BORE_TYPES[g.boreType]?.hint || '' }),
   ];
 
-  if (g.boreType === 'keyway' || g.boreType === 'keyway2') {
+  // The slot is the standard one for this hole until somebody says otherwise.
+  const own = atLeast('advanced');
+  if (own && (g.boreType === 'keyway' || g.boreType === 'keyway2')) {
     fields.push(
       numberField('Key width', bore.slotWidth, (value) => patch({ boreSlotWidth: value }), {
         min: 0.5, max: 60, step: 0.5, unit: 'mm', key: 'key-width',
@@ -419,7 +424,7 @@ function boreSection(g, bore, geometry, patch, onShaft) {
     );
   }
 
-  if (g.boreType === 'spline') {
+  if (own && g.boreType === 'spline') {
     fields.push(
       numberField('Splines', bore.count, (value) => patch({ boreCount: value }), {
         min: 3, max: 24, step: 1, integer: true, key: 'spline-count',
@@ -438,7 +443,7 @@ function boreSection(g, bore, geometry, patch, onShaft) {
     );
   }
 
-  if (g.bore > 0 && g.boreType !== 'plain') {
+  if (own && g.bore > 0 && g.boreType !== 'plain') {
     const wall = geometry.rf - (bore.radius + bore.slotDepth);
     fields.push(el('dl', { class: 'dims' }, [
       el('dt', { text: 'Metal to the tooth roots' }),

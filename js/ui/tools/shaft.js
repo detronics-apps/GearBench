@@ -23,7 +23,8 @@ import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
 import { partLabel } from '../../shaft.js';
-import { shaftLoads, assumedLoads, shaftDuty, SHAFT_LIMIT } from '../../loads.js';
+import { shaftLoads, assumedLoads, shaftDuty } from '../../loads.js';
+import { factorsOf } from '../../strength.js';
 import { BORE_TYPES } from '../../bore.js';
 import { explainStack } from '../explain.js';
 import { fmtNum, fmtHours } from '../../format.js';
@@ -86,20 +87,24 @@ export function render(ctx) {
 
   /* -- numbers --------------------------------------------------------- */
 
-  const use = duty.worst.stress / SHAFT_LIMIT;
+  const limit = factorsOf(model).bend;
+  const use = duty.worst.stress / limit;
   readout.append(
     stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
     stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
       note: 'mm round bar', info: 'The thickest place on the shaft is the end stop, so that decides the bar you start with.',
     }),
     stat('Carries', shaft.torque === null ? '—' : fmtNum(shaft.torque, 3), {
+      level: 'advanced',
       note: `N·m at ${Number.isFinite(shaft.rpm) ? fmtNum(Math.abs(shaft.rpm), 4) : '—'} rpm`,
     }),
     stat('Working at', `${Math.round(use * 100)}%`, {
+      level: 'advanced',
       note: `of what steel takes, at the ${STEP_NAME[duty.worst.step.kind].toLowerCase()}`,
-      info: `Bending and twisting together, against ${SHAFT_LIMIT} MPa. That is low for steel on purpose: a shaft bends the other way every half turn, and a key slot is where a crack starts.`,
+      info: `Bending and twisting together, against ${fmtNum(limit, 4)} MPa. That is low for steel on purpose: a shaft bends the other way every half turn, and a key slot is where a crack starts.`,
     }),
     stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
+      level: 'advanced',
       note: duty.hours === Infinity ? 'nothing is loading them yet' : 'nine out of ten reach this',
       info: 'How long until the first pits in the balls or rings, from the load and the speed alone. Dirt and dry grease end most bearings long before that.',
     }),
@@ -181,7 +186,7 @@ export function render(ctx) {
       own ? numberField('Torque', model.inputTorque, (inputTorque) => change((m) => ({ ...m, inputTorque })), {
         min: 0, max: 100000, step: 1, unit: 'N·m', key: 'own-torque', hint: 'How hard it is turned. The size follows from this.',
       }) : null,
-      own ? numberField('Speed', model.drives[shaft.id] ?? 0, (rpm) => change((m) => ({ ...m, drives: { [shaft.id]: rpm } })), {
+      own && atLeast('advanced') ? numberField('Speed', model.drives[shaft.id] ?? 0, (rpm) => change((m) => ({ ...m, drives: { [shaft.id]: rpm } })), {
         min: 0, max: 100000, step: 10, unit: 'rpm', key: 'own-rpm',
       }) : null,
       ...shaftSizeFields(shaft, patch),
@@ -219,7 +224,7 @@ export function render(ctx) {
       shaft.bearings.length > 1 ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
         info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
       }) : null,
-    ], { key: 'stops', group: 'shaft', level: 'advanced' }),
+    ], { key: 'stops', group: 'shaft' }),
 
     section('Room along the shaft', [
       numberField('Gap beside the gears', box.clearance, (clearance) => change((m) => ({ ...m, box: { ...m.box, clearance } })), {
@@ -228,7 +233,7 @@ export function render(ctx) {
       numberField('Wall', box.wall, (wall) => change((m) => ({ ...m, box: { ...m.box, wall } })), {
         min: 0.5, max: 100, step: 1, unit: 'mm', key: 'room-wall', hint: own ? null : 'These two belong to the whole gearbox.',
       }),
-    ], { key: 'room', group: 'shaft', level: 'advanced' }),
+    ], { key: 'room', group: 'shaft' }),
 
     section('Every step', [
       table([
@@ -241,7 +246,7 @@ export function render(ctx) {
         size: c.kind === 'key' ? `${mm(c.width)} × ${mm(c.depth)} deep × ${mm(lengthOf(c))}` : `Ø${mm(c.d)} × ${mm(lengthOf(c))}`,
         at: mm(c.z0 - design.z0),
       }))) : null,
-    ], { key: 'steps', group: 'shaft', level: 'advanced', info: 'Measured from the top end of the shaft.' }),
+    ], { key: 'steps', group: 'shaft', info: 'Measured from the top end of the shaft.' }),
 
     section('Loads', [
       duty.bearings.length ? table([
@@ -256,7 +261,7 @@ export function render(ctx) {
         ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nodeById(model, k.for)?.name || k.for} takes`, `${fmtNum(k.torque, 3)} N·m`]),
       ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
       own ? el('p', { class: 'field__hint', text: 'Taken as if every gear on it passed on all of the torque, pushing the same way. Design it in the gear train to have the real directions.' }) : null,
-    ], { key: 'loads', group: 'shaft', level: 'advanced' }),
+    ], { key: 'loads', group: 'shaft' }),
 
     section('Putting it together', [
       el('ol', { class: 'steps-list' }, design.order.map((line) => el('li', { text: line }))),
@@ -265,22 +270,22 @@ export function render(ctx) {
     section('View', [
       ...viewChips(state, update, views),
       toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
-    ], { key: 'view', group: 'shaft', level: 'advanced' }),
+    ], { key: 'view', group: 'shaft' }),
 
     section('Export', [
       buttonRow([
-        button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }),
-        button('PNG', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
-        button('DXF', () => downloadShaftDxf(design), { small: true, primary: true }),
-        button('STL', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
-      ]),
+        button('To make (DXF)', () => downloadShaftDxf(design), { small: true, primary: true, title: 'The bare shaft at full size, for any drawing or machining program' }),
+        button('To print (STL)', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
+        button('Picture (PNG)', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
+        atLeast('advanced') ? button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }) : null,
+      ].filter(Boolean)),
       el('p', { class: 'field__hint', text: 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
     ], { key: 'export', group: 'shaft' }),
   ].filter(Boolean));
 
   /* -- teaching -------------------------------------------------------- */
 
-  explainHost.append(...explainStack(panels({ shaft, design, duty, own })));
+  explainHost.append(...explainStack(panels({ shaft, design, duty, own, limit })));
 
   const fixed = fixing !== 'plain';
   return {
@@ -310,7 +315,7 @@ const gearboxShafts = (model) => [...new Set(model.nodes.map((n) => shaftIdOf(mo
   id, name: model.nodes.filter((n) => shaftIdOf(model, n.id) === id).map((n) => n.name || n.id).join(' + '),
 }));
 
-function panels({ shaft, design, duty, own }) {
+function panels({ shaft, design, duty, own, limit }) {
   const { steps } = design;
   const seat = steps.find((s) => ['seat', 'spline'].includes(s.kind));
   const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} Ø${mm(s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
@@ -360,7 +365,7 @@ function panels({ shaft, design, duty, own }) {
         ...duty.bearings.map((b) => `${b.side.padEnd(7)} ${fmtNum(b.radial, 4)} N, rated ${fmtNum(shaft.bearing.C, 4)} N → ${b.hours === Infinity ? 'no load' : fmtHours(b.hours)}`),
         '',
         `Worst place: ${STEP_NAME[worst.step.kind].toLowerCase()}, Ø${mm(worst.d)}`,
-        `M = ${fmtNum(statics.momentAt(worst.z), 3)} N·m, T = ${fmtNum(shaft.torque ?? 0, 3)} N·m → σ = ${fmtNum(worst.stress, 3)} MPa of ${SHAFT_LIMIT}`,
+        `M = ${fmtNum(statics.momentAt(worst.z), 3)} N·m, T = ${fmtNum(shaft.torque ?? 0, 3)} N·m → σ = ${fmtNum(worst.stress, 3)} MPa of ${fmtNum(limit, 4)}`,
       ].join('\n'),
     } : null,
     {

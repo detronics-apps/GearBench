@@ -17,6 +17,7 @@ import { gearboxOf } from './gearbox.js';
 import { shaftLoads, shaftStatics, assumedLoads } from './loads.js';
 import { contactRatio } from './gearmath.js';
 import { keyTorque } from './shaft.js';
+import { factorsOf } from './strength.js';
 import { huntingOf } from './hunting.js';
 import { fmtNum, gcd } from './format.js';
 
@@ -88,7 +89,7 @@ export const LESSONS = [
     instead: 'Count on a middle gear for about 70% of what the same gear could do elsewhere. Make it wider or harder, or do without it.',
     numbers: ({ strength, model }) => {
       const id = Object.keys(strength.gears).find((k) => strength.gears[k].idler);
-      return id ? `${nodeById(model, id).name} is one. It may carry ${fmtNum(strength.gears[id].torque, 3)} N·m, and would be allowed ${fmtNum(strength.gears[id].torque / 0.7, 3)} anywhere else.` : 'There is none in your train at the moment.';
+      return id ? `${nodeById(model, id).name} is one. It may carry ${fmtNum(strength.gears[id].torque, 3)} N·m, and would be allowed ${fmtNum(strength.gears[id].torque / factorsOf(model).idler, 3)} anywhere else.` : 'There is none in your train at the moment.';
     },
     label: 'Show me one', example: () => PRESETS.idler.build(), selected: 'g2',
   },
