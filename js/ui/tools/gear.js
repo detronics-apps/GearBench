@@ -14,6 +14,8 @@ import {
 } from '../widgets.js';
 import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { buildView3d } from '../view3d.js';
+import { gearPart } from '../../assembly.js';
 import { helicalPanel, FILE } from './train.js';
 import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
@@ -22,11 +24,11 @@ import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength
 import { renderSingleGear } from '../gear-svg.js';
 import { explainStack } from '../explain.js';
 import { involute, DEG } from '../../gearmath.js';
-import { measuredToothThickness, gearOutline, pointedRadius } from '../../involute.js';
+import { measuredToothThickness, gearOutline, pointedRadius, rimRadius } from '../../involute.js';
 import { nearestModule, isStandardModule, nearestDP, dpFromModule, SERIES } from '../../modules.js';
 import { BORE_TYPES, boreOutline, resolveBore, boreProblems, keyForBore, splineForBore } from '../../bore.js';
 import { fmtNum, fmtMm, fmtDeg, fmtPct } from '../../format.js';
-import { downloadSvg, downloadPng, downloadGearDxf } from '../export.js';
+import { downloadSvg, downloadPng, downloadGearDxf, downloadStl } from '../export.js';
 
 export const meta = { id: 'gear', label: 'Single gear', short: 'Gear', views: true };
 
@@ -80,6 +82,14 @@ export function render(ctx) {
         bare: true, showGrid: state.view.showGrid, ...room, onPick: room.small ? null : () => ctx.openSheet?.('make'),
       }),
     },
+  };
+  const part = gearPart(geometry, {
+    width: g.width, hand: node ? handOf(state.train, node) : 1, bore: g.internal || !(g.bore > 0) ? null : boreSpec, name: node?.name || 'Gear',
+  });
+  const r = g.internal ? rimRadius(geometry) : geometry.ra;
+  views.solid = {
+    label: '3D', caption: 'In 3D', aspect: 1.4,
+    draw: (room) => buildView3d([part], { room, of: 'gear', bounds: { x0: -r, x1: r, y0: -r, y1: r, z0: 0, z1: g.width }, onPick: () => ctx.openSheet?.('make') }),
   };
   const shown = placeViews(ctx, views);
 
@@ -267,6 +277,7 @@ export function render(ctx) {
         button('DXF', () => downloadGearDxf(geometry, {
           name: 'gear', bore: g.bore / 2, boreProfile: borePoints,
         }), { small: true, primary: true }),
+        button('STL', () => downloadStl(part, `gear-m${g.m}-z${g.z}`), { small: true, title: 'A 3D file for printing, in millimetres' }),
       ]),
       el('p', {
         class: 'field__hint',

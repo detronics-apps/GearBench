@@ -91,7 +91,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     const right = side ? (above ? Math.min(260, w * 0.5) + EDGE : EDGE) : 8;
     const bottom = EDGE + (above && !side ? Math.min(h * 0.28, 200) + 40 : 0);
     free = { x: 8, y: EDGE, w: Math.max(120, w - 8 - right), h: Math.max(120, h - EDGE - bottom), stageW: w, stageH: h };
-    return { width: free.w, height: free.h };
+    return { width: free.w, height: free.h, full: { width: w, height: h } };
   }
 
   const drawing = () => stage.querySelector(':scope > svg');
@@ -196,6 +196,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   function paint(tool, nextTouch) {
     if (!on) return;
     touch = nextTouch || {};
+    stage.toggleAttribute('data-pan', panning);
     const running = state.view.animate;
     const speed = state.view.speed;
     const troubles = sources.banners.querySelectorAll('.banner-danger, .banner-warn, .notices__item--error, .notices__item--warn').length;
@@ -298,7 +299,8 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   // Capturing, so a second finger or the hand tool is dealt with before the
   // drawing under it hears that somebody wants to swing a gear.
   stage.addEventListener('pointerdown', (event) => {
-    if (!on || event.target.closest('.inset, .inset-tab')) return;
+    // The 3D view has fingers of its own.
+    if (!on || event.target.closest('.inset, .inset-tab, canvas')) return;
     dragged = false;
     fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (fingers.size === 2) {
@@ -353,7 +355,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   }, true);
 
   stage.addEventListener('wheel', (event) => {
-    if (!on) return;
+    if (!on || event.target.closest('canvas')) return;
     event.preventDefault();
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
     zoomAt(event.clientX, event.clientY, Math.exp(-Math.max(-200, Math.min(200, pixels)) * 0.0016));

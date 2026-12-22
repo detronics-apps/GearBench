@@ -17,8 +17,11 @@ import {
   stat, bannerList, buttonRow, button, table, rpmStep,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
-import { placeViews } from '../views.js';
-import { FILE } from './train.js';
+import { placeViews, viewChips } from '../views.js';
+import { buildView3d } from '../view3d.js';
+import { assemblyOf, reachOf } from '../../assembly.js';
+import { gearboxOf } from '../../gearbox.js';
+import { FILE, stlButtons } from './train.js';
 import { explainStack } from '../explain.js';
 import { MODEL_VERSION, solveTrain, migrateTrain } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
@@ -30,7 +33,7 @@ import {
 import { fmtNum, fmtRatio, fmtDirection } from '../../format.js';
 import { downloadSvg, downloadPng, downloadTrainDxf } from '../export.js';
 
-export const meta = { id: 'planetary', label: 'Planetary set', short: 'Planetary' };
+export const meta = { id: 'planetary', label: 'Planetary set', short: 'Planetary', views: true };
 
 const MEMBERS = ['sun', 'ring', 'carrier'];
 
@@ -71,7 +74,17 @@ export function render(ctx) {
     const drawn = buildTrainScene(model, layout, result, { ...ctx.drawing, ...room });
     return { node: drawn.svg, apply: (phases) => drawn.apply(phases, result) };
   };
-  const shown = placeViews(ctx, { gears: { label: 'Gears', aspect: 1, draw } });
+  const box = gearboxOf(model, layout, result);
+  // Just the set: the box and shafts come with the train it goes into.
+  const parts = () => assemblyOf(model, layout, box).filter((part) => part.nodeId);
+  const views = {
+    gears: { label: 'Gears', aspect: 1, draw },
+    solid: {
+      label: '3D', caption: 'In 3D', aspect: 1.4,
+      draw: (room) => { const [g] = box.gears; return buildView3d(parts(), { room, of: 'planetary', bounds: g }); },
+    },
+  };
+  const shown = placeViews(ctx, views);
 
   /* -- numbers --------------------------------------------------------- */
 
@@ -172,6 +185,7 @@ export function render(ctx) {
     ], { key: 'torque', group: 'planetary', level: 'advanced' }),
 
     section('View', [
+      ...viewChips(state, update, views),
       toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
       toggleField('Animate', state.view.animate, (value) => update((draft) => { draft.view.animate = value; })),
       sliderField('Animation speed', state.view.speed, (speed) => update((draft) => { draft.view.speed = speed; }), {
@@ -196,6 +210,7 @@ export function render(ctx) {
           draft.tool = 'train';
         }), { small: true, primary: true }),
       ]),
+      stlButtons(parts, 'planetary', { seen: shown.main === 'solid', phases: trainPhases(model, layout, result.speeds, 0) }),
     ], { key: 'export', group: 'planetary', level: 'advanced' }),
   );
 

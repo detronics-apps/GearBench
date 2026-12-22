@@ -32,7 +32,9 @@ const ZOOM = { min: 0.5, max: 6 };
 let pan = { of: '', x: 0, y: 0 };
 
 export function placeViews({ state, stage, update, drawing, tool }, views) {
-  const { main, small } = pickViews(state.view, Object.keys(views));
+  const can = Object.keys(views);
+  const { main, small } = pickViews(state.view, can);
+  const third = can.find((id) => id !== main && id !== small);
   const { canvas } = drawing;
   const { inset } = state.view;
   const set = (patch) => update((draft) => Object.assign(draft.view, patch));
@@ -68,6 +70,10 @@ export function placeViews({ state, stage, update, drawing, tool }, views) {
       }, corner.node),
       el('figcaption', {}, [
         el('span', { text: views[small].caption || views[small].label }),
+        third ? el('button', {
+          class: 'inset__next', type: 'button', 'data-field': 'view:next', text: views[third].label,
+          title: `Show “${views[third].label}” here instead`, on: { click: () => set({ main, small: third }) },
+        }) : null,
         el('button', {
           class: 'inset__down', type: 'button', 'data-field': 'view:min',
           title: 'Put this away at the bottom', 'aria-label': 'Put this away at the bottom',

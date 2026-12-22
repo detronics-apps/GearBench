@@ -625,7 +625,18 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   color: var(--text-dim); font: 600 12px/1 var(--font); cursor: pointer;
 }
 .viewport__stage > .inset-tab:hover { border-color: var(--accent); color: var(--text); }
+.inset__next {
+  margin-left: auto; min-height: 32px; padding: 0 var(--space-2); border: 0; background: none;
+  color: var(--accent-strong); font: 600 11px/1 var(--font); cursor: pointer;
+}
+.inset__next:hover { background: var(--panel-2); }
 .top-shaft { cursor: pointer; }
+
+/* The 3D view. Its own fingers, so the page must not take them. */
+canvas.solid { display: block; touch-action: none; cursor: grab; }
+canvas.solid:active { cursor: grabbing; }
+.viewport__stage > canvas.solid { flex: 1 1 460px; min-width: 0; height: auto; margin: 0 auto; }
+canvas.solid.is-small { width: 100%; height: auto; }
 
 .viewport__stage > .view-tools {
   position: absolute; top: var(--space-2); right: var(--space-2); width: auto;

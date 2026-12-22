@@ -14,6 +14,8 @@ import {
 import { buildTopView } from '../top-view.js';
 import { buildShaftView } from '../shaft-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { buildView3d } from '../view3d.js';
+import { assemblyOf, shaftPart } from '../../assembly.js';
 import { FILE, shaftSizeFields } from './train.js';
 import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
@@ -24,7 +26,7 @@ import { shaftLoads, assumedLoads, shaftDuty, SHAFT_LIMIT } from '../../loads.js
 import { BORE_TYPES } from '../../bore.js';
 import { explainStack } from '../explain.js';
 import { fmtNum, fmtHours } from '../../format.js';
-import { downloadSvg, downloadPng, downloadShaftDxf } from '../export.js';
+import { downloadSvg, downloadPng, downloadShaftDxf, downloadStl } from '../export.js';
 
 export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft', views: true };
 
@@ -66,6 +68,18 @@ export function render(ctx) {
   const views = {
     gears: { label: 'Shaft', caption: shaft.name, aspect: 2.2, draw: drawShaft },
     box: { label: 'In the box', caption: 'In the box, from above', aspect: box.size.length / box.size.width, draw: drawBox },
+  };
+  // The shaft and what is fastened to it, with its gears seen through.
+  const near = Math.max(design.thickest, ...shaft.gearIds.map((id) => box.gears.find((g) => g.id === id).r));
+  views.solid = {
+    label: '3D', caption: 'In 3D', aspect: 1.4,
+    draw: (room) => buildView3d(assemblyOf(model, layout, box)
+      .filter((p) => p.shaftId === shaft.id || shaft.gearIds.includes(p.nodeId))
+      .map((p) => (p.nodeId ? { ...p, kind: 'ghost' } : p)), {
+      room, of: `shaft ${shaft.id}`,
+      bounds: { x0: shaft.x - near, x1: shaft.x + near, y0: shaft.y - near, y1: shaft.y + near, z0: design.z0, z1: design.z1 },
+      selected: () => false, onPick: () => ctx.openSheet?.('shaft'),
+    }),
   };
   const shown = placeViews(ctx, views);
 
@@ -257,6 +271,7 @@ export function render(ctx) {
         button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }),
         button('PNG', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
         button('DXF', () => downloadShaftDxf(design), { small: true, primary: true }),
+        button('STL', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
       ]),
       el('p', { class: 'field__hint', text: 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
     ], { key: 'export', group: 'shaft' }),

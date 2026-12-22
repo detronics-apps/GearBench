@@ -36,6 +36,13 @@
   --danger: #a32020;
   --danger-soft: #fbe4e4;
 
+  /* The 3D view, which reads them as numbers: plain #rrggbb only. */
+  --solid-gear: #a4c0d4;
+  --solid-shaft: #c4cad0;
+  --solid-bearing: #8f9ba7;
+  --solid-dark: #56616d;
+  --solid-box: #7fabc7;
+
   --shadow-sm: 0 1px 2px rgb(31 45 61 / 8%);
   --shadow-md: 0 4px 16px rgb(31 45 61 / 12%);
   --shadow-lg: 0 12px 40px rgb(31 45 61 / 22%);
@@ -84,6 +91,11 @@
     --warn-soft: #3a2f18;
     --danger: #f08a8a;
     --danger-soft: #3b2020;
+    --solid-gear: #83a8c0;
+    --solid-shaft: #b3bcc6;
+    --solid-bearing: #8393a3;
+    --solid-dark: #62717f;
+    --solid-box: #9cc4dc;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-md: 0 4px 16px rgb(0 0 0 / 45%);
@@ -116,6 +128,11 @@
   --warn-soft: #3a2f18;
   --danger: #f08a8a;
   --danger-soft: #3b2020;
+  --solid-gear: #83a8c0;
+  --solid-shaft: #b3bcc6;
+  --solid-bearing: #8393a3;
+  --solid-dark: #62717f;
+  --solid-box: #9cc4dc;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
   --shadow-md: 0 4px 16px rgb(0 0 0 / 45%);

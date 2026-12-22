@@ -8,6 +8,9 @@ import { download, toast } from './dom.js';
 import { standaloneSvg } from './patterns.js';
 import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities } from '../dxf.js';
 import { gearOutline, rimRadius } from '../involute.js';
+import { stlBinary, placed, onBed } from '../solid.js';
+import { printList, poseOf } from '../assembly.js';
+import { zip } from '../zip.js';
 import { shareLink, projectJson, loadProject } from '../state.js';
 
 /**
@@ -75,6 +78,34 @@ export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference =
 export function downloadShaftDxf(design, name = 'shaft') {
   download(new Blob([dxfDocument(shaftEntities(design))], { type: 'application/dxf' }), dxfFilename([name, `${Number(design.length.toFixed(1))}mm`]));
   toast('DXF saved');
+}
+
+export function downloadBlob(blob, name) {
+  download(blob, name);
+  toast('Saved');
+}
+
+const stlBlob = (bytes) => new Blob([bytes], { type: 'model/stl' });
+
+/** One part, standing on the bed. */
+export function downloadStl(part, name) {
+  downloadBlob(stlBlob(stlBinary(onBed(part.build(true), part.flip), part.name)), `${safeName(name)}.stl`);
+}
+
+/** Every different part once, in one zip. How many of each is in its file name. */
+export function downloadParts(parts, name) {
+  const files = printList(parts).map((part, i) => ({
+    name: `${String(i + 1).padStart(2, '0')}-${safeName(part.name).toLowerCase()}${part.count > 1 ? `-x${part.count}` : ''}.stl`,
+    bytes: stlBinary(onBed(part.build(true), part.flip), part.name),
+  }));
+  if (!files.length) { toast('Nothing to export yet'); return; }
+  downloadBlob(new Blob([zip(files)], { type: 'application/zip' }), `${safeName(name)}-parts.zip`);
+}
+
+/** Everything in its place. Handy for a CAD program; not something to print. */
+export function downloadAssembly(parts, name, phases = null) {
+  const pieces = parts.map((part) => placed(part.build(true), poseOf(part, phases)));
+  downloadBlob(stlBlob(stlBinary(pieces.flat(), name)), `${safeName(name)}.stl`);
 }
 
 /** The whole train, at real centres — a drawing you could cut and bolt together. */

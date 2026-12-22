@@ -17,6 +17,8 @@ import {
 import { buildTrainScene } from '../gear-svg.js';
 import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { buildView3d, view3dBlob } from '../view3d.js';
+import { assemblyOf, reachOf } from '../../assembly.js';
 import { showBig } from '../../views.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
@@ -41,7 +43,7 @@ import { trainPhases } from '../../phase.js';
 import { centreDistance, contactRatio } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
 import { fmtNum, fmtRatio, fmtDirection, reduceRatio } from '../../format.js';
-import { downloadSvg, downloadPng, downloadTrainDxf } from '../export.js';
+import { downloadSvg, downloadPng, downloadTrainDxf, downloadParts, downloadAssembly, downloadBlob } from '../export.js';
 
 export const meta = { id: 'train', label: 'Gear train', short: 'Train', views: true };
 
@@ -74,11 +76,24 @@ export function render(ctx) {
     selectedShaft: shaft?.id, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
     onPick: room.small ? null : (id) => { update((draft) => { draft.selectedId = id; }); ctx.openSheet?.('shaft'); },
   });
+  const parts = () => assemblyOf(model, layout, box);
   const views = {
     gears: { label: 'Gears', aspect: extent.width / extent.height, draw: drawGears },
     box: {
       label: 'Gearbox', caption: `From above · ${mm0(box.size.length)} × ${mm0(box.size.width)} mm`,
       aspect: box.size.length / box.size.width, draw: drawBox,
+    },
+    solid: {
+      label: '3D', caption: 'In 3D', aspect: 1.4,
+      draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || p.kind !== 'box'), {
+        room, of: 'train', bounds: reachOf(box), selected: (p) => p.nodeId === selectedId,
+        onPick: (p) => {
+          const id = p.nodeId || p.shaftId;
+          if (!id) return;
+          update((draft) => { draft.selectedId = id; });
+          if (!p.nodeId) ctx.openSheet?.('shaft');
+        },
+      }),
     },
   };
   const shown = placeViews(ctx, views);
@@ -146,7 +161,7 @@ export function render(ctx) {
     geometrySection(model, layout, selectedId, update),
     driveSection(model, list, result, selectedId, update),
     viewSection(state, update, views),
-    exportSection({ gears: () => drawGears(FILE).node, box: () => drawBox(FILE).node }, model, layout, result, box),
+    exportSection({ gears: () => drawGears(FILE).node, box: () => drawBox(FILE).node, parts, solid: shown.main === 'solid' }, model, layout, result, box),
   );
 
   /* -- the teaching panel ---------------------------------------------- */
@@ -160,7 +175,7 @@ export function render(ctx) {
     // is already in the sidebar or runs a function one of them runs.
     touch: {
       headline: output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
-      anchor: shown.big.node.querySelector(`[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
+      anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(`[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
       camera: shown.big.camera,
       // A gear on its parent's shaft has nowhere to swing to, nor has the first.
       swings: (id) => { const n = nodeById(model, id); return !!n?.parent && n.link !== 'shaft'; },
@@ -582,7 +597,7 @@ function chainSection(model, chain, update) {
     el('p', { class: 'field__hint', text: `On ${front.name} (${front.z}) and ${rear.name} (${rear.z}): one turn in gives ${fmtNum(front.z / rear.z, 3)} turns out.` }),
     chain.shifts ? table([
       { key: 'pair', label: 'Front / back' }, { key: 'turns', label: 'Turns out', num: true }, { key: 'like', label: '' },
-    ], ratios.map((x) => ({ pair: `${x.zFront} / ${x.zRear}`, turns: fmtNum(x.turns, 3), like: x.like ? `about the same as ${x.like}` : '' })), {
+    ], ratios.map((x) => ({ pair: `${x.zFront} / ${x.zRear}`, turns: fmtNum(x.turns, 3), like: x.like ? `≈ ${x.like}` : '' })), {
       onRowClick: (_, i) => shift(ratios[i]), selectedIndex: at,
     }) : el('p', { class: 'field__hint', text: 'Add another sprocket on either shaft and you can shift the chain between them.' }),
     selectField('Chain size', Object.values(CHAINS).map((c) => ({ value: c.id, label: c.label })), node.chain, (value) => update((draft) => {
@@ -1012,12 +1027,25 @@ function exportSection(drawn, model, layout, result, box) {
         boreFor: (node) => boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 48 }),
         enclosure: [...box.side.outer, ...box.side.inner],
       }), { small: true, title: 'Every gear at its real centre, 1:1 in millimetres' }),
-    ].filter(Boolean)),
+    ]),
     el('p', {
       class: 'field__hint',
       text: 'The DXF is the real thing: every gear at its true centre distance with its own shaft hole, key or spline, and the walls of the box, in millimetres, one layer per feature.',
     }),
+    stlButtons(drawn.parts, 'gear-train', { seen: drawn.solid, phases: trainPhases(model, layout, result.speeds, 0) }),
   ], { key: 'export', group: 'train', level: 'advanced' });
+}
+
+/** 3D files. The same buttons on every tab that has a 3D view. */
+export function stlButtons(parts, name, { seen = false, phases = null } = {}) {
+  return el('div', {}, [
+    buttonRow([
+      button('Parts to print (STL)', () => downloadParts(parts(), name), { small: true, title: 'A zip with one file for every different part' }),
+      button('All together (STL)', () => downloadAssembly(parts(), name, phases), { small: true, title: 'One file with everything in its place' }),
+      seen ? button('3D picture', async () => downloadBlob(await view3dBlob(), `${name}-3d.png`), { small: true }) : null,
+    ].filter(Boolean)),
+    el('p', { class: 'field__hint', text: 'Millimetres. Printed teeth come out a little fat, so test one pair before you print the lot.' }),
+  ]);
 }
 
 /* ------------------------------------------------------------ teaching -- */

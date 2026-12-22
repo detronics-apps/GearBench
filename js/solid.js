@@ -1,0 +1,492 @@
+/**
+ * Solid shapes, for looking at and for printing. Pure.
+ *
+ * Everything here is a closed skin of triangles: every edge is shared by exactly
+ * two of them, facing outwards, which is what a slicer needs and what the tests
+ * check. A shape is `Float32Array`-ready: nine numbers a triangle, millimetres,
+ * x and y as in js/layout.js and z along the shafts.
+ *
+ * Nearly all of it is one idea: a loop of points pushed along z, with its ends
+ * capped. A helical gear is the same loop turned a little at every layer.
+ */
+
+import { gearOutline, rimRadius } from './involute.js';
+import { DEG } from './gearmath.js';
+
+const TAU = Math.PI * 2;
+const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
+
+/** Collects triangles, leaving out any that have shrunk to a line between two of their corners. */
+class Skin {
+  constructor() { this.out = []; }
+  tri(a, b, c) {
+    if (!same(a, b) && !same(b, c) && !same(c, a)) this.out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  }
+  /** Four corners, anticlockwise from outside. */
+  quad(a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); }
+
+  /** The wall between two loops of the same length, `low` under `high`. `inside` faces it inwards. */
+  wall(low, high, inside = false) {
+    for (let i = 0; i < low.length; i += 1) {
+      const j = (i + 1) % low.length;
+      if (inside) this.quad(low[j], low[i], high[i], high[j]);
+      else this.quad(low[i], low[j], high[j], high[i]);
+    }
+  }
+
+  /** The flat ring between two loops of the same length, point for point. */
+  strip(outer, inner, up) {
+    for (let i = 0; i < outer.length; i += 1) {
+      const j = (i + 1) % outer.length;
+      if (up) this.quad(outer[i], outer[j], inner[j], inner[i]);
+      else this.quad(outer[j], outer[i], inner[i], inner[j]);
+    }
+  }
+
+  /**
+   * The flat ring between any two loops round the same middle, both
+   * anticlockwise: go round them together, always stepping on the one behind.
+   */
+  zip(outer, inner, up) {
+    const at = (loop) => {
+      const a = [Math.atan2(loop[0][1], loop[0][0])];
+      for (let i = 1; i <= loop.length; i += 1) {
+        const p = loop[i % loop.length];
+        const q = loop[i - 1];
+        const step = Math.atan2(q[0] * p[1] - q[1] * p[0], q[0] * p[0] + q[1] * p[1]);
+        a.push(a[i - 1] + step);
+      }
+      return a;
+    };
+    // Start the inner one opposite the first point of the outer one.
+    const from = Math.atan2(outer[0][1], outer[0][0]);
+    const off = (p) => Math.abs(Math.atan2(Math.sin(Math.atan2(p[1], p[0]) - from), Math.cos(Math.atan2(p[1], p[0]) - from)));
+    const start = inner.reduce((best, p, i) => (off(p) < off(inner[best]) ? i : best), 0);
+    const ring = [...inner.slice(start), ...inner.slice(0, start)];
+    const [a, b] = [at(outer), at(ring)];
+    const shift = Math.round((a[0] - b[0]) / TAU) * TAU;
+    const face = up ? (p, q, r) => this.tri(p, q, r) : (p, q, r) => this.tri(r, q, p);
+    let i = 0;
+    let j = 0;
+    while (i < outer.length || j < ring.length) {
+      const o = outer[i % outer.length];
+      const n = ring[j % ring.length];
+      if (j >= ring.length || (i < outer.length && a[i + 1] <= b[j + 1] + shift)) {
+        face(o, outer[(i + 1) % outer.length], n);
+        i += 1;
+      } else {
+        face(o, ring[(j + 1) % ring.length], n);
+        j += 1;
+      }
+    }
+  }
+
+  /** A flat face with any number of holes in it. */
+  face(outer, holes, up) {
+    const z = outer[0][2];
+    for (const [a, b, c] of triangulate(outer, holes)) {
+      const [p, q, r] = [a, b, c].map(([x, y]) => [x, y, z]);
+      if (up) this.tri(p, q, r); else this.tri(r, q, p);
+    }
+  }
+}
+
+/* --------------------------------------------------------------- loops -- */
+
+const area = (loop) => loop.reduce((sum, p, i) => {
+  const q = loop[(i + 1) % loop.length];
+  return sum + (p.x * q.y - q.x * p.y) / 2;
+}, 0);
+
+/** Anticlockwise, with no point twice in a row. */
+function tidy(points) {
+  const out = points.filter((p, i) => {
+    const q = points[(i + 1) % points.length];
+    return Math.hypot(p.x - q.x, p.y - q.y) > 1e-5;
+  });
+  return area(out) < 0 ? out.reverse() : out;
+}
+const lift = (points, z) => points.map((p) => [p.x, p.y, z]);
+const turned = (points, a) => {
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return a ? points.map(({ x, y }) => ({ x: x * c - y * s, y: x * s + y * c })) : points;
+};
+/** Straight sides cut the corner off a circle; `sides` is plenty for anything seen here. */
+export const circleLoop = (r, sides = 64, x = 0, y = 0) => Array.from({ length: sides }, (_, i) => ({
+  x: x + r * Math.cos((TAU * i) / sides), y: y + r * Math.sin((TAU * i) / sides),
+}));
+const farthest = (loop) => Math.max(...loop.map((p) => Math.hypot(p.x, p.y)));
+const nearest = (loop) => Math.min(...loop.map((p) => Math.hypot(p.x, p.y)));
+
+/* --------------------------------------------------------------- gears -- */
+
+/** How far round the teeth have turned at a height above the gear's lower face. */
+export function twistAt(geometry, width, hand) {
+  const per = geometry.betaDeg ? (hand * Math.tan(geometry.betaDeg * DEG)) / geometry.r : 0;
+  // Nothing at the middle, where two gears of different widths still line up.
+  return (z) => (geometry.helix === 'double' ? Math.abs(z - width / 2) : z - width / 2) * per;
+}
+
+/**
+ * A gear standing on z = 0.
+ *
+ * @param {object} geometry from js/train.js `geometryOf`
+ * @param {{width:number, hand?:number, bore?:Array|null, fine?:boolean}} options
+ *        `bore` is the outline of the hole, as js/bore.js draws it
+ */
+export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false }) {
+  const outline = tidy(gearOutline(geometry, fine ? { flankSteps: 14, tipSteps: 4, rootSteps: 6 } : { flankSteps: 6, tipSteps: 2, rootSteps: 3 }));
+  const twist = twistAt(geometry, width, hand);
+  // Enough layers that the slant looks and prints smooth, and a crease at the
+  // middle of a herringbone exactly where it turns back.
+  const runs = geometry.helix === 'double' ? [[0, width / 2], [width / 2, width]] : [[0, width]];
+  const heights = [0];
+  for (const [z0, z1] of runs) {
+    const n = Math.max(1, Math.min(40, Math.ceil(Math.abs(twist(z1) - twist(z0)) / ((fine ? 2 : 5) * DEG))));
+    for (let i = 1; i <= n; i += 1) heights.push(z0 + ((z1 - z0) * i) / n);
+  }
+  const layers = heights.map((z) => lift(turned(outline, twist(z)), z));
+  const skin = new Skin();
+  const ring = geometry.internal;
+  for (let i = 1; i < layers.length; i += 1) skin.wall(layers[i - 1], layers[i], ring);
+
+  // The teeth join the body along a circle with a point under each of theirs,
+  // so no triangle of the end face ever crosses a gap between two teeth.
+  const under = (layer, r) => layer.map(([x, y, z]) => { const k = r / Math.hypot(x, y); return [x * k, y * k, z]; });
+  const ends = [[layers[0], false], [layers[layers.length - 1], true]];
+  if (ring) {
+    const rim = circleLoop(rimRadius(geometry), 128);
+    const middle = (farthest(outline) + rimRadius(geometry)) / 2;
+    skin.wall(lift(rim, 0), lift(rim, width));
+    for (const [layer, up] of ends) {
+      const round = under(layer, middle);
+      skin.strip(round, layer, up);
+      skin.zip(lift(rim, layer[0][2]), round, up);
+    }
+    return skin.out;
+  }
+
+  const root = nearest(outline);
+  const hole = bore && farthest(bore) < root * 0.98 ? tidy(bore) : null;
+  const middle = hole ? (root + farthest(hole)) / 2 : root * 0.6;
+  for (const [layer, up] of ends) {
+    const round = under(layer, middle);
+    skin.strip(layer, round, up);
+    if (hole) skin.zip(round, lift(hole, layer[0][2]), up);
+    else skin.zip(round, lift(circleLoop(middle * 0.01, 3), layer[0][2]), up);
+  }
+  if (hole) skin.wall(lift(hole, 0), lift(hole, width), true);
+  else for (const [layer, up] of ends) skin.face(lift(circleLoop(middle * 0.01, 3), layer[0][2]), [], up);
+  return skin.out;
+}
+
+/* ------------------------------------------------------- round things -- */
+
+/** A ring, or a disc if `r0` is 0: collars, spacers, bearings, washers. */
+export function tube(z0, z1, r1, r0 = 0) {
+  const skin = new Skin();
+  const outer = circleLoop(r1);
+  skin.wall(lift(outer, z0), lift(outer, z1));
+  if (r0 > 0) {
+    const inner = circleLoop(r0);
+    skin.wall(lift(inner, z0), lift(inner, z1), true);
+    skin.strip(lift(outer, z0), lift(inner, z0), false);
+    skin.strip(lift(outer, z1), lift(inner, z1), true);
+  } else {
+    skin.face(lift(outer, z0), [], false);
+    skin.face(lift(outer, z1), [], true);
+  }
+  return skin.out;
+}
+
+/** A shaft splined all round: the teeth stand out from `r` to `R`. */
+function splineLoop({ count, slotWidth, majorDiameter, radius }) {
+  const R = majorDiameter / 2;
+  const points = [];
+  for (let i = 0; i < count; i += 1) {
+    const middle = TAU / 4 + (TAU * i) / count;
+    const [out, down] = [R, radius].map((r) => Math.asin(Math.min(1, slotWidth / 2 / r)));
+    for (const [r, a] of [[radius, -down], [R, -out], [R, 0], [R, out], [radius, down]]) points.push({ x: r * Math.cos(middle + a), y: r * Math.sin(middle + a) });
+    // Round the root to the next one.
+    const next = middle + TAU / count - down;
+    for (let k = 1; k < 3; k += 1) { const a = middle + down + ((next - middle - down) * k) / 3; points.push({ x: radius * Math.cos(a), y: radius * Math.sin(a) }); }
+  }
+  return tidy(points);
+}
+
+/** A circle with room for key slots: it has a corner on each edge of every slot. */
+function slotted(r, { width, depth, count }) {
+  const a = Math.asin(Math.min(0.95, width / 2 / r));
+  // The first slot is straight up, where js/bore.js cuts the one in the gear.
+  const slots = Array.from({ length: count }, (_, i) => TAU / 4 + (TAU * i) / count);
+  const whole = [];
+  const cut = [];
+  const lids = [];
+  const point = (rho, at) => ({ x: rho * Math.cos(at), y: rho * Math.sin(at) });
+  const floor = r * Math.cos(a) - depth;
+  for (const middle of slots) {
+    const arc = Array.from({ length: 7 }, (_, k) => point(r, middle - a + (2 * a * k) / 6));
+    const [c, s] = [Math.cos(middle), Math.sin(middle)];
+    const corner = (y) => ({ x: floor * c - y * s, y: floor * s + y * c });
+    const [near, far] = [corner(-width / 2), corner(width / 2)];
+    whole.push(...arc);
+    cut.push(arc[0], near, far, arc[6]);
+    lids.push([near, ...arc, far]);
+    const rest = TAU / count - 2 * a;
+    const n = Math.round(60 / count);
+    for (let k = 1; k < n; k += 1) { const p = point(r, middle + a + (rest * k) / n); whole.push(p); cut.push(p); }
+  }
+  return { whole, cut, lids };
+}
+
+/**
+ * The bare shaft: its steps, splines, key slots and ring grooves, in one piece.
+ * A key slot is square-ended here and round-ended on the drawing, because the
+ * round end is the shape of the cutter and not of the key.
+ */
+export function shaftSolid(design) {
+  const runs = [];
+  for (const step of design.steps) {
+    const inside = design.cuts
+      .filter((c) => (c.kind === 'key' || c.kind === 'groove') && c.z0 > step.z0 + 1e-6 && c.z1 < step.z1 - 1e-6)
+      .sort((a, b) => a.z0 - b.z0);
+    let z = step.z0;
+    const key = inside.find((c) => c.kind === 'key' && !step.spline);
+    const shape = key ? slotted(step.d / 2, key) : null;
+    const body = step.spline ? splineLoop(step.spline) : shape ? shape.whole : circleLoop(step.d / 2);
+    for (const cut of inside) {
+      if (cut.z0 < z || (cut.kind === 'key' && !shape)) continue;
+      // Every slot on this step has to share its corners, so only equal ones go in.
+      if (cut.kind === 'key' && (cut.width !== key.width || cut.count !== key.count)) continue;
+      runs.push({ z0: z, z1: cut.z0, loop: body });
+      runs.push(cut.kind === 'key' ? { z0: cut.z0, z1: cut.z1, loop: shape.cut, lids: shape.lids } : { z0: cut.z0, z1: cut.z1, loop: circleLoop(Math.min(cut.d / 2, nearest(body) * 0.98)) });
+      z = cut.z1;
+    }
+    runs.push({ z0: z, z1: step.z1, loop: body });
+  }
+
+  const skin = new Skin();
+  runs.forEach((run, i) => {
+    skin.wall(lift(run.loop, run.z0), lift(run.loop, run.z1));
+    const next = runs[i + 1];
+    if (!next || run.loop === next.loop) return;
+    if (run.lids || next.lids) {
+      // Into or out of a slot: only the end of the slot shows.
+      for (const lid of (run.lids || next.lids)) skin.face(lift(lid, run.z1), [], !!next.lids);
+      return;
+    }
+    const [a, b] = [lift(run.loop, run.z1), lift(next.loop, run.z1)];
+    const level = run.loop.length === next.loop.length && run.loop.every((p, k) => Math.hypot(p.x - next.loop[k].x, p.y - next.loop[k].y) < 1e-5);
+    if (level) return;
+    if (nearest(next.loop) >= farthest(run.loop) - 1e-9) skin.zip(b, a, false);
+    else skin.zip(a, b, true);
+  });
+  const [first, last] = [runs[0], runs[runs.length - 1]];
+  skin.face(lift(first.loop, first.z0), [], false);
+  skin.face(lift(last.loop, last.z1), [], true);
+  return skin.out;
+}
+
+/** A key: a plain block standing in the slot at the top of a shaft of radius `r`. */
+export function keySolid(cut) {
+  const floor = (cut.d / 2) * Math.cos(Math.asin(Math.min(0.95, cut.width / cut.d))) - cut.depth;
+  const w = cut.width / 2;
+  return block([{ x: -w, y: floor }, { x: w, y: floor }, { x: w, y: floor + cut.height }, { x: -w, y: floor + cut.height }], cut.z0, cut.z1);
+}
+
+/** Any flat shape with a thickness, with holes through it. */
+export function block(loop, z0, z1, holes = []) {
+  const skin = new Skin();
+  const outer = tidy(loop);
+  skin.wall(lift(outer, z0), lift(outer, z1));
+  for (const hole of holes) skin.wall(lift(hole, z0), lift(hole, z1), true);
+  for (const [z, up] of [[z0, false], [z1, true]]) skin.face(lift(outer, z), holes.map((h) => lift(h, z)), up);
+  return skin.out;
+}
+
+/* ----------------------------------------------------- belts and boxes -- */
+
+/** A belt or chain round two wheels: a flat band, slanting if they are not in line. */
+export function bandSolid(a, b, { thick, width }) {
+  const away = Math.hypot(b.x - a.x, b.y - a.y);
+  const alpha = Math.atan2(b.y - a.y, b.x - a.x);
+  const beta = Math.acos(Math.max(-1, Math.min(1, (a.r - b.r) / away)));
+  const run = (from, to, c) => Array.from({ length: 33 }, (_, i) => ({ at: from + ((to - from) * i) / 32, c }));
+  const path = [...run(alpha - beta, alpha + beta, b), ...run(alpha + beta, alpha - beta + TAU, a)];
+  const loop = (grow, dz) => path.map(({ at, c }) => {
+    const x = c.x + (c.r + grow) * Math.cos(at);
+    const y = c.y + (c.r + grow) * Math.sin(at);
+    const t = Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / away ** 2));
+    return [x, y, a.z + (b.z - a.z) * t + dz];
+  });
+  const [oLow, oHigh, iLow, iHigh] = [loop(thick / 2, -width / 2), loop(thick / 2, width / 2), loop(-thick / 2, -width / 2), loop(-thick / 2, width / 2)];
+  const skin = new Skin();
+  skin.wall(oLow, oHigh);
+  skin.wall(iLow, iHigh, true);
+  skin.strip(oLow, iLow, false);
+  skin.strip(oHigh, iHigh, true);
+  return skin.out;
+}
+
+/**
+ * The box in two pieces: a tray with the walls on it, and the lid that closes
+ * the top. Holes for the bearings go right through.
+ *
+ * ponytail: straight walls the full width of the box, one outline for both ends,
+ * and no screw bosses, seals or split line. It is where a housing starts.
+ */
+export function housingSolids(box) {
+  if (box.open || !box.side.outer.length) return null;
+  const [outer, inner] = [tidy(box.side.outer[0]), tidy(box.side.inner[0])];
+  const { z0, z1 } = box.outer;
+  const { wall } = box;
+  const holes = (side) => {
+    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, r: s.bearing ? s.bearing.D / 2 : s.d / 2 + 0.2 }));
+    // A bearing that does not fit is reported elsewhere; its hole may not cut
+    // through the wall or into the next one, or this is no longer a solid.
+    return all.map((h) => {
+      const edge = Math.min(...inner.map((p, i) => toSegment(h, p, inner[(i + 1) % inner.length])));
+      const next = Math.min(Infinity, ...all.filter((o) => o !== h).map((o) => (Math.hypot(o.x - h.x, o.y - h.y) * h.r) / (h.r + o.r)));
+      return { ...h, r: Math.min(h.r, edge - 0.3, next - 0.3) };
+    }).filter((h) => h.r > 0.3).map((h) => circleLoop(h.r, 48, h.x, h.y));
+  };
+
+  const tray = new Skin();
+  const floor = holes('bottom');
+  tray.wall(lift(outer, z0 + wall), lift(outer, z1));
+  tray.wall(lift(inner, z0 + wall), lift(inner, z1 - wall), true);
+  for (const h of floor) tray.wall(lift(h, z1 - wall), lift(h, z1), true);
+  tray.face(lift(outer, z1), floor.map((h) => lift(h, z1)), true);
+  tray.face(lift(inner, z1 - wall), floor.map((h) => lift(h, z1 - wall)), false);
+  tray.face(lift(outer, z0 + wall), [lift(inner, z0 + wall)], false);
+  return { tray: tray.out, lid: block(outer, z0, z0 + wall, holes('top')) };
+}
+
+function toSegment(p, a, b) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/* ------------------------------------------------------- flat faces ---- */
+
+const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const inside = (p, a, b, c) => cross(a, b, p) > 1e-12 && cross(b, c, p) > 1e-12 && cross(c, a, p) > 1e-12;
+
+/**
+ * Cut a flat shape into triangles, using every point of its outline: holes are
+ * joined to the outside by a slit, then ears are clipped off until none is left.
+ */
+function triangulate(outer, holes) {
+  let ring = [...outer];
+  const right = (loop) => loop.reduce((best, p, i) => (p[0] > loop[best][0] ? i : best), 0);
+  for (const hole of [...holes].sort((a, b) => b[right(b)][0] - a[right(a)][0])) {
+    const loop = [...hole].reverse();
+    const from = right(loop);
+    const m = loop[from];
+    // Straight out to the right from the hole: the first edge that is met.
+    let hit = null;
+    for (let i = 0; i < ring.length; i += 1) {
+      const [p, q] = [ring[i], ring[(i + 1) % ring.length]];
+      if (p[1] > m[1] || q[1] < m[1] || p[1] === q[1]) continue;
+      const x = p[0] + ((m[1] - p[1]) * (q[0] - p[0])) / (q[1] - p[1]);
+      if (x >= m[0] - 1e-9 && (!hit || x < hit.x)) hit = { x, i: p[0] > q[0] ? i : (i + 1) % ring.length };
+    }
+    if (!hit) continue;
+    // Something may stand in the way of that corner. Then the nearest to straight wins.
+    const at = [hit.x, m[1]];
+    let to = hit.i;
+    const corner = ring[to];
+    const tri = cross(m, at, corner) > 0 ? [m, at, corner] : [m, corner, at];
+    let best = Infinity;
+    ring.forEach((p, i) => {
+      if (i === hit.i || !inside(p, ...tri)) return;
+      const slope = Math.abs(p[1] - m[1]) / (p[0] - m[0]);
+      if (slope < best) { best = slope; to = i; }
+    });
+    ring = [...ring.slice(0, to + 1), ...loop.slice(from), ...loop.slice(0, from + 1), ...ring.slice(to)];
+  }
+
+  const out = [];
+  const left = ring.map((_, i) => i);
+  let misses = 0;
+  let i = 0;
+  while (left.length > 3) {
+    const n = left.length;
+    const [ia, ib, ic] = [left[(i + n - 1) % n], left[i % n], left[(i + 1) % n]];
+    const [a, b, c] = [ring[ia], ring[ib], ring[ic]];
+    const turn = cross(a, b, c);
+    // Once round with nothing cut: what is left is points in a line.
+    const fits = misses > n ? turn > -1e-9 : turn > 1e-9;
+    if (fits && !left.some((k) => k !== ia && k !== ib && k !== ic && inside(ring[k], a, b, c))) {
+      out.push([a, b, c]);
+      left.splice(i % n, 1);
+      misses = 0;
+      i = i % n;
+      // Step past it, so the ears come from all round and not in one long fan.
+      i += 1;
+    } else {
+      i += 1;
+      misses += 1;
+      if (misses > 2 * n + 2) break;
+    }
+  }
+  if (left.length === 3) out.push(left.map((k) => ring[k]));
+  return out;
+}
+
+/* ---------------------------------------------------------------- STL -- */
+
+/** Move and turn a shape: `angle` about its own axis first, then to its place. */
+export function placed(triangles, { x = 0, y = 0, z = 0, angle = 0 }) {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const out = new Array(triangles.length);
+  for (let i = 0; i < triangles.length; i += 3) {
+    out[i] = x + triangles[i] * c - triangles[i + 1] * s;
+    out[i + 1] = y + triangles[i] * s + triangles[i + 1] * c;
+    out[i + 2] = z + triangles[i + 2];
+  }
+  return out;
+}
+
+/** Stood on the print bed at z = 0, turned over first if it has to be. */
+export function onBed(triangles, flip = false) {
+  const t = flip ? triangles.map((v, i) => (i % 3 ? -v : v)) : triangles;
+  const low = t.reduce((least, v, i) => (i % 3 === 2 && v < least ? v : least), Infinity);
+  return t.map((v, i) => (i % 3 === 2 ? v - low : v));
+}
+
+/** What a closed skin holds, mm³. Negative if it is inside out. */
+export function volumeOf(t) {
+  let six = 0;
+  for (let i = 0; i < t.length; i += 9) {
+    six += t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7])
+      - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6])
+      + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6]);
+  }
+  return six / 6;
+}
+
+export function normalOf(t, i) {
+  const [ax, ay, az] = [t[i + 3] - t[i], t[i + 4] - t[i + 1], t[i + 5] - t[i + 2]];
+  const [bx, by, bz] = [t[i + 6] - t[i], t[i + 7] - t[i + 1], t[i + 8] - t[i + 2]];
+  const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+  const l = Math.hypot(...n) || 1;
+  return n.map((v) => v / l);
+}
+
+/** A binary STL. The format has no units; everything that reads one takes millimetres. */
+export function stlBinary(triangles, title = 'Gear Bench') {
+  const count = triangles.length / 9;
+  const bytes = new Uint8Array(84 + count * 50);
+  // A file that starts with "solid" is taken for the text kind.
+  bytes.set(new TextEncoder().encode(`Detronics Gear Bench: ${title}`.replace(/[^\x20-\x7e]/g, '').slice(0, 79)));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, count, true);
+  for (let k = 0; k < count; k += 1) {
+    const at = 84 + k * 50;
+    normalOf(triangles, k * 9).forEach((v, i) => view.setFloat32(at + i * 4, v, true));
+    for (let i = 0; i < 9; i += 1) view.setFloat32(at + 12 + i * 4, triangles[k * 9 + i], true);
+  }
+  return bytes;
+}

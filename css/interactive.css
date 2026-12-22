@@ -34,6 +34,7 @@
   html[data-interactive] .viewport__stage > svg {
     width: 100%; height: 100%; max-width: none; flex: 1 1 100%; min-height: 0;
   }
+  html[data-interactive] .viewport__stage > canvas.solid { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none !important; }
   html[data-interactive] .viewport__stage > .inset,
   html[data-interactive] .viewport__stage > .inset-tab {
     position: absolute; z-index: 5; margin: 0;
