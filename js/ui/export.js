@@ -6,7 +6,7 @@
 
 import { download, toast } from './dom.js';
 import { standaloneSvg } from './patterns.js';
-import { dxfDocument, dxfFilename, gearEntities, trainEntities } from '../dxf.js';
+import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities } from '../dxf.js';
 import { gearOutline, rimRadius } from '../involute.js';
 import { shareLink, projectJson, loadProject } from '../state.js';
 
@@ -68,6 +68,12 @@ export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference =
     new Blob([dxfDocument(entities)], { type: 'application/dxf' }),
     dxfFilename([name, `m${Number((geometry.mn ?? geometry.m).toFixed(3))}`, `z${geometry.z}`]),
   );
+  toast('DXF saved');
+}
+
+/** One bare shaft at 1:1, with its key slots. */
+export function downloadShaftDxf(design, name = 'shaft') {
+  download(new Blob([dxfDocument(shaftEntities(design))], { type: 'application/dxf' }), dxfFilename([name, `${Number(design.length.toFixed(1))}mm`]));
   toast('DXF saved');
 }
 

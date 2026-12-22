@@ -305,6 +305,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 }
 .stat__unit { flex: 0 0 auto; font-size: 12px; color: var(--text-faint); }
 
+.steps-list { margin: 0; padding-left: 1.4em; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
+.steps-list li + li { margin-top: 6px; }
+.shaft-part.is-gear { cursor: pointer; }
+
 /* --- tables ------------------------------------------------------------ */
 
 .table-wrap { overflow-x: auto; }
@@ -636,6 +640,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 .view-tools__btn:hover { background: var(--panel-2); color: var(--text); }
 .view-tools__now { min-width: 38px; text-align: center; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 svg.is-zoomed { cursor: grab; touch-action: none; }
+@media (max-width: 640px) {
+  /* Above the drawing, not over it: there is no spare corner on a phone. */
+  .viewport__stage > .view-tools { position: static; order: -1; margin-left: auto; }
+}
 
 /* --- The wear map ------------------------------------------------------- */
 

@@ -46,6 +46,20 @@ export const BEARINGS = Object.freeze([
   [80, [110, 16], [125, 22], [140, 26]], [85, [120, 18], [130, 22], [150, 28]], [90, [125, 18], [140, 24], [160, 30]],
   [95, [130, 18], [145, 24], [170, 32]], [100, [140, 20], [150, 24], [180, 34]],
 ]);
+/**
+ * What those bearings are rated to carry, kN, in the same order: light,
+ * standard, heavy. ISO 281 dynamic ratings as the big makers print them, taking
+ * the lower one where they differ. Indicative: the box a bearing comes in wins.
+ */
+const RATINGS = {
+  3: [0.56, 0.54, 1.3], 4: [0.72, 0.94, 1.11], 5: [1.08, 1.14, 2.34], 6: [1.24, 2.34, 3.3], 8: [1.46, 3.45, 4.57],
+  10: [2.7, 4.75, 5.4], 12: [2.89, 5.4, 7.28], 15: [4.03, 5.85, 8.06], 17: [4.62, 6.05, 9.95], 20: [6.37, 9.95, 13.5],
+  25: [6.63, 11.9, 14.8], 30: [7.28, 13.8, 20.3], 35: [9.56, 16.8, 27], 40: [13.8, 17.8, 32.5], 45: [14, 22.1, 35.1],
+  50: [14.6, 22.9, 37.1], 55: [16.5, 29.6, 46.2], 60: [16.5, 30.7, 55.3], 65: [17.4, 31.9, 58.5], 70: [23.8, 39.7, 63.7],
+  75: [24.2, 41.6, 68.9], 80: [25.1, 49.4, 72.8], 85: [31.9, 52, 87.1], 90: [33.2, 60.5, 101], 95: [33.8, 63.7, 114],
+  100: [42.3, 63.7, 127],
+};
+
 export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Heavy', none: 'None' };
 
 /**
@@ -55,8 +69,9 @@ export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Hea
 export function bearingFor(shaftD, series = 'standard', step = false) {
   if (series === 'none') return null;
   const row = [...BEARINGS].reverse().find(([bore]) => bore <= shaftD + (step ? -1e-9 : 1e-9)) || BEARINGS[0];
-  const [D, B] = row[1 + Math.max(0, BEARING_SERIES.indexOf(series))];
-  return { series, d: row[0], D, B, exact: Math.abs(row[0] - shaftD) < 1e-9 };
+  const weight = Math.max(0, BEARING_SERIES.indexOf(series));
+  const [D, B] = row[1 + weight];
+  return { series, d: row[0], D, B, C: RATINGS[row[0]][weight] * 1000, exact: Math.abs(row[0] - shaftD) < 1e-9 };
 }
 
 /* -------------------------------------------------------------- shafts -- */

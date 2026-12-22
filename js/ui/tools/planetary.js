@@ -191,6 +191,7 @@ export function render(ctx) {
         button('Open in the train designer', () => update((draft) => {
           draft.train = migrateTrain(planetaryModel(draft.planetary));
           draft.gearOf = null;
+          draft.shaftOf = null;
           draft.selectedId = 'p1';
           draft.tool = 'train';
         }), { small: true, primary: true }),

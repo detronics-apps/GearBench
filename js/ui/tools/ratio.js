@@ -119,6 +119,7 @@ export function render(ctx) {
           draft.ratio = { ...draft.ratio };
           draft.train = migrateTrain(modelFor(draft.ratio.mode, row._result));
           draft.gearOf = null;
+          draft.shaftOf = null;
           draft.selectedId = draft.train.nodes[0].id;
           draft.tool = 'train';
           toast(`Loaded ${describe(draft.ratio.mode, row._result)} into the train designer`);
@@ -131,6 +132,7 @@ export function render(ctx) {
         button('Open in the train designer', () => update((draft) => {
           draft.train = migrateTrain(modelFor(draft.ratio.mode, chosen));
           draft.gearOf = null;
+          draft.shaftOf = null;
           draft.selectedId = draft.train.nodes[0].id;
           draft.tool = 'train';
         }), { primary: true, small: true }),

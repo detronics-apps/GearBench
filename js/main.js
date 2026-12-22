@@ -20,6 +20,7 @@ import { LICENCE_DOC, PRIVACY_DOC, QUICK_START } from './legal.js';
 import * as trainTool from './ui/tools/train.js';
 import * as planetaryTool from './ui/tools/planetary.js';
 import * as gearTool from './ui/tools/gear.js';
+import * as shaftTool from './ui/tools/shaft.js';
 import * as ratioTool from './ui/tools/ratio.js';
 import * as guideTool from './ui/tools/guide.js';
 
@@ -28,12 +29,12 @@ import * as guideTool from './ui/tools/guide.js';
 export const APP_VERSION = '2.0.0';
 
 /*
- * Tab order tells the story: build a train, then design a gear for it, then the
- * one arrangement that needs its own tool, then work backwards from a ratio.
+ * Tab order tells the story: build a train, then design a gear for it and the
+ * shaft that gear goes on, then the one arrangement that needs its own tool, then work backwards from a ratio.
  * The guide is last, and separated, because it is about the app rather than
  * part of the job.
  */
-const TOOLS = [trainTool, gearTool, planetaryTool, ratioTool, guideTool];
+const TOOLS = [trainTool, gearTool, shaftTool, planetaryTool, ratioTool, guideTool];
 
 /** A rule is drawn before these tabs, blocking the bar into groups. */
 const TAB_GROUP_BREAK = new Set(['guide']);

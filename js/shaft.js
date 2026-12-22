@@ -237,6 +237,8 @@ export function layShaft(shaft, gears, { wall }) {
   const z1 = steps[steps.length - 1].z1;
   return {
     steps, cuts, parts, keys, problems, stop, body, seat, spline,
+    // One bearing is held and the other is left free to slide, or the shaft jams as it warms up.
+    fixed: set.fixed || (stop === 'none' ? 'top' : stop),
     z0, z1, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)),
     order: assembly({ shaft, parts, cuts, stop, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)) }),
   };
@@ -280,6 +282,16 @@ function assembly({ shaft, parts, cuts, stop, length, thickest }) {
   if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
   if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');
   return out;
+}
+
+/** A key slot as cut from above: straight sides, round ends. x along the shaft, y across it. */
+export function slotOutline({ z0, z1, width }, steps = 10) {
+  const r = Math.min(width, z1 - z0) / 2;
+  const end = (x, from) => Array.from({ length: steps + 1 }, (_, i) => {
+    const a = from + (Math.PI * i) / steps;
+    return { x: x + r * Math.cos(a), y: r * Math.sin(a) };
+  });
+  return [...end(z1 - r, -Math.PI / 2), ...end(z0 + r, Math.PI / 2)];
 }
 
 /** The outside line of the bare shaft, for drawing and cutting: x along it, y out from its middle. */

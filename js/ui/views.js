@@ -39,8 +39,13 @@ export function placeViews({ state, stage, update, drawing, tool }, views) {
 
   // On the page they share a line when the big one is tall enough to leave the
   // room; a long, low drawing keeps the full width and the small one goes under.
-  const beside = !canvas && small && inset === 'open' && views[main].aspect < 1.7;
-  const big = views[main].draw({ ...(canvas || (beside ? BESIDE : PAGE)), small: false, canvas: !!canvas });
+  // On a phone the drawing is made for the phone: shrinking a wide one to fit
+  // would shrink its lettering too.
+  const across = stage.clientWidth - 32;
+  const narrow = across > 0 && across < 640;
+  const beside = !canvas && !narrow && small && inset === 'open' && views[main].aspect < 1.7;
+  const page = narrow ? { width: Math.max(300, across), height: Math.max(280, across * 0.95) } : beside ? BESIDE : PAGE;
+  const big = views[main].draw({ ...(canvas || page), small: false, canvas: !!canvas });
   if (!canvas && !beside && inset === 'open') big.node.style.flexBasis = '100%';
   stage.appendChild(big.node);
   if (!canvas) stage.appendChild(pageZoom({ state, set, node: big.node, camera: big.camera, of: `${tool}:${main}` }));
@@ -51,6 +56,9 @@ export function placeViews({ state, stage, update, drawing, tool }, views) {
       ? { width: Math.min(260, canvas.width * 0.5), height: Math.max(110, Math.min(190, canvas.height * 0.26)) }
       : { width: 300, height: 180 };
     corner = views[small].draw({ ...room, small: true, canvas: !!canvas });
+    // Never blown up past the size it was drawn for.
+    const drawn = corner.node.viewBox?.baseVal.width;
+    if (drawn) corner.node.style.maxWidth = `${Math.ceil(drawn)}px`;
     stage.appendChild(el('figure', { class: 'inset' }, [
       el('button', {
         class: 'inset__swap', type: 'button', 'data-field': 'view:swap',

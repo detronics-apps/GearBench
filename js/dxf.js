@@ -17,6 +17,7 @@
 import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
 import { geometryOf, planetarySpec } from './train.js';
+import { shaftOutline, slotOutline } from './shaft.js';
 
 /** The layers a gear drawing is split across, so the cutter can pick one. */
 export const DXF_LAYERS = {
@@ -126,6 +127,13 @@ export function gearEntities(geometry, outline, {
   }
   return entities;
 }
+
+/** A bare shaft seen from the side, its key slots as seen from above, and its centre line. */
+export const shaftEntities = (design) => [
+  polyline(shaftOutline(design), { layer: DXF_LAYERS.profile.name }),
+  ...design.cuts.filter((cut) => cut.kind === 'key').map((cut) => polyline(slotOutline(cut), { layer: DXF_LAYERS.bore.name })),
+  line(design.z0 - 5, 0, design.z1 + 5, 0),
+];
 
 /** Filename-safe name for a gear, so downloads do not collide. */
 export const dxfFilename = (parts) =>

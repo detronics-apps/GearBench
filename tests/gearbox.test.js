@@ -57,9 +57,11 @@ test('the bearing table is in order, and every weight is bigger than the last', 
     assert.ok(bore > last);
     assert.ok(bore < light[0] && light[0] < standard[0] && standard[0] < heavy[0], String(bore));
     assert.ok(light[1] <= standard[1] && standard[1] <= heavy[1], String(bore));
+    const [a, b, c] = ['light', 'standard', 'heavy'].map((weight) => bearingFor(bore, weight).C);
+    assert.ok((a <= b || bore === 3) && b < c, String(bore));
     last = bore;
   }
-  assert.deepEqual(bearingFor(20), { series: 'standard', d: 20, D: 42, B: 12, exact: true });
+  assert.deepEqual(bearingFor(20), { series: 'standard', d: 20, D: 42, B: 12, C: 9950, exact: true });
   assert.equal(bearingFor(21).d, 20);
   assert.equal(bearingFor(20, 'none'), null);
 });

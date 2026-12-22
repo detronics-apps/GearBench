@@ -118,6 +118,23 @@ export function createTrain() {
   };
 }
 
+/** One shaft with one keyed gear on it, turned at 100 rpm: where the Shafts tab starts. */
+export function createShaft() {
+  return {
+    ...createTrain(),
+    nodes: [{
+      id: 'g1', kind: 'gear', name: 'Gear', z: 30, parent: null, link: null, angle: 0,
+      fix: { type: 'keyway', slotWidth: 0, slotDepth: 0, count: 0, major: 0 },
+    }],
+    drives: { g1: 100 },
+    inputTorque: 5,
+    shafts: { g1: { exit: 'bottom' } },
+    // Room for a collar beside the gear, which the tighter box of a train has not.
+    box: { mode: 'rect', clearance: 16, wall: 6, base: null },
+    nextId: 2,
+  };
+}
+
 export const nodeById = (model, id) => model.nodes.find((n) => n.id === id) || null;
 export const childrenOf = (model, id) => model.nodes.filter((n) => n.parent === id);
 

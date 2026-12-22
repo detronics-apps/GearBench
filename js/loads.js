@@ -70,6 +70,22 @@ export function shaftLoads(model, box, result) {
 }
 
 /**
+ * The same for a shaft designed on its own, where nobody has said what its gears
+ * mesh with. Each one is taken to pass on the whole torque, all pushing the same
+ * way, which is as bad as it gets.
+ */
+export function assumedLoads(model, box, shaft) {
+  const torque = shaft.torque || 0;
+  return shaft.gearIds.map((id) => box.gears.find((g) => g.id === id)).filter((g) => g.geometry && torque).map((gear) => {
+    const { tangential, radial, axial } = meshForces(gear.geometry, torque);
+    return {
+      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, r: gear.geometry.r, ux: 1, uy: 0,
+      fx: -radial, fy: tangential, fz: axial * handOf(model, gear.node),
+    };
+  });
+}
+
+/**
  * How the bearings share it, and where the shaft bends most.
  *
  * With one bearing there is nothing to share, and the bending is all taken by
@@ -110,6 +126,7 @@ export function shaftStatics(shaft, loads) {
     axial: Math.abs(axial),
     moment: worst?.moment ?? 0,
     momentZ: worst?.z ?? null,
+    momentAt: bend,
     single: at.length === 1,
   };
 }
@@ -120,6 +137,31 @@ export const shaftStress = (moment, torque, d) =>
 
 /** A turned steel shaft with a keyway in it, bending both ways on every turn. */
 export const SHAFT_LIMIT = 60;
+
+/** The hardest-worked place on a shaft: its stress, and which step it is in. */
+export function worstStep(design, statics, torque) {
+  const all = design.steps.flatMap((step) => {
+    const d = step.spline ? step.spline.radius * 2 : step.d;
+    const inside = [step.z0, step.z1, statics?.momentZ].filter((z) => z !== null && z !== undefined && z >= step.z0 && z <= step.z1);
+    return inside.map((z) => ({ step, z, d, stress: shaftStress(statics?.momentAt(z) ?? 0, torque || 0, d) }));
+  });
+  return all.sort((a, b) => b.stress - a.stress)[0];
+}
+
+/** Everything about one shaft at work: its loads, its bearings' lives, its worst spot. */
+export function shaftDuty(shaft, loads) {
+  const statics = shaftStatics(shaft, loads);
+  const fixed = shaft.bearings.length === 1 ? shaft.bearings[0].side : shaft.design.fixed;
+  const bearings = (statics?.bearings ?? []).map((b) => ({
+    ...b, fixed: b.side === fixed,
+    // Only the one that is held can take a push along the shaft.
+    hours: bearingHours(shaft.bearing.C, b.radial, b.side === fixed ? statics.axial : 0, shaft.rpm ?? 0),
+  }));
+  return {
+    statics, bearings, worst: worstStep(shaft.design, statics, shaft.torque),
+    hours: Math.min(Infinity, ...bearings.map((b) => b.hours)),
+  };
+}
 
 /**
  * Hours that nine bearings in ten outlast: L10 = (C / P)³ million turns, ISO 281.

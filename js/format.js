@@ -72,6 +72,13 @@ export function fmtSigned(value, digits = 4) {
   return (x > 0 ? '+' : '−') + fmtNum(Math.abs(x), digits);
 }
 
+/** Running time, to two figures: nobody knows it better than that. */
+export function fmtHours(hours) {
+  if (!Number.isFinite(hours)) return '—';
+  if (hours > 100000) return '> 100 000 h';
+  return `${String(Number(hours.toPrecision(2))).replace(/\B(?=(\d{3})+$)/g, ' ')} h`;
+}
+
 export const fmtRpm = (value, digits = 4) => `${fmtNum(value, digits)} rpm`;
 export const fmtMm = (value, digits = 4) => `${fmtNum(value, digits)} mm`;
 export const fmtDeg = (value, digits = 4) => `${fmtNum(value, digits)}°`;

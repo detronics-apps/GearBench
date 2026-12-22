@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planetaryTrain, differentialTrain } from './fixtures.js';
 
-import { DXF_LAYERS, dxfDocument, polyline, circle, line, gearEntities, dxfFilename } from '../js/dxf.js';
+import { DXF_LAYERS, dxfDocument, polyline, circle, line, gearEntities, shaftEntities, dxfFilename } from '../js/dxf.js';
+import { createShaft, solveTrain } from '../js/train.js';
+import { layoutTrain } from '../js/layout.js';
+import { gearboxOf } from '../js/gearbox.js';
 import { gearGeometry } from '../js/gearmath.js';
 import { gearOutline, rimRadius } from '../js/involute.js';
 
@@ -183,4 +186,18 @@ test('the exported train survives being rotated to an animation frame', async ()
   const text = dxfDocument(trainEntities(model, layout, { phases }));
   pairsOf(text);
   assert.ok(!text.includes('NaN'));
+});
+
+test('a shaft goes out as its outline and its key slots, in millimetres', () => {
+  const model = createShaft();
+  const { design } = gearboxOf(model, layoutTrain(model), solveTrain(model)).shafts[0];
+  const entities = shaftEntities(design);
+  const xs = entities[0].points.map((p) => p.x);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - design.length) < 1e-9);
+  const slots = entities.filter((e) => e.layer === 'BORE');
+  assert.equal(slots.length, 2, 'one under the gear, one in the end that sticks out');
+  for (const slot of slots) {
+    const ys = slot.points.map((p) => p.y);
+    assert.ok(Math.max(...ys) < design.body / 2);
+  }
 });

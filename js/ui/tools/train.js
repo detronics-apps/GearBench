@@ -17,6 +17,7 @@ import {
 import { buildTrainScene } from '../gear-svg.js';
 import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { showBig } from '../../views.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
 import {
@@ -161,7 +162,9 @@ export function render(ctx) {
       actions: selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
         { label: 'Shaft', sheet: 'shaft' },
-        selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
+        // Whichever of the two you are looking at is the one to take away and work on.
+        shown.main === 'box' && shaft ? { label: 'Design', run: () => designShaft(update, shaft.id) }
+          : selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, selectedId)}`,
       adds: Object.values(LINKS).filter((link) => canAdd(selected, link)).map((link) => ({
@@ -198,6 +201,7 @@ function removeGear(update, id) {
     const parent = nodeById(draft.train, id)?.parent;
     draft.train = removeNode(draft.train, id);
     if (!nodeById(draft.train, draft.gearOf)) draft.gearOf = null;
+    if (!nodeById(draft.train, draft.shaftOf)) draft.shaftOf = null;
     draft.selectedId = parent || draft.train.nodes[0].id;
   });
 }
@@ -205,6 +209,16 @@ function removeGear(update, id) {
 /** Over to the Single gear tab, working on this gear of the train. */
 function designGear(update, id) {
   update((draft) => { draft.gearOf = id; draft.selectedId = id; draft.tool = 'gear'; });
+}
+
+/** Over to the Shafts tab, working on this shaft of the train. */
+function designShaft(update, id) {
+  update((draft) => {
+    draft.shaftOf = id;
+    draft.tool = 'shaft';
+    // Arrive looking at the shaft, not at the box it came from.
+    Object.assign(draft.view, showBig(draft.view, 'gears'));
+  });
 }
 
 function loadProblems(model, strength) {
@@ -411,6 +425,8 @@ function presetSection(model, update) {
         click: () => update((draft) => {
           draft.train = preset.build();
           draft.selectedId = draft.train.nodes[0].id;
+          draft.gearOf = null;
+          draft.shaftOf = null;
           toast(preset.hint);
         }),
       },
@@ -688,7 +704,6 @@ function shaftSection(model, shaft, strength, update) {
   const patch = (values) => update((draft) => { draft.train = updateShaft(draft.train, shaft.id, values); });
   const isSet = nodeById(model, shaft.id)?.kind === 'planetary';
   const push = Math.abs(strength.thrust[shaft.id] || 0);
-  const b = shaft.bearing;
 
   return section(`Shaft — ${shaft.name}`, [
     isSet ? null : chipField('It is the', [
@@ -709,9 +724,30 @@ function shaftSection(model, shaft, strength, update) {
       : chipField('Comes out at the', [
         { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' },
       ], shaft.exit, (exit) => patch({ exit }), {
-        info: 'Top and bottom as you see them in the top view.',
+        info: 'Top and bottom as you see them from above.',
       }),
 
+    ...shaftSizeFields(shaft, patch),
+
+    atLeast('advanced') ? el('dl', { class: 'dims' }, [
+      ['Speed', Number.isFinite(shaft.rpm) ? `${fmtNum(shaft.rpm, 4)} rpm` : '—'],
+      ['Torque', shaft.torque === null ? '—' : `${fmtNum(shaft.torque, 4)} N·m`],
+      ['Sideways push', push ? `${fmtNum(push, 3)} N` : 'none'],
+    ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])) : null,
+
+    buttonRow([button('Design this shaft', () => designShaft(update, shaft.id), {
+      small: true, primary: true, key: 'design-shaft', title: 'Its steps, key slots, collars and bearings, on the Shafts page',
+    })]),
+  ], {
+    key: 'shaft', group: 'train',
+    info: 'Gears on the same shaft share all of this. Click a shaft in the view from above to pick another.',
+  });
+}
+
+/** How thick a shaft is and what it runs in. The Shafts page asks the same two things. */
+export function shaftSizeFields(shaft, patch) {
+  const b = shaft.bearing;
+  return [
     numberField('Shaft diameter', shaft.d, (d) => patch({ d }), {
       min: 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
       hint: shaft.dAuto
@@ -724,18 +760,9 @@ function shaftSection(model, shaft, strength, update) {
       shaft.bearingSeries, (bearing) => patch({ bearing }), {
         info: 'Ball bearings, by weight. For the same shaft a heavier one is fatter and wider, and carries more. These are common sizes, not part numbers: choose the exact one from a catalogue.',
       }),
-    b ? el('p', { class: 'field__hint', text: `${shaft.bearings.length === 1 ? 'One bearing' : 'Two bearings'}, ${b.d} × ${b.D} × ${b.B} mm (hole × outside × width).${b.exact ? '' : ` No bearing has a ${fmtNum(shaft.d, 4)} mm hole, so the shaft steps ${b.d < shaft.d ? 'down' : 'up'} to ${b.d} mm at its ends.`}` })
+    b ? el('p', { class: 'field__hint', text: `${shaft.bearings.length === 1 ? 'One bearing' : 'Two bearings'}, ${b.d} × ${b.D} × ${b.B} mm (hole × outside × width).${b.exact ? '' : ` The shaft steps ${b.d < shaft.d ? 'down' : 'up'} to ${b.d} mm at its ends to fit them.`}` })
       : el('p', { class: 'field__hint', text: 'The shaft runs straight in the wall.' }),
-
-    atLeast('advanced') ? el('dl', { class: 'dims' }, [
-      ['Speed', Number.isFinite(shaft.rpm) ? `${fmtNum(shaft.rpm, 4)} rpm` : '—'],
-      ['Torque', shaft.torque === null ? '—' : `${fmtNum(shaft.torque, 4)} N·m`],
-      ['Sideways push', push ? `${fmtNum(push, 3)} N` : 'none'],
-    ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])) : null,
-  ], {
-    key: 'shaft', group: 'train',
-    info: 'Gears on the same shaft share all of this. Click a shaft in the top view to pick another.',
-  });
+  ];
 }
 
 /** The enclosure: what shape it is, and the space it has to go in. */

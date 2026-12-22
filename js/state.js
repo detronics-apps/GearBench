@@ -15,15 +15,16 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
-import { createTrain, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
+import { createTrain, createShaft, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { MATERIALS } from './strength.js';
 import { VIEWS, INSETS, pickViews } from './views.js';
+import { shaftIdOf } from './gearbox.js';
 
 const KEY = 'gear-bench';
 export const STATE_VERSION = 3;
 
-export const TOOLS = ['train', 'planetary', 'gear', 'ratio', 'guide'];
+export const TOOLS = ['train', 'gear', 'shaft', 'planetary', 'ratio', 'guide'];
 
 export const defaults = () => ({
   version: STATE_VERSION,
@@ -33,8 +34,14 @@ export const defaults = () => ({
   // The gear of the train the Single gear tab is working on, or null for the
   // loose one that belongs to that tab.
   gearOf: null,
+  // The same for the Shafts tab: a shaft of the train, or null for its own.
+  shaftOf: null,
+  shaftGear: 'g1',
 
   train: createTrain(),
+
+  // A shaft of its own is a train with one shaft in it.
+  shaft: createShaft(),
 
   planetary: {
     m: 2,
@@ -129,7 +136,11 @@ export function migrate(incoming) {
 
     gearOf: nodeById(train, incoming.gearOf)?.kind === 'gear' ? incoming.gearOf : null,
 
+    shaftOf: nodeById(train, incoming.shaftOf) && shaftIdOf(train, incoming.shaftOf) === incoming.shaftOf ? incoming.shaftOf : null,
+    shaftGear: typeof incoming.shaftGear === 'string' ? incoming.shaftGear : base.shaftGear,
+
     train,
+    shaft: loneShaft(incoming.shaft),
 
     planetary: {
       m: number(incoming.planetary?.m, base.planetary.m),
@@ -193,6 +204,14 @@ export function migrate(incoming) {
       quickStartSeen: bool(incoming.ui?.quickStartSeen, base.ui.quickStartSeen),
     },
   };
+}
+
+/** Whatever comes in, the Shafts tab's own model has one shaft on it and nothing else. */
+function loneShaft(incoming) {
+  if (!incoming || typeof incoming !== 'object') return createShaft();
+  const model = migrateTrain(incoming);
+  const alone = model.nodes.every((n, i) => n.kind === 'gear' && (i === 0 ? !n.parent : n.link === 'shaft'));
+  return alone && model.nodes.length ? model : createShaft();
 }
 
 /** Before the drawings could swap there was one `topView`: small, big or off. */

@@ -130,3 +130,14 @@ test('a hostile payload cannot smuggle anything through', () => {
   assert.equal({}.polluted, undefined);
   assert.equal(nodeById(migrated.train, 'g1').z, 20, 'an unparseable tooth count falls back');
 });
+
+test('a shaft of its own stays one shaft, whatever arrives', () => {
+  const base = defaults();
+  assert.deepEqual(migrate(JSON.parse(JSON.stringify(base))).shaft, base.shaft);
+  // A whole train in there would put gears on the page that nothing can reach.
+  assert.deepEqual(migrate({ shaft: base.train }).shaft, base.shaft);
+  assert.deepEqual(migrate({ shaft: 'nonsense' }).shaft, base.shaft);
+  // Only a shaft that exists can be the one being worked on, by its own name.
+  assert.equal(migrate({ train: base.train, shaftOf: 'g2' }).shaftOf, 'g2');
+  assert.equal(migrate({ train: base.train, shaftOf: 'g9' }).shaftOf, null);
+});

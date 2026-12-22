@@ -1,0 +1,361 @@
+/**
+ * One shaft and everything on it.
+ *
+ * It works on a shaft of its own, or on any shaft out of the gear train, and it
+ * never knows the difference: a shaft of its own is kept as a train with one
+ * shaft in it, so every rule about gears, bearings and boxes is the same rule.
+ * Changes to a shaft out of the train go straight into the train.
+ */
+
+import { el } from '../dom.js';
+import {
+  section, numberField, selectField, toggleField, chipField, stat, bannerList, buttonRow, button, table, atLeast,
+} from '../widgets.js';
+import { buildTopView } from '../top-view.js';
+import { buildShaftView } from '../shaft-view.js';
+import { placeViews, viewChips } from '../views.js';
+import { FILE, shaftSizeFields } from './train.js';
+import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf } from '../../train.js';
+import { layoutTrain } from '../../layout.js';
+import { trainPhases } from '../../phase.js';
+import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
+import { partLabel } from '../../shaft.js';
+import { shaftLoads, assumedLoads, shaftDuty, SHAFT_LIMIT } from '../../loads.js';
+import { BORE_TYPES } from '../../bore.js';
+import { explainStack } from '../explain.js';
+import { fmtNum, fmtHours } from '../../format.js';
+import { downloadSvg, downloadPng, downloadShaftDxf } from '../export.js';
+
+export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft', views: true };
+
+const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
+const STEP_NAME = {
+  end: 'End that sticks out', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat',
+};
+
+export function render(ctx) {
+  const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
+  const own = !nodeById(state.train, state.shaftOf);
+  const model = own ? state.shaft : state.train;
+  const change = (fn) => update((draft) => { const key = own ? 'shaft' : 'train'; draft[key] = fn(draft[key]); });
+
+  const layout = layoutTrain(model);
+  const result = solveTrain(model);
+  const box = gearboxOf(model, layout, result);
+  const shaft = box.shafts.find((s) => s.id === (own ? model.nodes[0].id : state.shaftOf)) || box.shafts[0];
+  const { design } = shaft;
+  const patch = (values) => change((m) => updateShaft(m, shaft.id, values));
+  const loads = own ? assumedLoads(model, box, shaft) : shaftLoads(model, box, result)[shaft.id];
+  const duty = shaftDuty(shaft, loads);
+
+  const wanted = own ? state.shaftGear : state.selectedId;
+  const gearId = shaft.gearIds.includes(wanted) ? wanted : shaft.gearIds[0];
+  const gear = nodeById(model, gearId);
+  const pick = (id) => update((draft) => { draft[own ? 'shaftGear' : 'selectedId'] = id; });
+
+  /* -- drawing --------------------------------------------------------- */
+
+  const drawShaft = (room) => buildShaftView(shaft, {
+    wall: box.wall, showGrid: ctx.drawing.showGrid, selectedId: gearId, ...room,
+    onPick: room.small ? null : (id) => { pick(id); ctx.openSheet?.('on'); },
+  });
+  const drawBox = (room) => buildTopView(model, layout, box, {
+    selectedShaft: shaft.id, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    onPick: room.small || own ? null : (id) => update((draft) => { draft.shaftOf = id; draft.selectedId = id; }),
+  });
+  const views = {
+    gears: { label: 'Shaft', caption: shaft.name, aspect: 2.2, draw: drawShaft },
+    box: { label: 'In the box', caption: 'In the box, from above', aspect: box.size.length / box.size.width, draw: drawBox },
+  };
+  const shown = placeViews(ctx, views);
+
+  /* -- numbers --------------------------------------------------------- */
+
+  const use = duty.worst.stress / SHAFT_LIMIT;
+  readout.append(
+    stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
+    stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
+      note: 'mm round bar', info: 'The thickest place on the shaft is the end stop, so that decides the bar you start with.',
+    }),
+    stat('Carries', shaft.torque === null ? '—' : fmtNum(shaft.torque, 3), {
+      note: `N·m at ${Number.isFinite(shaft.rpm) ? fmtNum(Math.abs(shaft.rpm), 4) : '—'} rpm`,
+    }),
+    stat('Working at', `${Math.round(use * 100)}%`, {
+      note: `of what steel takes, at the ${STEP_NAME[duty.worst.step.kind].toLowerCase()}`,
+      info: `Bending and twisting together, against ${SHAFT_LIMIT} MPa. That is low for steel on purpose: a shaft bends the other way every half turn, and a key slot is where a crack starts.`,
+    }),
+    stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
+      note: duty.hours === Infinity ? 'nothing is loading them yet' : 'nine out of ten reach this',
+      info: 'How long until the first pits in the balls or rings, from the load and the speed alone. Dirt and dry grease end most bearings long before that.',
+    }),
+  );
+
+  /* -- warnings -------------------------------------------------------- */
+
+  const problems = own ? [...box.problems] : [
+    ...design.problems,
+    ...box.problems.filter((p) => !design.problems.includes(p) && p.text.includes(shaft.name)),
+  ];
+  if (use > 1) {
+    problems.push({
+      level: 'warn',
+      text: `The shaft is overloaded: ${fmtNum(duty.worst.stress, 3)} MPa at the ${STEP_NAME[duty.worst.step.kind].toLowerCase()}, where it is ${mm(duty.worst.d)} mm thick. Make it thicker, or move the gears nearer the bearings.`,
+    });
+  }
+  banners.append(...bannerList(problems, { emptyText: 'This shaft goes together, and it is strong enough.' }));
+
+  /* -- sidebar --------------------------------------------------------- */
+
+  const fixOf = (id) => boreSpecOf(nodeById(model, id), shaft).type;
+  const held = shaft.gearIds.filter((id) => design.parts.some((p) => p.id === id && p.held));
+  const fixing = held.every((id) => fixOf(id) === fixOf(held[0])) ? fixOf(held[0]) : null;
+  const fixAll = (boreType) => change((m) => held.reduce((next, id) => applyGearSettings(next, id, {
+    boreType, boreSlotWidth: 0, boreSlotDepth: 0, boreCount: 0, boreMajor: 0,
+  }), m));
+  const hung = childrenOf(model, gearId).length;
+  const removable = gear.link === 'shaft';
+  const addOne = () => update((draft) => {
+    const key = own ? 'shaft' : 'train';
+    const last = shaft.gearIds[shaft.gearIds.length - 1];
+    const { model: next, id } = addGear(draft[key], last, 'shaft', { z: 20, fix: nodeById(model, last).fix });
+    draft[key] = next;
+    draft[own ? 'shaftGear' : 'selectedId'] = id;
+  });
+  const removeOne = () => update((draft) => {
+    const key = own ? 'shaft' : 'train';
+    draft[key] = removeNode(draft[key], gearId);
+    draft[own ? 'shaftGear' : 'selectedId'] = gear.parent;
+  });
+  const removeLabel = `Remove ${gear.name || gearId}${hung ? ' and what hangs on it' : ''}`;
+  const backToTrain = () => update((draft) => { draft.selectedId = gearId; draft.tool = 'train'; });
+
+  sidebar.append(...[
+    section('Which shaft', [
+      selectField('Working on', [
+        { value: '', label: 'A shaft of its own' },
+        ...gearboxShafts(state.train).map((s) => ({ value: s.id, label: `${s.name}, from the gear train` })),
+      ], own ? '' : shaft.id, (id) => update((draft) => {
+        draft.shaftOf = id || null;
+        if (id) draft.selectedId = id;
+      }), {
+        key: 'shaft-of',
+        hint: own ? 'Pick a shaft from the gear train to design that one.'
+          : 'Every change here goes straight into the gear train. Pick the next shaft when this one is done.',
+      }),
+      own ? null : buttonRow([button('Back to the gear train', backToTrain, { small: true, primary: true, key: 'back-to-train' })]),
+    ], { key: 'which', group: 'shaft' }),
+
+    section('What is on it', [
+      table([{ key: 'n', label: '#', num: true }, { key: 'what', label: 'From the top of the box down' }],
+        design.parts.map((part) => ({ n: part.n, what: partLabel(part), id: part.id })), {
+          onRowClick: (row) => row.id && pick(row.id), selectedIndex: design.parts.findIndex((p) => p.id === gearId),
+        }),
+      gear.kind === 'gear' ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
+        min: 6, max: 400, step: 1, integer: true, key: 'on-teeth',
+      }) : null,
+      gear.kind === 'gear' ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
+        min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'on-width',
+      }) : null,
+      buttonRow([
+        button('Add a gear', addOne, { small: true, key: 'on-add' }),
+        removable ? button(removeLabel, removeOne, { small: true, key: 'on-remove' }) : null,
+      ].filter(Boolean)),
+    ], { key: 'on', group: 'shaft', info: 'The numbers match the drawing. Click a gear to change it.' }),
+
+    section('The shaft', [
+      own ? numberField('Torque', model.inputTorque, (inputTorque) => change((m) => ({ ...m, inputTorque })), {
+        min: 0, max: 100000, step: 1, unit: 'N·m', key: 'own-torque', hint: 'How hard it is turned. The size follows from this.',
+      }) : null,
+      own ? numberField('Speed', model.drives[shaft.id] ?? 0, (rpm) => change((m) => ({ ...m, drives: { [shaft.id]: rpm } })), {
+        min: 0, max: 100000, step: 10, unit: 'rpm', key: 'own-rpm',
+      }) : null,
+      ...shaftSizeFields(shaft, patch),
+      chipField('Comes out at the', [
+        { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, { value: 'none', label: 'Neither' },
+      ], shaft.exit, (exit) => patch({ exit })),
+      held.length ? chipField('Gears are held by', Object.values(BORE_TYPES).map((t) => ({ value: t.id, label: t.label, title: t.hint })),
+        fixing, fixAll, { info: 'What makes the gears turn with the shaft. All the gears on one shaft should be fixed the same way, because they slide on over each other’s seats.' }) : null,
+      held.length ? el('p', { class: 'field__hint', text: fixing ? BORE_TYPES[fixing].hint : 'These gears are fixed in different ways.' }) : null,
+    ], { key: 'shaft', group: 'shaft' }),
+
+    section('Stops, collars and ends', [
+      chipField('End stop', [
+        { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'none', label: 'None' },
+      ], design.stop, (stop) => patch({ stop }), {
+        info: 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.',
+      }),
+      design.stop === 'none' ? null : numberField('End stop diameter', design.parts.find((p) => p.kind === 'stop').D, (stopD) => patch({ stopD }), {
+        min: 1, max: 600, step: 1, unit: 'mm', key: 'stop-d',
+      }),
+      chipField('Other side held by', [
+        { value: 'collar', label: 'Collar', title: 'Slides on and is held by a grub screw. Easy to move.' },
+        { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
+        { value: 'none', label: 'Nothing' },
+      ], shaft.settings.hold || design.parts.find((p) => ['collar', 'ring'].includes(p.kind))?.kind || 'none', (hold) => patch({ hold })),
+      chipField('Ends', [
+        { value: 'stepped', label: 'Stepped down' }, { value: 'straight', label: 'Same all along' },
+      ], shaft.settings.ends || 'stepped', (ends) => patch({ ends: ends === 'straight' ? ends : undefined }), {
+        info: 'A step gives each bearing an edge to be pressed up against, and lets it slide on without scraping over the gear seat.',
+      }),
+      shaft.exit === 'none' ? null : numberField('How far it sticks out', design.steps.find((s) => s.kind === 'end') ? lengthOf(design.steps.find((s) => s.kind === 'end')) : 0, (tail) => patch({ tail }), {
+        min: 1, max: 1000, step: 1, unit: 'mm', key: 'tail',
+      }),
+      shaft.exit === 'none' ? null : toggleField('Key slot in that end', design.cuts.some((c) => c.for === 'end'), (on) => patch({ tailFix: on ? 'keyway' : 'plain' })),
+      shaft.bearings.length > 1 ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
+        info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
+      }) : null,
+    ], { key: 'stops', group: 'shaft', level: 'advanced' }),
+
+    section('Room along the shaft', [
+      numberField('Gap beside the gears', box.clearance, (clearance) => change((m) => ({ ...m, box: { ...m.box, clearance } })), {
+        min: 0.5, max: 200, step: 1, unit: 'mm', key: 'room-gap', hint: 'The end stop and the collar have to fit in this.',
+      }),
+      numberField('Wall', box.wall, (wall) => change((m) => ({ ...m, box: { ...m.box, wall } })), {
+        min: 0.5, max: 100, step: 1, unit: 'mm', key: 'room-wall', hint: own ? null : 'These two belong to the whole gearbox.',
+      }),
+    ], { key: 'room', group: 'shaft', level: 'advanced' }),
+
+    section('Every step', [
+      table([
+        { key: 'what', label: 'From the top' }, { key: 'd', label: 'Ø mm', num: true }, { key: 'l', label: 'Long, mm', num: true },
+      ], design.steps.map((s) => ({ what: STEP_NAME[s.kind], d: mm(s.d), l: mm(lengthOf(s)) }))),
+      design.cuts.length ? table([
+        { key: 'what', label: 'Cut into it' }, { key: 'size', label: 'mm', num: true }, { key: 'at', label: 'Starts at', num: true },
+      ], design.cuts.filter((c) => c.kind !== 'thread').map((c) => ({
+        what: c.kind === 'key' ? `Key slot, ${c.for === 'end' ? 'end' : nodeById(model, c.for)?.name || c.for}` : 'Ring groove',
+        size: c.kind === 'key' ? `${mm(c.width)} × ${mm(c.depth)} deep × ${mm(lengthOf(c))}` : `Ø${mm(c.d)} × ${mm(lengthOf(c))}`,
+        at: mm(c.z0 - design.z0),
+      }))) : null,
+    ], { key: 'steps', group: 'shaft', level: 'advanced', info: 'Measured from the top end of the shaft.' }),
+
+    section('Loads', [
+      duty.bearings.length ? table([
+        { key: 'side', label: 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
+      ], duty.bearings.map((b) => ({
+        side: `${b.side === 'top' ? 'Top' : 'Bottom'}, ${b.fixed ? 'held' : 'free to slide'}`, load: fmtNum(b.radial, 3), life: b.hours === Infinity ? '—' : fmtHours(b.hours),
+      }))) : el('p', { class: 'field__hint', text: 'There are no bearings on it.' }),
+      el('dl', { class: 'dims' }, [
+        ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
+        ['Worst stress', `${fmtNum(duty.worst.stress, 3)} MPa`],
+        ['Push along the shaft', `${fmtNum(duty.statics?.axial ?? 0, 3)} N`],
+        ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nodeById(model, k.for)?.name || k.for} takes`, `${fmtNum(k.torque, 3)} N·m`]),
+      ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
+      own ? el('p', { class: 'field__hint', text: 'Taken as if every gear on it passed on all of the torque, pushing the same way. Design it in the gear train to have the real directions.' }) : null,
+    ], { key: 'loads', group: 'shaft', level: 'advanced' }),
+
+    section('Putting it together', [
+      el('ol', { class: 'steps-list' }, design.order.map((line) => el('li', { text: line }))),
+    ], { key: 'order', group: 'shaft' }),
+
+    section('View', [
+      ...viewChips(state, update, views),
+      toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
+    ], { key: 'view', group: 'shaft', level: 'advanced' }),
+
+    section('Export', [
+      buttonRow([
+        button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }),
+        button('PNG', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
+        button('DXF', () => downloadShaftDxf(design), { small: true, primary: true }),
+      ]),
+      el('p', { class: 'field__hint', text: 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
+    ], { key: 'export', group: 'shaft' }),
+  ].filter(Boolean));
+
+  /* -- teaching -------------------------------------------------------- */
+
+  explainHost.append(...explainStack(panels({ shaft, design, duty, own })));
+
+  const fixed = fixing !== 'plain';
+  return {
+    frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
+    touch: {
+      headline: `${mm(design.length)} mm long · Ø${mm(Math.ceil(design.thickest))} bar`,
+      anchor: shown.big.node.querySelector(`[data-node="${CSS.escape(gearId)}"], [data-shaft="${CSS.escape(shaft.id)}"]`),
+      camera: shown.big.camera,
+      actions: [
+        own ? null : { label: '‹ Gear train', run: backToTrain },
+        { label: gear.name || gearId, sheet: 'on' },
+        { label: 'Shaft', sheet: 'shaft' },
+      ].filter(Boolean),
+      addTitle: 'Put on this shaft',
+      adds: [
+        { label: 'Another gear', note: 'It goes on next to the last one, with a spacer between.', run: addOne },
+        ...(fixed || !held.length ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
+      ],
+      remove: removable ? { label: removeLabel, run: removeOne }
+        : fixed && fixing ? { label: `Remove the ${BORE_TYPES[fixing].label.toLowerCase()}`, run: () => fixAll('plain') } : null,
+    },
+  };
+}
+
+const lengthOf = (part) => part.z1 - part.z0;
+const gearboxShafts = (model) => [...new Set(model.nodes.map((n) => shaftIdOf(model, n.id)))].map((id) => ({
+  id, name: model.nodes.filter((n) => shaftIdOf(model, n.id) === id).map((n) => n.name || n.id).join(' + '),
+}));
+
+function panels({ shaft, design, duty, own }) {
+  const { steps } = design;
+  const seat = steps.find((s) => ['seat', 'spline'].includes(s.kind));
+  const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} Ø${mm(s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
+  const key = design.keys.find((k) => k.for !== 'end') || design.keys[0];
+  const { worst, statics } = duty;
+  return [
+    {
+      level: 'simple',
+      title: 'Why a shaft has steps',
+      plain: [
+        'Everything on a shaft has to slide on from an end, and then stop in the right place. So a shaft is thickest somewhere in the middle and gets thinner towards both ends. Every step down is an edge that something rests against.',
+        'The thickest part here is the end stop. The gears slide on from the other side until they touch it, and something on the far side keeps them there. Then a bearing is pressed onto each thin end, up to its own step.',
+      ],
+      formula: 'bearing seat < gear seat < end stop\n\nlength = all the steps added up',
+      worked: [...chain, `${''.padEnd(29)}${mm(design.length).padStart(6)} mm`].join('\n'),
+    },
+    {
+      level: 'simple',
+      title: 'Why one bearing is held and the other is left free',
+      plain: [
+        'A shaft gets longer as it warms up. If both bearings were clamped tight, the shaft would push them apart and they would grind themselves to bits.',
+        'So one bearing is held on both sides and decides where the shaft sits. The other may slide a little in its hole. Beginners often clamp both, and the gearbox then runs hot and stiff for no reason anyone can see.',
+      ],
+      formula: 'growth = 0.012 mm × length in metres × °C hotter than the box',
+      worked: `This shaft is ${mm(design.length)} mm long.\n40 °C hotter than the box: 0.012 × ${fmtNum(design.length / 1000, 3)} × 40 = ${fmtNum(0.012 * (design.length / 1000) * 40, 2)} mm longer.\n\nA small bearing has only a few hundredths of a millimetre of play to give.\nHeld: ${design.fixed}.  Free: ${design.fixed === 'top' ? 'bottom' : 'top'}.`,
+    },
+    key ? {
+      level: 'advanced',
+      title: 'What the key can take',
+      plain: [
+        'The key is a small block that sits half in the shaft and half in the gear. All the turning goes through the side of it, so the question is whether that side gets crushed.',
+        'It is meant to be the weakest part. When something jams, a cheap key is ruined and the gears are not.',
+      ],
+      formula: 'T = pressure × height in the gear × straight length × shaft Ø / 2',
+      worked: `Key ${mm(key.width)} × ${mm(key.height)} × ${mm(key.length)} in a Ø${mm(key.d)} shaft, ${mm(key.depth)} deep.\nHeight standing up in the gear: ${mm(key.height)} − ${mm(key.depth)} = ${mm(key.height - key.depth)} mm\nStraight length, without the round ends: ${mm(key.length)} − ${mm(key.width)} = ${mm(key.length - key.width)} mm\n\nIt takes ${fmtNum(key.torque, 3)} N·m. The shaft carries ${fmtNum(shaft.torque ?? 0, 3)} N·m.`,
+    } : null,
+    statics ? {
+      level: 'expert',
+      title: 'How the bearings share the load',
+      plain: [
+        'The gears push the shaft sideways, and the shaft is a plank on two trestles: the bearing nearer the gear carries more. The shaft bends most where a gear pushes, and a gear out past the end of a bearing bends it far more than one close in.',
+        own ? 'A shaft on its own does not know what its gears mesh with. Each gear is taken to pass on all the torque, and all of them to push the same way, which is the worst it could be.'
+          : 'The direction of each push comes from where the mating gear sits in the train, so swinging a gear round changes how much each bearing carries.',
+      ],
+      formula: 'σ = 32·√(M² + ¾·T²) / (π·d³)\n\nL₁₀ = (C / P)³ million turns',
+      worked: [
+        ...duty.bearings.map((b) => `${b.side.padEnd(7)} ${fmtNum(b.radial, 4)} N, rated ${fmtNum(shaft.bearing.C, 4)} N → ${b.hours === Infinity ? 'no load' : fmtHours(b.hours)}`),
+        '',
+        `Worst place: ${STEP_NAME[worst.step.kind].toLowerCase()}, Ø${mm(worst.d)}`,
+        `M = ${fmtNum(statics.momentAt(worst.z), 3)} N·m, T = ${fmtNum(shaft.torque ?? 0, 3)} N·m → σ = ${fmtNum(worst.stress, 3)} MPa of ${SHAFT_LIMIT}`,
+      ].join('\n'),
+    } : null,
+    {
+      level: 'expert',
+      title: 'What this page assumes',
+      plain: [
+        'The gears stand where the gearbox put them, so the length of the shaft follows from the gear widths, the gap beside them and the wall. That is why widening a gear anywhere in the train can make this shaft longer.',
+        'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
+      ],
+      formula: 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
+      worked: `Gear seat Ø${mm(seat?.d ?? shaft.d)}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
+    },
+  ].filter(Boolean);
+}
