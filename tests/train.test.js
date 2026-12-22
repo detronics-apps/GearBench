@@ -74,12 +74,14 @@ test('a compound train multiplies its stages', () => {
 });
 
 test('torque goes up exactly as speed comes down', () => {
-  const r = solveTrain(PRESETS.compound.build());
+  const model = PRESETS.compound.build();
+  const input = model.inputTorque;
+  const r = solveTrain(model);
   const out = r.bodies.find((b) => b.id === 'g4');
-  assert.ok(close(out.torque, 5 * 9), 'input torque × the reduction');
+  assert.ok(close(out.torque, input * 9), 'input torque × the reduction');
   // Power in equals power out, which is the reason the ratio works both ways.
   const power = (rpm, torque) => Math.abs(rpm * torque);
-  assert.ok(close(power(speed(r, 'g1'), 5), power(speed(r, 'g4'), out.torque), 1e-6));
+  assert.ok(close(power(speed(r, 'g1'), input), power(speed(r, 'g4'), out.torque), 1e-6));
 });
 
 test('a planetary set with the ring held gives 1 + z_ring/z_sun', () => {

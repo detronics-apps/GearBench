@@ -13,13 +13,14 @@ import {
   section, numberField, chipField, stat, bannerList, buttonRow, button, table,
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
+import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
-import { MODEL_VERSION, DEFAULT_RPM, solveTrain } from '../../train.js';
+import { MODEL_VERSION, DEFAULT_RPM, solveTrain, migrateTrain } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { findPairs, findCompound, findPlanetary } from '../../ratios.js';
 import { ringTeeth } from '../../planetary.js';
-import { fmtNum, fmtRatio, fmtPct, reduceRatio } from '../../format.js';
+import { fmtNum, fmtRatio, fmtPct } from '../../format.js';
 
 export const meta = { id: 'ratio', label: 'Ratio solver', short: 'Ratio' };
 
@@ -43,9 +44,7 @@ export function render(ctx) {
   const layout = model ? layoutTrain(model) : null;
   const result = model ? solveTrain(model) : null;
   const scene = model
-    ? buildTrainScene(model, layout, result, {
-      zoom: state.view.zoom, showPitch: state.view.showPitch, showLabels: state.view.showLabels,
-    })
+    ? buildTrainScene(model, layout, result, ctx.drawing)
     : null;
 
   if (scene) stage.appendChild(scene.svg);
@@ -113,7 +112,8 @@ export function render(ctx) {
         patch({});
         update((draft) => {
           draft.ratio = { ...draft.ratio };
-          draft.train = modelFor(draft.ratio.mode, row._result);
+          draft.train = migrateTrain(modelFor(draft.ratio.mode, row._result));
+          draft.gearOf = null;
           draft.selectedId = draft.train.nodes[0].id;
           draft.tool = 'train';
           toast(`Loaded ${describe(draft.ratio.mode, row._result)} into the train designer`);
@@ -124,7 +124,8 @@ export function render(ctx) {
     chosen ? section('Use it', [
       buttonRow([
         button('Open in the train designer', () => update((draft) => {
-          draft.train = modelFor(draft.ratio.mode, chosen);
+          draft.train = migrateTrain(modelFor(draft.ratio.mode, chosen));
+          draft.gearOf = null;
           draft.selectedId = draft.train.nodes[0].id;
           draft.tool = 'train';
         }), { primary: true, small: true }),
@@ -136,9 +137,20 @@ export function render(ctx) {
 
   explainHost.append(...explainStack(panels(r, chosen, results)));
 
-  return scene && result
-    ? { frame: (seconds) => scene.apply(trainPhases(model, layout, result.speeds, seconds), result) }
-    : null;
+  return {
+    ...(scene && result
+      ? { frame: (seconds) => scene.apply(trainPhases(model, layout, result.speeds, seconds), result) } : {}),
+    touch: {
+      headline: chosen ? `${describe(r.mode, chosen)} · ${fmtRatio(chosen.ratio)}` : `Nothing reaches ${fmtRatio(r.target)}`,
+      anchor: scene?.svg.querySelector('.planes') ?? null,
+      actions: [{ label: `I need ${fmtRatio(r.target)}`, sheet: 'target' }, { label: 'Candidates', sheet: 'candidates' }],
+      addTitle: 'Add to this answer',
+      adds: r.mode === 'single' ? [{
+        label: 'A second stage', note: 'Two pairs on a shared shaft. The ratios multiply.', run: () => patch({ mode: 'compound' }),
+      }] : [],
+      remove: r.mode === 'compound' ? { label: 'Remove the second stage', run: () => patch({ mode: 'single' }) } : null,
+    },
+  };
 }
 
 /* -------------------------------------------------------------- solving -- */
@@ -252,21 +264,9 @@ function panels(r, chosen, results) {
   }];
 
   if (r.mode !== 'planetary' && chosen) {
-    const reduced = reduceRatio(chosen.stages[0].z2, chosen.stages[0].z1);
     out.push({
-      level: 'advanced',
-      title: 'Hunting pairs, and why they wear better',
-      plain: [
-        'If the two tooth counts share a factor, the same pairs of teeth keep meeting: tooth 1 always lands on tooth 1, 11, 21 and nothing else. Any manufacturing error on one tooth is hammered into the same few partners for the life of the gearbox.',
-        'Make the counts share no factor and every tooth eventually meets every tooth, so errors and wear are spread all the way round. That is a hunting pair, and it is worth a tooth of ratio error to get one.',
-      ],
-      formula: 'hunting  ⇔  gcd(z₁, z₂) = 1\n\nTeeth meet again after  lcm(z₁, z₂) / z₁  turns of the pinion.',
-      worked: [
-        `${chosen.stages[0].z1} and ${chosen.stages[0].z2}: gcd = ${reduced.divisor}`,
-        reduced.divisor === 1
-          ? `A hunting pair — the pinion has to turn ${chosen.stages[0].z2} times before a tooth meets its first partner again.`
-          : `Not hunting: in lowest terms ${reduced.a} : ${reduced.b}, so the pinion repeats after only ${chosen.stages[0].z2 / reduced.divisor} turns.`,
-      ].join('\n'),
+      ...huntingPanel(chosen.stages[0].z1, chosen.stages[0].z2),
+      notes: 'Candidates marked “hunting” in the list have it. It is often worth a little ratio error.',
     });
   }
 

@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.0.0
+
+**A gearbox, not only gears.** Every train now has shafts, bearings and a box
+around it, seen from above beside the main drawing. Click a shaft to make it the
+input, an idler or an output, and to choose which side it comes out of. One
+input can have several outputs. The box is a rectangle or a shrink-wrap that
+keeps the same gap round each set of gears.
+
+**Scale to fit.** Type the length, height or width you have and every gear is
+resized to suit. No ratio changes; the new tooth size is shown.
+
+**Why 11:41 and not 10:40.** A new lesson shows which teeth one bad tooth hits,
+for both pairs and for your own, and can change your gear to the nearest count
+that shares the wear.
+
+**Width, material and strength.** The app says how much torque the train can
+take and which gear gives up first. Bending only, and a guide rather than a
+rating.
+
+**Helical and double helical teeth**, in the train and on a single gear.
+
+**Design one gear of the train on its own.** It opens in Single gear, and its
+bore, keyway or spline, width and material go straight back.
+
+**Interactive.** The drawing full screen, with the controls on top, for the gear
+train, single gear, planetary set and ratio solver. A phone opens in it. Add with
+the +, take away with the red bin.
+
+**The level buttons moved** above the tabs, below the logo. The grid can be
+turned on and off.
+
+**Changed**
+
+- The Planetary set and Differential presets left the gear train, because they
+  have a tab of their own. Old projects that use them still open.
+- A new train is turned with 1 N·m rather than 5, so a small one does not open
+  overloaded.
+- Leaving a number field without changing it no longer counts as setting it.
+- Projects saved before 2.0.0 open with the same speeds and positions.
+
 ## 1.8.0
 
 **The teaching is levelled like the controls now.** Leaving every "How this

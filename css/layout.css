@@ -43,7 +43,7 @@ body {
 }
 
 .viewport__stage {
-  display: flex; align-items: center; justify-content: center;
+  display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: var(--space-3);
   min-height: 240px;
   padding: var(--space-5) var(--space-4);
   background: var(--panel);
@@ -96,3 +96,7 @@ body {
   .viewport, .sidebar { overflow-y: visible; }
   body { height: auto; }
 }
+
+/* The drawing and what floats over it are one box only when something floats. */
+.stage-wrap { display: contents; }
+.stage-ui { display: none; }

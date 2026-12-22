@@ -12,11 +12,14 @@ connection or the input speed.
 
 | Tool | What it does |
 |---|---|
-| **Gear train** | Build a train gear by gear. Mesh, ring, shaft and belt links, plus planetary sets. Drag a gear to swing it round its parent; it stays in mesh. Drive, hold or re-hang any shaft from the gear list. Every speed, direction, ratio and torque, live. |
+| **Gear train** | Build a train gear by gear. Mesh, ring, shaft and belt links, straight or helical teeth. Beside it, the gearbox from above: shafts, bearings and the box, scaled to fit the space you have. Drag a gear to swing it round its parent; it stays in mesh. Drive, hold or re-hang any shaft from the gear list. Every speed, direction, ratio and torque, live. |
 | **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. |
 | **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways or straight-sided splines. Exports as SVG, PNG or 1:1 DXF. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
 | **Ratio solver** | State the ratio you need; get a shortlist of real tooth counts ranked by error and by how much metal you have to cut. One click drops the answer into the train designer. |
+
+**Interactive**, beside Simple, Advanced and Expert, puts any of the four drawings full screen with
+the controls on top of it. A phone opens that way.
 
 Every tool carries a **"How this works"** panel explaining the concept in plain language,
 giving the formula, and working that formula through with whatever values are currently on
@@ -31,6 +34,8 @@ screen.
 - **Belt** — a timing belt, where the centre distance is yours to choose.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with
   the Willis equation, including the assembly condition and planet clearance.
+- **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
+  the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
 - **Bores** — plain, one or two keyways to DIN 6885, or straight-sided splines to DIN 5463,
   with the wall left between the slot and the tooth roots checked and reported.
 
@@ -75,7 +80,7 @@ runner with nothing to install:
 npm test
 ```
 
-249 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
+302 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
 its pitch circle and checked against the tooth thickness the formula predicts; the animation
 is checked to turn every gear at exactly the speed the solver worked out; and every mesh is
 checked to be phased tooth-against-space at several instants.
@@ -104,6 +109,7 @@ css/tokens.css        the Detronics palette as light/dark custom properties
 css/layout.css        header, viewport, sidebar, footer
 css/components.css    buttons, fields, tables, banners, panels
 css/patterns.css      layout rules that exist because something broke without them
+css/interactive.css   the full-screen layout
 css/print.css         the printable sheet
 
 js/units.js           engineering notation: 1500, 1.5k, 1k5
@@ -118,6 +124,10 @@ js/bore.js            bores, keyways and splines; DIN 6885 and DIN 5463
 js/layout.js          where every gear sits, axial planes, collisions
 js/phase.js           tooth phasing, so the animation actually meshes
 js/ratios.js          the ratio search
+js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
+js/strength.js        tooth bending strength, materials, shaft sizing
+js/hunting.js         which teeth meet which
+js/levels.js          Simple, Advanced, Expert, and the Interactive layout
 js/dxf.js             DXF R12 output
 js/guide.js           the help content, and the search that understands plain words
 js/state.js           one state object, localStorage, URL-hash sharing
@@ -183,6 +193,9 @@ Where the figures are indicative rather than authoritative:
 - **The tooth profile is a polygon.** At the export setting the measured pitch-circle tooth
   thickness lands within about 0.05% of the theoretical value; the tests assert better than
   0.2% at every setting.
+- **Tooth strength is bending only**, by the Lewis formula with cautious working stresses. Surface
+  pitting, shock, life and the reversed bending of an idler are not in it. Shaft sizes come from
+  torque alone, and bearings are sizes picked from the shaft, not checked for life.
 - **Undercut, interference and contact ratio** are the standard first-order checks. They will
   catch a design that cannot work; they are not a substitute for a rating calculation to
   ISO 6336 or AGMA 2001 if the gearbox has to carry a load for a living.

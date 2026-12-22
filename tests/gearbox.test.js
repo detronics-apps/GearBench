@@ -8,6 +8,7 @@ import {
 import { layoutTrain, linkDistance } from '../js/layout.js';
 import {
   BEARINGS, bearingFor, shaftsOf, gearboxOf, unionOutline, fitScale, trainStrength, shaftIdOf, boreSpecOf,
+  gearSettings, applyGearSettings, soloTrain, fitTrain,
 } from '../js/gearbox.js';
 import { gearOutline } from '../js/involute.js';
 
@@ -303,4 +304,41 @@ test('an untouched preset still matches itself after a save and an open', () => 
   for (const preset of Object.values(PRESETS)) {
     assert.equal(JSON.stringify(migrateTrain(JSON.parse(JSON.stringify(preset.build())))), JSON.stringify(preset.build()), preset.label);
   }
+});
+
+/* ------------------------------------------------- one gear at a time -- */
+
+test('a gear taken out of the train and put back is the same train', () => {
+  const model = helical(PRESETS.compound.build());
+  const { bore, ...settings } = gearSettings(model, 'g3', solveTrain(model));
+  assert.equal(bore, shaftsOf(model, solveTrain(model))[1].d);
+  const back = applyGearSettings(model, 'g3', settings);
+  assert.deepEqual(gearSettings(back, 'g3', solveTrain(back)), { bore, ...settings });
+  assert.deepEqual(boxOf(back).size, boxOf(model).size);
+});
+
+test('each gear keeps its own fixing, and shares only what it must', () => {
+  let model = PRESETS.compound.build();
+  model = applyGearSettings(model, 'g2', { boreType: 'keyway', bore: 16 });
+  model = applyGearSettings(model, 'g3', { boreType: 'spline' });
+  assert.equal(gearSettings(model, 'g2').boreType, 'keyway');
+  assert.equal(gearSettings(model, 'g3').boreType, 'spline');
+  assert.equal(gearSettings(model, 'g3').bore, 16, 'the same shaft goes through both');
+  assert.equal(gearSettings(model, 'g1').boreType, 'plain');
+  model = applyGearSettings(model, 'g3', { m: 3 });
+  assert.deepEqual(['g1', 'g2', 'g3', 'g4'].map((id) => gearSettings(model, id).m), [2, 2, 3, 3]);
+});
+
+test('a loose gear is the same size as the one it came from', () => {
+  const model = helical(createTrain());
+  const solo = soloTrain(gearSettings(model, 'g2', solveTrain(model)));
+  near(geometryOf(solo, solo.nodes[0]).da, geometryOf(model, nodeById(model, 'g2')).da, 1e-12);
+  assert.ok(boxOf(solo).size.width > 0);
+});
+
+test('fitting a train twice changes nothing the second time', () => {
+  const once = fitTrain({ ...createTrain(), fit: { length: 100, height: 50, width: 0 } });
+  assert.ok(boxOf(once).size.length <= 100 && boxOf(once).size.height <= 50);
+  near(boxOf(fitTrain(once)).size.height, boxOf(once).size.height, 0.5);
+  assert.deepEqual(fitTrain(createTrain()), createTrain());
 });

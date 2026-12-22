@@ -15,6 +15,7 @@
 import { el, field, infoIcon, select, chips, iconSvg, LOCK_CLOSED, LOCK_OPEN } from './dom.js';
 import { parseEng } from '../units.js';
 import { fmtNum } from '../format.js';
+import { LEVELS, LEVEL_LABEL, LEVEL_HINT, INTERACTIVE, levelReaches } from '../levels.js';
 
 /**
  * `parseEng` is the shared Detronics number parser — `1500`, `1.5k`, `1k5` all
@@ -62,23 +63,8 @@ export function configureSections(store) {
  * *hides*: the arithmetic is identical at every level, and switching down and
  * back must not change a single number.
  */
-export const LEVELS = ['simple', 'advanced', 'expert'];
-
-export const LEVEL_LABEL = {
-  simple: 'Simple',
-  advanced: 'Advanced',
-  expert: 'Expert',
-};
-
-export const LEVEL_HINT = {
-  simple: 'Just what you need for a right answer.',
-  advanced: 'The controls you reach for daily, and the numbers behind the result.',
-  expert: 'Everything, including the assumptions the model itself runs on.',
-};
-
 /** Is `need` within the level currently on? Used to gate a section or a field. */
-export const atLeast = (need) =>
-  LEVELS.indexOf(sectionStore.level()) >= LEVELS.indexOf(need || 'simple');
+export const atLeast = (need) => levelReaches(sectionStore.level(), need);
 
 /**
  * Close the other sections in a group when one is opened — unless they are
@@ -154,6 +140,8 @@ export function section(title, children, {
       // Recorded, not re-rendered: collapsing a panel is not a change to the
       // design, and rebuilding the sidebar here would fight the animation.
       toggle: (event) => {
+        // The event arrives late: this panel may already have been replaced.
+        if (!event.target.isConnected) return;
         sectionStore.set(id, event.target.open);
         if (event.target.open) collapseSiblings(group, id);
       },
@@ -171,24 +159,24 @@ export function section(title, children, {
 }
 
 /**
- * The Simple / Advanced / Expert switch.
+ * Simple, Advanced, Expert — and, past a rule, Interactive.
  *
- * Sits in the workspace bar beside the tabs, not in a panel: it governs every
- * panel below it, and anything that governs the whole screen has to live above
- * the whole screen. The reason for each level is in its tooltip rather than a
- * line of prose, because the bar has to stay one row.
+ * On its own row above the tabs, because it governs the whole screen and
+ * anything that does has to sit above the whole screen. The sentence beside it
+ * describes what you are looking at now, not what the control is for.
  */
-export function levelSwitch(current, onChange) {
-  return el('div', {
-    class: 'chipset chipset--modes', role: 'group', 'aria-label': 'Detail level',
-  }, LEVELS.map((id) => el('button', {
-    class: 'chip', type: 'button',
-    'aria-pressed': String(id === current),
-    'data-field': `level:${id}`,
-    title: LEVEL_HINT[id],
-    text: LEVEL_LABEL[id],
-    on: { click: () => onChange(id) },
-  })));
+export function levelBar(level, onLevel, onInteractive) {
+  const chip = (id, label, hint, pressed, onClick, extra = '') => el('button', {
+    class: `chip${extra}`, type: 'button', 'aria-pressed': String(pressed),
+    'data-field': `level:${id}`, title: hint, text: label, on: { click: onClick },
+  });
+  return [
+    el('div', { class: 'levelbar__chips', role: 'group', 'aria-label': 'How much detail to show' }, [
+      ...LEVELS.map((id) => chip(id, LEVEL_LABEL[id], LEVEL_HINT[id], id === level, () => onLevel(id))),
+      chip(INTERACTIVE.id, INTERACTIVE.label, INTERACTIVE.hint, false, onInteractive, ' chip--aside'),
+    ]),
+    el('span', { class: 'levelbar__hint', text: LEVEL_HINT[level] }),
+  ];
 }
 
 /* --------------------------------------------------------------- fields -- */
@@ -203,7 +191,7 @@ export function levelSwitch(current, onChange) {
  */
 export function numberField(label, value, onChange, {
   info, hint, min = -Infinity, max = Infinity, step = null, integer = false, unit = '', digits = 6,
-  key = null,
+  key = null, optional = false,
 } = {}) {
   const input = el('input', {
     class: 'input',
@@ -215,7 +203,12 @@ export function numberField(label, value, onChange, {
     'data-field': key || label,
   });
 
+  // Leaving a field you only looked at is not a decision. Without this, tabbing
+  // past a size the app worked out would quietly pin it.
+  let settled = input.value;
   const commit = () => {
+    if (input.value === settled) return;
+    if (optional && !input.value.trim()) { settled = input.value; onChange(0); return; }
     const parsed = parseNumber(input.value);
     if (parsed === null || !Number.isFinite(parsed)) {
       input.classList.add('input--invalid');
@@ -224,12 +217,14 @@ export function numberField(label, value, onChange, {
     const clamped = Math.min(max, Math.max(min, integer ? Math.round(parsed) : parsed));
     input.classList.remove('input--invalid');
     if (clamped !== parsed) input.value = formatFor(clamped, digits);
+    settled = input.value;
     onChange(clamped);
   };
 
   input.addEventListener('input', () => {
     const parsed = parseNumber(input.value);
-    input.classList.toggle('input--invalid', parsed === null || !Number.isFinite(parsed));
+    const blank = optional && !input.value.trim();
+    input.classList.toggle('input--invalid', !blank && (parsed === null || !Number.isFinite(parsed)));
   });
   input.addEventListener('change', commit);
   input.addEventListener('blur', commit);
@@ -242,6 +237,7 @@ export function numberField(label, value, onChange, {
     const current = parseNumber(input.value) ?? 0;
     const next = Math.min(max, Math.max(min, current + direction * step * (event.shiftKey ? 10 : 1)));
     input.value = formatFor(next, digits);
+    settled = input.value;
     onChange(integer ? Math.round(next) : next);
   });
 
@@ -263,7 +259,7 @@ export const rpmStep = (value) => {
   return 1;
 };
 
-const formatFor = (value, digits) => (Number.isFinite(Number(value)) ? fmtNum(Number(value), digits) : '');
+const formatFor = (value, digits) => (value !== '' && value !== null && Number.isFinite(Number(value)) ? fmtNum(Number(value), digits) : '');
 
 /**
  * A slider, for anything worth scrubbing rather than typing.

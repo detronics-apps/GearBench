@@ -571,16 +571,47 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 }
 .linkish:hover { text-decoration: underline; }
 
-/* --- The workspace bar: what you are on, and how much of it to show ----- *
- * The detail level governs every panel below it, so it lives above them all,
- * beside the tabs — not inside a panel, where it would read as a setting for
- * that panel. */
+/* --- How much to show: its own row, under the logo and over the tabs ---- *
+ * It governs everything below it. Sharing a row with the tabs made it read as
+ * a filter on them. The sentence is the current level's own. */
 
-.workspace-bar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.workspace-bar .segmented { flex: 1 1 300px; min-width: 0; }
-.workspace-bar__levels { flex: 0 0 auto; }
+.levelbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.levelbar__chips { display: flex; gap: var(--space-1); flex: 0 0 auto; }
+.levelbar__chips .chip { font-size: 12px; padding: 4px var(--space-3); }
+.levelbar__hint { flex: 1 1 240px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-faint); }
 
-.chipset--modes .chip { font-size: 12px; padding: 4px var(--space-2); }
+/* Interactive changes the shape of the app, not how much of it there is. */
+.chip--aside { position: relative; margin-left: var(--space-4); }
+.chip--aside::before {
+  content: ''; position: absolute; width: 1px; top: 15%; bottom: 15%;
+  left: calc(var(--space-2) * -1 - 1px); background: var(--border);
+}
+
+/* --- The gearbox from above --------------------------------------------- *
+ * In the bottom right-hand corner of the drawing it belongs to. */
+
+.viewport__stage > .top-view {
+  width: auto; max-width: 100%; margin: 0; align-self: flex-end; margin-left: auto; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); overflow: hidden;
+}
+.viewport__stage > .top-view--big { margin: 0 auto; }
+.top-view svg { display: block; max-width: 100%; margin: 0 auto; }
+.top-view figcaption {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: 11px; color: var(--text-faint);
+}
+.top-shaft { cursor: pointer; }
+
+/* --- The wear map ------------------------------------------------------- */
+
+.wear-row { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-3) 0; }
+.explain__body > .btn-row { margin: var(--space-3) 0 var(--space-4); }
+.wear { flex: 0 1 170px; margin: 0; }
+.wear svg { display: block; width: 100%; height: auto; }
+.wear figcaption { font-size: 12px; line-height: 1.4; color: var(--text-dim); text-align: center; }
 
 /* A rule blocking the tab bar into groups of tabs that work together. */
 .segmented__sep {
@@ -591,11 +622,15 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   background: var(--border);
 }
 
-@media (max-width: 620px) {
-  .workspace-bar { gap: var(--space-2); }
-  .workspace-bar__levels { flex: 1 1 auto; }
-  .chipset--modes { justify-content: stretch; }
-  .chipset--modes .chip { flex: 1 1 0; }
+@media (max-width: 640px) {
+  .levelbar__chips { flex: 1 1 100%; }
+  .levelbar__chips .chip { flex: 1 1 auto; padding: 4px var(--space-2); }
+  .levelbar__hint { flex: 1 1 100%; }
+}
+
+/* Under 16px, a phone browser zooms the whole page in when a field is tapped. */
+@media (pointer: coarse) {
+  .input, .select, select, input[type='text'], input[type='search'] { font-size: 16px; }
 }
 
 /* --- Section headings sit on a band, so the hierarchy is visible -------- */

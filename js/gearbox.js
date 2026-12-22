@@ -7,8 +7,9 @@
  * along it. So the width of a gearbox is its planes stacked up, and that is the
  * part a flat drawing of a gear train hides completely.
  *
- * Coordinates: x and y as in layout.js. **z runs along the shafts, and up is
- * the "top" side of the box in the top view.**
+ * Coordinates: x and y as in layout.js. **z runs along the shafts, towards
+ * whoever is looking at the side view.** Seen from above, that makes small z the
+ * far edge — the *top* of the box in the top view — and large z the bottom.
  *
  * Everything that sets the outside size — gears, clearance, wall, the gap
  * between planes — scales with the train. That is what makes "fit it into
@@ -18,7 +19,9 @@
 
 import {
   nodeById, geometryOf, gearSpec, widthOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
+  scaleTrain, setGroup, updateNode, updateShaft, solveTrain, MODEL_VERSION,
 } from './train.js';
+import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
 import { toothCapacity, meshForces, shaftForTorque } from './strength.js';
@@ -276,12 +279,12 @@ export function gearboxOf(model, layout, result = null) {
     const reaches = (side) => (cup ? cup === side || shaft.exit === 'both' : closed !== side)
       || shaft.exit === side || shaft.exit === 'both';
     shaft.reach = { bottom: reaches('bottom'), top: reaches('top') };
-    shaft.z0 = shaft.reach.bottom ? low - wall : Math.min(...own.map((g) => g.z0));
-    shaft.z1 = shaft.reach.top ? high + wall : Math.max(...own.map((g) => g.z1));
+    shaft.z0 = shaft.reach.top ? low - wall : Math.min(...own.map((g) => g.z0));
+    shaft.z1 = shaft.reach.bottom ? high + wall : Math.max(...own.map((g) => g.z1));
     const B = shaft.bearing?.B ?? 0;
     shaft.bearings = !shaft.bearing ? [] : [
-      shaft.reach.bottom ? { side: 'bottom', z0: low - wall, z1: low - wall + B } : null,
-      shaft.reach.top ? { side: 'top', z0: high + wall - B, z1: high + wall } : null,
+      shaft.reach.top ? { side: 'top', z0: low - wall, z1: low - wall + B } : null,
+      shaft.reach.bottom ? { side: 'bottom', z0: high + wall - B, z1: high + wall } : null,
     ].filter(Boolean);
   }
 
@@ -337,12 +340,6 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
         text: `${shaft.name} cannot leave by the ${closed}: ${nameOf(ring)} is closed on that side. Send the two shafts out of opposite sides.`,
       });
     }
-    if (shaft.bearing && shaft.bearing.B > wall + clearance) {
-      problems.push({
-        level: 'warn',
-        text: `The bearings on ${shaft.name} are ${mm(shaft.bearing.B)} deep, more than the wall and the clearance together. They would touch the gear. Use a lighter bearing or a thicker wall.`,
-      });
-    }
     for (const id of shaft.gearIds) {
       const node = nodeById(model, id);
       if (node.kind === 'planetary' || node.link === 'internal') continue;
@@ -350,6 +347,15 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
         if (problem.level !== 'info') problems.push({ ...problem, nodeId: id, text: `${nameOf(id)}: ${problem.text}` });
       }
     }
+  }
+
+  // Said once, about the worst of them: they all have the same cure.
+  const deepest = shafts.filter((s) => s.bearing).sort((a, b) => b.bearing.B - a.bearing.B)[0];
+  if (deepest && deepest.bearing.B > wall + clearance) {
+    problems.push({
+      level: 'warn',
+      text: `The bearings on ${deepest.name} are ${mm(deepest.bearing.B)} wide, more than the wall and the gap beside it together, so they would rub on the gear. Use a lighter bearing, a thinner shaft or a thicker wall.`,
+    });
   }
 
   for (let i = 0; i < shafts.length; i += 1) {
@@ -380,6 +386,72 @@ export function fitScale(size, fit) {
     .filter((key) => fit?.[key] > 0 && size[key] > 0)
     .map((key) => fit[key] / size[key]);
   return factors.length ? Math.min(...factors) : null;
+}
+
+/** The train, resized so its box fits the space it was given. */
+export function fitTrain(model) {
+  const { size } = gearboxOf(model, layoutTrain(model), solveTrain(model));
+  const factor = fitScale(size, model.fit);
+  return factor ? scaleTrain(model, factor) : model;
+}
+
+/* ------------------------------------------------- one gear at a time -- */
+
+/*
+ * The Single gear tab can work on a loose gear or on one out of the train. The
+ * two are stored differently — a train shares its module between mates and its
+ * shaft between neighbours — so these translate, and the tab only ever sees one
+ * shape.
+ */
+
+/** A gear out of the train, in the shape of the Single gear tab's settings. */
+export function gearSettings(model, nodeId, result = null) {
+  const node = nodeById(model, nodeId);
+  const spec = gearSpec(model, node);
+  const bore = boreSpecOf(node, shaftOf(shaftsOf(model, result), nodeId));
+  return {
+    m: spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
+    bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
+    boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter,
+    width: widthOf(model, node), material: materialIdOf(model, node),
+    helix: spec.helix, betaDeg: node.betaDeg ?? 20,
+  };
+}
+
+const FIX_KEYS = { boreType: 'type', boreSlotWidth: 'slotWidth', boreSlotDepth: 'slotDepth', boreCount: 'count', boreMajor: 'major' };
+
+/** Put changed settings back where the train keeps them. */
+export function applyGearSettings(model, nodeId, values) {
+  const pick = (keys) => Object.fromEntries(keys.filter((k) => k in values).map((k) => [k, values[k]]));
+  let next = setGroup(model, nodeId, pick(['m', 'alphaDeg', 'helix', 'betaDeg']));
+  const own = pick(['z', 'x', 'width', 'material']);
+  const fix = Object.entries(FIX_KEYS).filter(([from]) => from in values).map(([from, to]) => [to, values[from]]);
+  if (fix.length) {
+    own.fix = {
+      type: 'plain', slotWidth: 0, slotDepth: 0, count: 0, major: 0,
+      ...nodeById(model, nodeId).fix, ...Object.fromEntries(fix),
+    };
+  }
+  if (Object.keys(own).length) next = updateNode(next, nodeId, own);
+  if ('bore' in values) next = updateShaft(next, shaftIdOf(next, nodeId), { d: values.bore });
+  return next;
+}
+
+/** Those settings as a train of one gear, so it is drawn and sized like any other. */
+export function soloTrain(g) {
+  return {
+    version: MODEL_VERSION,
+    defaults: { m: g.m, alphaDeg: g.alphaDeg, width: g.width, material: g.material },
+    nodes: [{
+      id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
+      link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg,
+      fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor },
+    }],
+    drives: {}, grounds: [], inputTorque: 0,
+    shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none' } },
+    box: { mode: 'rect', clearance: 4, wall: 1 },
+    nextId: 1,
+  };
 }
 
 /* ------------------------------------------------------------ strength -- */

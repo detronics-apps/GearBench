@@ -15,10 +15,12 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
-import { createTrain, migrateTrain } from './train.js';
+import { createTrain, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
+import { LEVELS, LAYOUTS } from './levels.js';
+import { MATERIALS } from './strength.js';
 
 const KEY = 'gear-bench';
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export const TOOLS = ['train', 'planetary', 'gear', 'ratio', 'guide'];
 
@@ -27,6 +29,9 @@ export const defaults = () => ({
   tool: 'train',
   theme: 'system',
   selectedId: 'g1',
+  // The gear of the train the Single gear tab is working on, or null for the
+  // loose one that belongs to that tab.
+  gearOf: null,
 
   train: createTrain(),
 
@@ -54,6 +59,10 @@ export const defaults = () => ({
     boreCount: 0,
     boreMajor: 0,
     series: 'I',
+    width: 20,
+    material: 'steel',
+    helix: 'spur',
+    betaDeg: DEFAULT_HELIX_DEG,
   },
 
   ratio: {
@@ -70,6 +79,9 @@ export const defaults = () => ({
     zoom: 1,
     showPitch: true,
     showLabels: true,
+    showGrid: true,
+    showBox: true,
+    topView: 'small',      // small | big | off
     animate: true,
     speed: 1,
   },
@@ -84,6 +96,8 @@ export const defaults = () => ({
     // the accordion closing it when another section is opened.
     locked: {},
     level: 'simple',
+    // null until somebody picks: the device decides, on every read.
+    layout: null,
     guideQuery: '',
     guideCategory: 'all',
     quickStartSeen: false,
@@ -100,6 +114,7 @@ const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : f
 export function migrate(incoming) {
   const base = defaults();
   if (!incoming || typeof incoming !== 'object') return base;
+  const train = migrateTrain(incoming.train);
 
   return {
     version: STATE_VERSION,
@@ -107,7 +122,9 @@ export function migrate(incoming) {
     theme: oneOf(incoming.theme, ['system', 'light', 'dark'], base.theme),
     selectedId: typeof incoming.selectedId === 'string' ? incoming.selectedId : base.selectedId,
 
-    train: migrateTrain(incoming.train),
+    gearOf: nodeById(train, incoming.gearOf)?.kind === 'gear' ? incoming.gearOf : null,
+
+    train,
 
     planetary: {
       m: number(incoming.planetary?.m, base.planetary.m),
@@ -135,6 +152,10 @@ export function migrate(incoming) {
       boreCount: Math.max(0, Math.round(number(incoming.gear?.boreCount, base.gear.boreCount))),
       boreMajor: Math.max(0, number(incoming.gear?.boreMajor, base.gear.boreMajor)),
       series: oneOf(incoming.gear?.series, ['I', 'II', 'any'], base.gear.series),
+      width: Math.max(0.1, number(incoming.gear?.width, base.gear.width)),
+      material: oneOf(incoming.gear?.material, Object.keys(MATERIALS), base.gear.material),
+      helix: oneOf(incoming.gear?.helix, Object.keys(TOOTH_CUTS), base.gear.helix),
+      betaDeg: Math.max(5, Math.min(45, number(incoming.gear?.betaDeg, base.gear.betaDeg))),
     },
 
     ratio: {
@@ -149,13 +170,17 @@ export function migrate(incoming) {
       zoom: Math.max(0.25, Math.min(4, number(incoming.view?.zoom, base.view.zoom))),
       showPitch: bool(incoming.view?.showPitch, base.view.showPitch),
       showLabels: bool(incoming.view?.showLabels, base.view.showLabels),
+      showGrid: bool(incoming.view?.showGrid, base.view.showGrid),
+      showBox: bool(incoming.view?.showBox, base.view.showBox),
+      topView: oneOf(incoming.view?.topView, ['small', 'big', 'off'], base.view.topView),
       animate: bool(incoming.view?.animate, base.view.animate),
       speed: Math.max(0.05, Math.min(8, number(incoming.view?.speed, base.view.speed))),
     },
 
     ui: {
       sections: sectionFlags(incoming.ui?.sections),
-      level: oneOf(incoming.ui?.level, ['simple', 'advanced', 'expert'], base.ui.level),
+      level: oneOf(incoming.ui?.level, LEVELS, base.ui.level),
+      layout: oneOf(incoming.ui?.layout, LAYOUTS, null),
       guideQuery: String(incoming.ui?.guideQuery ?? base.ui.guideQuery).slice(0, 80),
       guideCategory: typeof incoming.ui?.guideCategory === 'string'
         ? incoming.ui.guideCategory : base.ui.guideCategory,
@@ -186,6 +211,7 @@ export function load() {
   }
 
   Object.assign(state, migrate(shared || stored));
+  if (shared) state.ui.layout = migrate(stored).ui.layout;
   return state;
 }
 
@@ -200,25 +226,35 @@ export function saveSoon() {
   pending = setTimeout(() => { pending = null; save(); }, 400);
 }
 
+/**
+ * The state as it leaves this device. The layout stays behind: a link made on a
+ * phone should not open somebody's desktop in the phone's layout.
+ */
+export const portable = (from) => ({ ...from, ui: { ...from.ui, layout: null } });
+
 /** A link that reopens this exact bench. The fragment never leaves the browser. */
 export function shareLink() {
   const base = location.origin + location.pathname;
-  return `${base}#${encodeURIComponent(JSON.stringify(state))}`;
+  return `${base}#${encodeURIComponent(JSON.stringify(portable(state)))}`;
 }
 
 /** The contents of a saved project file. */
 export function projectJson() {
-  return JSON.stringify({ app: 'gear-bench', saved: new Date().toISOString(), state }, null, 2);
+  return JSON.stringify({ app: 'gear-bench', saved: new Date().toISOString(), state: portable(state) }, null, 2);
 }
 
 /** Read a project file back, tolerating both the wrapper and a bare state. */
 export function loadProject(text) {
   const parsed = JSON.parse(text);
+  const { layout } = state.ui;
   Object.assign(state, migrate(parsed?.state ?? parsed));
+  state.ui.layout = layout;
   return state;
 }
 
 export function reset() {
+  const { layout } = state.ui;
   Object.assign(state, defaults());
+  state.ui.layout = layout;
   return state;
 }

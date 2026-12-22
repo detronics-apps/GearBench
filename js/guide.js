@@ -23,6 +23,12 @@ export const SEARCH_ALIASES = {
   undercut: ['weak tooth', 'thin root', 'too few teeth'],
   share: ['send', 'link', 'url', 'show someone'],
   drive: ['input', 'motor', 'driven by', 'power it'],
+  hunting: ['11:41', '10:40', 'odd teeth', 'wear', 'same teeth', 'prime', 'uneven wear', 'why not 4:1'],
+  gearbox: ['box', 'housing', 'enclosure', 'case', 'casing', 'shrink wrap', 'walls'],
+  fit: ['too big', 'scale', 'resize', 'make it smaller', 'space', 'maximum size'],
+  helical: ['slanted', 'angled teeth', 'herringbone', 'double helical', 'quiet', 'noise'],
+  bearing: ['ball bearing', '608', 'shaft support'],
+  interactive: ['full screen', 'phone', 'touch', 'tap', 'pinch', 'zoom'],
   hold: ['fixed', 'stationary', 'ground', 'bolt it', 'casing'],
 };
 
@@ -81,6 +87,54 @@ export const HOWTOS = [
     ],
   },
   {
+    id: 'gearbox', title: 'Turn a gear train into a gearbox', category: 'Gearbox',
+    steps: [
+      'Open Gear train. The small drawing beside the gears is the same train from above, with the lid off.',
+      'Click a shaft in it. Under Shaft, say whether it is the input, an idler that stays inside, or an output.',
+      'Pick which side an input or output comes out of: top, bottom or both.',
+      'Set the shaft diameter and the bearing size there too, or leave both to the app.',
+      'Under Gearbox, choose Rectangle or Shrink-wrap for the box around it all.',
+    ],
+  },
+  {
+    id: 'fit-size', title: 'Make the gearbox fit a space you have', category: 'Gearbox',
+    steps: [
+      'Open Gear train and find the Gearbox section.',
+      'Type the space you have into Fit in length, height or width. Leave empty the ones that do not matter.',
+      'Every gear is resized together, so no ratio changes. The new tooth size is shown underneath.',
+      'Press Use standard module to round down to a size you can buy a cutter for.',
+      'Check the Can take tile. Smaller teeth carry less.',
+    ],
+  },
+  {
+    id: 'two-outputs', title: 'Give one input two outputs', category: 'Gearbox',
+    steps: [
+      'Under Start from, pick One in, two out. Or select the input gear and use Add → Meshed twice.',
+      'Click each driven shaft in the top view and set it to Output.',
+      'Choose the side each one leaves by. Outputs can go out opposite the input.',
+      'Click an output to read its speed and ratio in the tiles.',
+    ],
+  },
+  {
+    id: 'design-each-gear', title: 'Design each gear of a train in detail', category: 'Gearbox',
+    steps: [
+      'Select a gear in the train and press Design this gear.',
+      'It opens in Single gear. Set the shaft hole, a keyway or spline, the width and the material.',
+      'Everything you change goes straight back into the train. Gears that mesh with it follow where they must.',
+      'Press Back to the gear train, or pick the next gear from Working on.',
+    ],
+  },
+  {
+    id: 'interactive', title: 'Work full screen on a phone or tablet', category: 'Getting started',
+    steps: [
+      'Press Interactive, beside Simple, Advanced and Expert. A phone opens there by itself.',
+      'Tap a gear or shaft, then a button above it, to change it. Drag a gear to swing it round.',
+      'The + adds to whatever is selected. The red bin at the top takes it away again.',
+      'Drag the background to move, pinch to zoom, and press the house to see everything.',
+      'The four squares switch between the gear train, single gear, planetary set and ratio solver.',
+    ],
+  },
+  {
     id: 'planetary-config', title: 'Choose what to hold in a planetary set', category: 'Planetary',
     steps: [
       'Open Planetary set. The six rows under Configurations are every way of driving it.',
@@ -136,6 +190,26 @@ export const HOWTOS = [
 
 export const FAQS = [
   {
+    q: 'Why do engineers use 11:41 instead of 10:40?',
+    a: 'So that wear is shared. With 10:40 one bad tooth hits the same 4 teeth on every turn until it damages them. 11 and 41 have no common factor, so that tooth meets all 41 before it meets the first one again, and the gears wear each other in evenly. It is called a hunting tooth. Load the Hunting pair preset and open "How this works" to see it.',
+  },
+  {
+    q: 'What does the "Can take" number mean?',
+    a: 'The most torque you can put in before the first tooth is overloaded in bending. It uses the Lewis formula with the width, material and tooth size you set. It is a guide, not a rating: it leaves out surface wear, shock and life, which a real design checks to ISO 6336.',
+  },
+  {
+    q: 'When should I use helical or double helical teeth?',
+    a: 'Helical teeth come into contact gradually, so they are quieter and carry more. The price is a sideways push along the shaft, which the bearings have to hold. Double helical teeth push both ways at once and cancel it, but they are harder to make.',
+  },
+  {
+    q: 'What is the difference between Rectangle and Shrink-wrap?',
+    a: 'Rectangle is one plain box around everything, which is the easiest to make. Shrink-wrap keeps the same gap around each set of gears and leaves out the empty corners, so it is lighter and smaller but has more walls.',
+  },
+  {
+    q: 'Does scaling the gearbox change my ratios?',
+    a: 'No. Every gear is resized by the same amount and the tooth counts stay as they are. Only the tooth size changes, and with it how much torque the gears can take.',
+  },
+  {
     q: 'Why does the middle gear not change the ratio?',
     a: 'An idler reverses the direction and nothing else. The ratio depends only on the first and last gear in a chain of meshes — the ones between cancel out. Change the idler size and watch the Overall ratio tile stay put.',
   },
@@ -165,11 +239,15 @@ export const FAQS = [
   },
   {
     q: 'What is the difference between Simple, Advanced and Expert?',
-    a: 'Only how much is on screen. The arithmetic is identical at every level, and switching level never changes a number — hidden fields keep whatever they were set to. Simple is enough to get a right answer; Expert exposes the tuning knobs.',
+    a: 'Only how much is on screen. The arithmetic is identical at every level, and switching level never changes a number — hidden fields keep whatever they were set to. Simple is enough to get a right answer, Advanced adds settings, and Expert shows how the app works it out. Interactive is separate: it is the same bench full screen, at whichever level you are on.',
   },
 ];
 
 export const FEATURES = [
+  { name: 'The gearbox from above', where: 'Gear train → beside the drawing', what: 'Shows how gears stack along their shafts, which side each shaft leaves by, the bearings, and the slant of helical teeth. Click a shaft to work on it, or press Bigger.' },
+  { name: 'Scale to fit', where: 'Gear train → Gearbox → Fit in', what: 'Give the space you have and every gear is resized to suit, without touching a ratio.' },
+  { name: 'Hunting tooth, one press', where: 'Gear train → How this works', what: 'When a pair keeps hitting the same teeth, the panel offers the nearest tooth count that shares the wear.' },
+  { name: 'Grid on or off', where: 'Gear train → View', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
   { name: 'Drag a gear round its parent', where: 'Gear train → the drawing', what: 'The distance is fixed by the tooth counts, so dragging only swings the angle. Hold Shift for free rotation instead of a 5° grid.' },
   { name: 'Drive and Hold on every shaft', where: 'Gear train → Gears', what: 'Drive moves the input to that shaft. Hold bolts it to the casing. A planetary set gets one row per member, which is the whole character of the set.' },
   { name: 'Re-hang a gear on a different parent', where: 'Gear train → Selected → Hangs off', what: 'Re-plumbs the train without rebuilding it. Only legal moves are offered — nothing can hang off itself.' },

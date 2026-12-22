@@ -11,7 +11,8 @@
 import { load, save, saveSoon, state, reset } from './state.js';
 import { el, clear, toast, hideTooltip, iconSvg } from './ui/dom.js';
 import { capDiagramScale, dualLabel } from './ui/patterns.js';
-import { configureSections, levelSwitch } from './ui/widgets.js';
+import { configureSections, levelBar } from './ui/widgets.js';
+import { createStageUi } from './ui/stage-ui.js';
 import { copyLink, saveProject, openProject, printSheet } from './ui/export.js';
 import { openModal, closeModal, docBody, quickStartBody } from './ui/modals.js';
 import { LICENCE_DOC, PRIVACY_DOC, QUICK_START } from './legal.js';
@@ -24,7 +25,7 @@ import * as guideTool from './ui/tools/guide.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '2.0.0';
 
 /*
  * Tab order tells the story: build a train, then design a gear for it, then the
@@ -55,6 +56,10 @@ const THEME_LABEL = { system: 'Auto', light: 'Light', dark: 'Dark' };
 // and takes the palette text colour. Anything depicting an object gets an SVG.
 const THEME_GLYPH = { system: '◐', light: '☀', dark: '☾' };
 
+const nextTheme = () => update((draft) => {
+  draft.theme = THEME_ORDER[(THEME_ORDER.indexOf(draft.theme) + 1) % THEME_ORDER.length];
+});
+
 /* ---------------------------------------------------------------- chrome -- */
 
 /* A side-view cup. Never the emoji: it carries its own off-palette colours. */
@@ -71,11 +76,7 @@ function buildHeader() {
     class: 'btn btn-icon', type: 'button', id: 'theme-toggle',
     title: `Theme: ${THEME_LABEL[state.theme]} — click to change`,
     'aria-label': `Theme: ${THEME_LABEL[state.theme]} — click to change`,
-    on: {
-      click: () => update((draft) => {
-        draft.theme = THEME_ORDER[(THEME_ORDER.indexOf(draft.theme) + 1) % THEME_ORDER.length];
-      }),
-    },
+    on: { click: () => nextTheme() },
   }, el('span', { 'aria-hidden': 'true', text: THEME_GLYPH[state.theme] }));
   dom.themeButton = themeButton;
 
@@ -121,15 +122,13 @@ function buildHeader() {
 }
 
 /*
- * The workspace bar: what you are working on, and how much of it you want to
- * see. The detail level belongs here rather than in the sidebar because it
- * governs every panel below it — putting it inside one of those panels would
- * make it look like a setting for that panel.
+ * Two rows. How much to show comes first, straight under the logo, because it
+ * governs everything below it; then what you are working on.
  */
-function buildTabs() {
+function buildBars() {
+  dom.levels = el('div', { class: 'levelbar' });
   dom.tabs = el('div', { class: 'segmented', role: 'tablist', 'aria-label': 'Tools' });
-  dom.levels = el('div', { class: 'workspace-bar__levels' });
-  return el('div', { class: 'workspace-bar' }, [dom.tabs, dom.levels]);
+  return [dom.levels, dom.tabs];
 }
 
 function renderTabs() {
@@ -152,9 +151,15 @@ function renderTabs() {
   }
 
   clear(dom.levels);
-  dom.levels.appendChild(levelSwitch(state.ui.level, (level) => update((draft) => {
-    draft.ui.level = level;
-  })));
+  dom.levels.append(...levelBar(
+    state.ui.level,
+    (level) => update((draft) => { draft.ui.level = level; }),
+    () => update((draft) => {
+      draft.ui.layout = 'interactive';
+      // A page of reading has nothing to go full screen.
+      if (draft.tool === 'guide') draft.tool = 'train';
+    }),
+  ));
 }
 
 function buildViewport() {
@@ -162,8 +167,26 @@ function buildViewport() {
   dom.readout = el('div', { class: 'readout', id: 'readout' });
   dom.banners = el('div', { class: 'banners', id: 'banners' });
   dom.explain = el('div', { class: 'explain-host', id: 'explain' });
-  dom.viewport = el('section', { class: 'viewport' },
-    [buildTabs(), dom.stage, dom.readout, dom.banners, dom.explain]);
+  dom.stageUi = createStageUi({
+    stage: dom.stage,
+    sources: dom,
+    state,
+    update,
+    render,
+    tools: TOOLS,
+    menu: [
+      { label: 'Save project', run: () => saveProject('gear-bench') },
+      { label: 'Load project', run: () => openProject(() => render()) },
+      { label: 'Copy share link', run: () => copyLink() },
+      { label: 'Change theme', run: () => nextTheme() },
+      { label: 'Quick start', run: () => showQuickStart() },
+    ],
+  });
+  dom.viewport = el('section', { class: 'viewport' }, [
+    ...buildBars(),
+    el('div', { class: 'stage-wrap' }, [dom.stage, dom.stageUi.node]),
+    dom.readout, dom.banners, dom.explain,
+  ]);
   return dom.viewport;
 }
 
@@ -329,7 +352,18 @@ export function render() {
   }
 
   const tool = byId[state.tool] || TOOLS[0];
+  const canvas = dom.stageUi.begin();
   current = tool.render({
+    // How every drawing is drawn, whichever tool it belongs to. Full screen the
+    // zoom belongs to the fingers, so the slider's is left out of it.
+    drawing: {
+      canvas,
+      zoom: canvas ? 1 : state.view.zoom,
+      showPitch: state.view.showPitch,
+      showLabels: state.view.showLabels,
+      showGrid: state.view.showGrid,
+    },
+    openSheet: canvas ? dom.stageUi.openSheet : null,
     state,
     stage: dom.stage,
     sidebar: dom.sidebar,
@@ -341,7 +375,8 @@ export function render() {
 
   // A drawing sized to its contents must never be magnified to fill the panel.
   // Called after the stage has been replaced, on every render — pitfalls.md #3.
-  capDiagramScale(dom.stage);
+  if (!canvas) capDiagramScale(dom.stage);
+  dom.stageUi.paint(tool, current?.touch);
 
   restoreFocus(snapshot);
 
@@ -390,7 +425,12 @@ function init() {
   // between visits — but it is chrome, not design, so changing it never
   // triggers a re-render.
   configureSections({
-    get: (id) => state.ui.sections[`${state.tool}:${id}`] ?? true,
+    // One nobody has touched starts closed, unless nothing here has been touched
+    // at all. Otherwise a section added in an update opens on top of the one the
+    // reader left open, and the two close each other.
+    get: (id) => state.ui.sections[`${state.tool}:${id}`]
+      ?? (id === 'notices' || !Object.keys(state.ui.sections)
+        .some((key) => key.startsWith(`${state.tool}:`) && !key.endsWith(':notices'))),
     set: (id, open) => { state.ui.sections[`${state.tool}:${id}`] = open; saveSoon(); },
     level: () => state.ui.level,
     locked: (id) => !!state.ui.locked[`${state.tool}:${id}`],

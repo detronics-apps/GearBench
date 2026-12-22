@@ -24,6 +24,8 @@ import { geometryOf, planetarySpec, nodeById } from '../train.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
+import { boreSpecOf, shaftOf } from '../gearbox.js';
+import { boreOutline } from '../bore.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -32,7 +34,7 @@ const cache = new Map();
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -203,7 +205,7 @@ export function beltPath(ax, ay, ar, bx, by, br) {
 }
 
 /** A scale bar, so a drawing that has been fitted still states its real size. */
-export function scaleBar(pxPerMm, { x = 0, y = 0 } = {}) {
+export function scaleBar(pxPerMm, { x = 0, y = 0, grid = 0 } = {}) {
   const targets = [1, 2, 5, 10, 20, 50, 100, 200, 500];
   const wanted = 90 / pxPerMm;
   const mm = targets.reduce((best, t) => (Math.abs(t - wanted) < Math.abs(best - wanted) ? t : best), targets[0]);
@@ -215,10 +217,30 @@ export function scaleBar(pxPerMm, { x = 0, y = 0 } = {}) {
     stroke: 'var(--text-faint)', 'stroke-width': 1, fill: 'none',
   }));
   group.appendChild(svg('text', {
-    x: width / 2, y: 17, 'text-anchor': 'middle', 'font-size': 10,
+    x: 0, y: 17, 'font-size': 10,
     fill: 'var(--text-faint)', 'font-family': 'var(--font)',
-  }, `${mm} mm`));
+  }, `${mm} mm${grid ? ` · squares are ${grid} mm` : ''}`));
   return group;
+}
+
+/** Squares of a round number of millimetres, big enough on screen to count. */
+export const gridStep = (pxPerMm) =>
+  [1, 2, 5, 10, 20, 50, 100, 200, 500].find((mm) => mm * pxPerMm >= 18) || 1000;
+
+let grids = 0;
+
+/** Graph paper behind a drawing, lined up on (x, y) and running well past its edges. */
+export function gridLayer(pxPerMm, x, y) {
+  const cell = gridStep(pxPerMm) * pxPerMm;
+  const id = `grid-${grids += 1}`;
+  return svg('g', { class: 'grid', 'aria-hidden': 'true' }, [
+    svg('defs', {}, [svg('pattern', {
+      id, width: cell, height: cell, patternUnits: 'userSpaceOnUse', x, y,
+    }, [svg('path', {
+      d: `M ${cell} 0 L 0 0 L 0 ${cell}`, fill: 'none', stroke: 'var(--border)', 'stroke-width': 1, opacity: '0.6',
+    })])]),
+    svg('rect', { x: -6000, y: -6000, width: 14000, height: 14000, fill: `url(#${id})` }),
+  ]);
 }
 
 /* -------------------------------------------------------- the palette --- */
@@ -245,21 +267,24 @@ export function strokeFor({ selected, driven, grounded }) {
  * paints on screen. See references/pitfalls.md #4.
  */
 export function renderSingleGear(geometry, {
-  width = 520, showCircles = true, caption = '', boreProfile = null,
+  width = 520, showCircles = true, caption = '', boreProfile = null, showGrid = false,
 } = {}) {
   const reach = geometry.internal ? rimRadius(geometry) : geometry.ra;
   const margin = 24;
   const captionRoom = caption ? 24 : 0;
   const scale = Math.max(0.3, Math.min(7, (width - margin * 2) / (reach * 2)));
   const size = reach * 2 * scale + margin * 2;
+  // A small gear is narrower than the sentence under it.
+  const wide = Math.max(size, caption.length * 6.4 + 16);
 
   const root = svg('svg', {
-    viewBox: `0 0 ${size.toFixed(1)} ${(size + captionRoom).toFixed(1)}`,
+    viewBox: `${((size - wide) / 2).toFixed(1)} 0 ${wide.toFixed(1)} ${(size + captionRoom).toFixed(1)}`,
     class: 'gear-svg', role: 'img',
     'aria-label': `${geometry.z} tooth gear, module ${geometry.m}`,
   });
 
   const centre = size / 2;
+  if (showGrid) root.appendChild(gridLayer(scale, centre, centre));
   const scene = svg('g', { transform: `translate(${centre.toFixed(2)} ${centre.toFixed(2)}) scale(${scale.toFixed(5)})` });
   scene.appendChild(gearGroup(geometry, {
     strokeWidth: 1 / scale, steps: 18, showPitch: false, boreProfile,
@@ -281,7 +306,7 @@ export function renderSingleGear(geometry, {
       fill: 'var(--text-dim)', 'font-family': 'var(--font)',
     }, caption));
   }
-  root.appendChild(scaleBar(scale, { x: 10, y: size - 26 }));
+  root.appendChild(scaleBar(scale, { x: (size - wide) / 2 + 10, y: size - 26, grid: showGrid ? gridStep(scale) : 0 }));
   return root;
 }
 
@@ -303,16 +328,26 @@ const MARGIN = 34;
  */
 export function buildTrainScene(model, layout, result, {
   zoom = 1, selectedId = null, showPitch = true, showLabels = true, steps = 10,
+  showGrid = false, box = null, showBox = false, canvas = null,
+  page = { width: STAGE_WIDTH, height: STAGE_WIDTH * 0.6 },
 } = {}) {
-  const { bounds } = layout;
+  // With the enclosure drawn, that is the outside edge rather than the gears.
+  const bounds = box && showBox ? {
+    minX: box.outer.x0, maxX: box.outer.x1, minY: box.outer.y0, maxY: box.outer.y1,
+    width: box.size.length, height: box.size.height,
+  } : layout.bounds;
   const contentWidth = Math.max(bounds.width, 1);
   const contentHeight = Math.max(bounds.height, 1);
 
   // Fit to the stage, then clamp. A lone 10 mm pinion should not be blown up to
   // fill an 860 px panel, and a 900 mm train should not shrink to nothing.
+  //
+  // Full screen, the canvas *is* the screen, so the text comes out at its real
+  // size on a phone instead of being shrunk along with an 860 px drawing.
+  const room = canvas || page;
   const fit = Math.min(
-    (STAGE_WIDTH - MARGIN * 2) / contentWidth,
-    (STAGE_WIDTH * 0.6 - MARGIN * 2) / contentHeight,
+    (room.width - MARGIN * 2) / contentWidth,
+    (room.height - MARGIN * 2) / contentHeight,
   );
   const scale = Math.max(0.25, Math.min(9, fit)) * zoom;
 
@@ -321,7 +356,7 @@ export function buildTrainScene(model, layout, result, {
     ? CONCENTRIC_LABEL_GAP + 20
     : 0;
 
-  const width = Math.max(STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
+  const width = Math.max(canvas ? 0 : STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
   const height = contentHeight * scale + MARGIN * 2 + 16 + labelPad * 2;
 
   const root = svg('svg', {
@@ -336,6 +371,8 @@ export function buildTrainScene(model, layout, result, {
   const belts = svg('g', { class: 'belts' });
   const stack = svg('g', { class: 'planes' });
   const overlay = svg('g', { class: 'overlay' });
+  if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
+  if (box && showBox) root.appendChild(enclosurePath(box.side, px, py));
   root.append(belts, stack, overlay);
 
   const drives = model.drives || {};
@@ -371,6 +408,8 @@ export function buildTrainScene(model, layout, result, {
       strokeWidth: look.width / scale,
       halo: (layout.planes[node.id] ?? 0) > 0,
       steps, showPitch,
+      boreProfile: box && !geometry.internal
+        ? boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 24 }) : null,
     }));
     stack.appendChild(holder);
 
@@ -459,7 +498,7 @@ export function buildTrainScene(model, layout, result, {
     overlay.appendChild(part.arrowHolder);
   }
 
-  root.appendChild(scaleBar(scale, { x: 10, y: height - 22 }));
+  root.appendChild(scaleBar(scale, { x: 10, y: height - 22, grid: showGrid ? gridStep(scale) : 0 }));
 
   const apply = (phases, solved) => {
     for (const part of parts) {
@@ -497,9 +536,22 @@ export function buildTrainScene(model, layout, result, {
   // into millimetres — which is what the drag handler needs to work out what
   // angle a gear has been swung to.
   const unpx = (screenX) => (screenX - offsetX) / scale + bounds.minX;
-  const unpy = (screenY) => bounds.maxY - (screenY - MARGIN) / scale;
+  const unpy = (screenY) => bounds.maxY - (screenY - MARGIN - labelPad) / scale;
 
   return { svg: root, apply, scale, width, height, parts, px, py, unpx, unpy };
+}
+
+/**
+ * The walls of the box: the space between its outside line and its inside one.
+ * The same shape in both views, which is why it takes the two axes as functions.
+ */
+export function enclosurePath({ outer, inner }, px, py) {
+  const path = (loops) => loops.map((loop) =>
+    `M ${loop.map((p) => `${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`).join(' L ')} Z`).join(' ');
+  return svg('path', {
+    class: 'enclosure', d: `${path(outer)} ${path(inner)}`, 'fill-rule': 'evenodd',
+    fill: 'var(--panel-3)', stroke: 'var(--border-strong)', 'stroke-width': 1, 'stroke-linejoin': 'round',
+  });
 }
 
 /** The pieces of one planetary set: ring, carrier arms, planets and sun. */

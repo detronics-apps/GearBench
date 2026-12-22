@@ -76,8 +76,11 @@ export function inlineTokens(node) {
 export function standaloneSvg(source, { background = true, padding = 12 } = {}) {
   const clone = source.cloneNode(true);
   inlineTokens(clone);
+  // Full screen, the live drawing is zoomed and panned. The file is the whole of it.
+  if (clone.dataset.home) clone.setAttribute('viewBox', clone.dataset.home);
+  clone.removeAttribute('style');
 
-  const [, , vbW, vbH] = (clone.getAttribute('viewBox') || '0 0 760 250').split(/\s+/).map(Number);
+  const [vbX, vbY, vbW, vbH] = (clone.getAttribute('viewBox') || '0 0 760 250').split(/\s+/).map(Number);
 
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('width', vbW);
@@ -95,8 +98,8 @@ export function standaloneSvg(source, { background = true, padding = 12 } = {}) 
     // A transparent PNG looks broken pasted into a light document.
     const panel = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() || '#ffffff';
     const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    rect.setAttribute('x', -padding);
-    rect.setAttribute('y', -padding);
+    rect.setAttribute('x', vbX - padding);
+    rect.setAttribute('y', vbY - padding);
     rect.setAttribute('width', vbW + padding * 2);
     rect.setAttribute('height', vbH + padding * 2);
     rect.setAttribute('fill', panel);

@@ -1,0 +1,190 @@
+/* Interactive: the drawing full screen, with its controls on top of it.
+ *
+ * Everything hangs off one attribute on <html>, set by js/ui/stage-ui.js. The
+ * page layout never sees a rule in this file. Screen only: a printed sheet is
+ * the page, whichever way you were working. */
+
+@media screen {
+  html[data-interactive],
+  html[data-interactive] body {
+    /* dvh, not vh: on a phone 100vh runs under the address bar. */
+    height: 100dvh; min-height: 0; overflow: hidden;
+  }
+
+  html[data-interactive] .app-header,
+  html[data-interactive] .app-footer,
+  html[data-interactive] .sidebar,
+  html[data-interactive] .levelbar,
+  html[data-interactive] .segmented,
+  html[data-interactive] .viewport > .readout,
+  html[data-interactive] .viewport > .banners,
+  html[data-interactive] .viewport > .explain-host { display: none; }
+
+  html[data-interactive] .app-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  html[data-interactive] .viewport { padding: 0; gap: 0; overflow: hidden; min-height: 0; }
+  html[data-interactive] .stage-wrap {
+    display: flex; flex-direction: column; position: relative; flex: 1 1 auto; min-height: 0;
+  }
+  html[data-interactive] .stage-wrap > .viewport__stage {
+    flex: 1 1 auto; min-height: 0; padding: 0; border: none; border-radius: 0; overflow: hidden;
+    background: var(--panel);
+    /* Without this every drag and pinch goes to the browser instead. */
+    touch-action: none;
+  }
+  html[data-interactive] .viewport__stage > svg {
+    width: 100%; height: 100%; max-width: none; flex: 1 1 100%; min-height: 0;
+  }
+  html[data-interactive] .viewport__stage > .top-view {
+    position: absolute; z-index: 5;
+    right: calc(60px + env(safe-area-inset-right, 0px));
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100% - 68px);
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+  }
+
+  /* A frame, not a lid: taps go through to the drawing except on a button. */
+  html[data-interactive] .stage-ui {
+    display: block; position: absolute; z-index: 10; pointer-events: none;
+    top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+    right: calc(var(--space-2) + env(safe-area-inset-right, 0px));
+    bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+    left: calc(var(--space-2) + env(safe-area-inset-left, 0px));
+  }
+  html[data-interactive] .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
+
+.stage-ui__cluster { position: absolute; display: flex; gap: var(--space-2); pointer-events: auto; z-index: 2; }
+.stage-ui__cluster--tl { top: 0; left: 0; }
+.stage-ui__cluster--tr { top: 0; right: 0; }
+.stage-ui__cluster--tc { top: 0; left: 50%; transform: translateX(-50%); }
+.stage-ui__cluster--br { bottom: 0; right: 0; flex-direction: column; }
+/* Clear of the column of view buttons on the right. */
+.stage-ui__cluster--bl { bottom: 0; left: 0; right: 52px; pointer-events: none; }
+.stage-ui__cluster--bl > * { pointer-events: auto; }
+
+.corner { position: relative; }
+.corner__btn, .headline {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; height: 44px; padding: 0 var(--space-2);
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text); font: 600 14px/1 var(--font); font-variant-numeric: tabular-nums;
+  cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent;
+}
+.corner__btn::-webkit-details-marker { display: none; }
+.corner__btn:hover, .headline:hover { background: var(--panel); border-color: var(--accent); }
+.corner__btn:focus-visible, .headline:focus-visible, .satellite:focus-visible {
+  outline: 2px solid var(--accent-strong); outline-offset: 2px;
+}
+.corner[open] > .corner__btn, .corner__btn[aria-pressed='true'] {
+  background: var(--accent-soft); border-color: var(--accent-strong);
+}
+.corner__btn--danger { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+
+.corner__menu {
+  position: absolute; z-index: 11; top: calc(100% + var(--space-2));
+  width: max-content; min-width: 200px; max-width: min(78vw, 320px);
+  max-height: calc(100dvh - 84px); overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--space-1);
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg);
+}
+.corner--left .corner__menu { left: 0; }
+.corner--right .corner__menu { right: 0; }
+/* The second and third buttons along start further in, so their menus must not
+   run off a narrow screen. */
+.stage-ui__cluster--tl .corner:nth-child(2) .corner__menu { left: -52px; }
+.stage-ui__cluster--tl .corner:nth-child(3) .corner__menu { left: -104px; }
+.stage-ui__cluster--tr .corner .corner__menu { right: -52px; }
+.corner__menu hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-1) 0; }
+.corner__title { margin: var(--space-2) var(--space-3) var(--space-1); font-size: 12px; font-weight: 600; color: var(--text-faint); }
+.corner__item {
+  display: block; width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3);
+  border: none; border-radius: var(--radius-sm); background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.corner__item:hover { background: var(--panel-2); }
+.corner__item.is-current { background: var(--accent-soft); }
+.corner__label { display: block; font-weight: 600; }
+.corner__note { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-faint); }
+
+.headline { flex: 0 1 auto; min-width: 0; gap: var(--space-2); padding: 0 var(--space-3); font-size: 12px; }
+.headline__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.headline__count { flex: 0 0 auto; color: var(--warn); }
+.headline--warn { border-color: var(--warn); }
+
+/* Above the selected part, never on it. */
+.satellites { position: absolute; top: 0; left: 0; z-index: 1; display: flex; gap: var(--space-1); pointer-events: none; max-width: 100%; }
+.satellites[hidden] { display: none; }
+.satellite {
+  min-height: 40px; padding: 0 var(--space-3); pointer-events: auto; cursor: pointer;
+  border: 1px solid var(--accent-strong); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(6px);
+  color: var(--accent-strong); font: 600 12px/1.2 var(--font); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 44px;
+  -webkit-tap-highlight-color: transparent;
+}
+.satellite:hover, .satellite.is-open { background: var(--accent-soft); }
+
+.zoom-said {
+  position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%);
+  padding: var(--space-2) var(--space-3); border-radius: 999px; pointer-events: none; z-index: 12;
+  background: color-mix(in srgb, var(--text) 80%, transparent); color: var(--panel);
+  font: 600 13px/1 var(--font);
+}
+
+/* --- The sheet ---------------------------------------------------------- *
+ * Not modal: the reason to change a thing is to watch what it does. Along the
+ * bottom on an upright phone, down the side on one lying flat, and a panel in
+ * the corner where there is room for one. */
+
+.sheet { display: none; }
+.sheet[open] {
+  position: absolute; z-index: 40; margin: 0; padding: 0; pointer-events: auto;
+  inset: auto calc(var(--space-2) * -1) calc(var(--space-2) * -1);
+  width: auto; max-width: none; max-height: min(46dvh, 100%);
+  display: flex; flex-direction: column;
+  border: 1px solid var(--border); border-width: 1px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow-lg);
+}
+.sheet__head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.sheet__title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13px; font-weight: 650; color: var(--text-dim); }
+.sheet__title .info { margin-left: var(--space-2); }
+.sheet__close {
+  flex: 0 0 auto; width: 44px; height: 44px; border: none; border-radius: 999px;
+  background: none; color: var(--text); font-size: 15px; line-height: 1; cursor: pointer;
+}
+.sheet__close:hover { background: var(--panel-2); }
+.sheet__body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-3); padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+}
+.sheet__body > * { flex: 0 0 auto; }
+
+/* The width test keeps an upright phone with its keyboard up out of this one. */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 600px) {
+  .sheet[open] {
+    inset: calc(var(--space-2) * -1) calc(var(--space-2) * -1) auto auto;
+    width: min(340px, 46vw); max-height: calc(100% + var(--space-2) * 2);
+    border-width: 0 0 1px 1px; border-radius: 0 0 0 var(--radius-lg);
+  }
+}
+@media (min-width: 900px) and (min-height: 560px) {
+  .sheet[open] {
+    inset: 56px auto auto 0; width: 372px; max-height: calc(100% - 116px);
+    border-width: 1px; border-radius: var(--radius-lg);
+  }
+}
+
+/* Six round buttons only just fit: the middle one goes midway between the two
+   groups, which on a screen this narrow is not the middle of the screen. */
+@media (max-width: 359px) {
+  .stage-ui__cluster--tc { left: calc(50% + 26px); }
+}

@@ -109,7 +109,7 @@ export function createTrain() {
     ],
     drives: { g1: DEFAULT_RPM },
     grounds: [],
-    inputTorque: 5,
+    inputTorque: 1,
     shafts: {},
     box: { mode: 'rect', clearance: 8, wall: 6 },
     fit: { length: 0, height: 0, width: 0 },
@@ -215,6 +215,11 @@ export function setGroup(model, id, patch) {
   }
   return next;
 }
+
+const parentCut = (model, id) => {
+  const { helix, betaDeg } = nodeById(model, id) || {};
+  return helix ? { helix, ...(betaDeg ? { betaDeg } : {}) } : {};
+};
 
 /** After a gear is hung on another by its teeth, give it that gear's teeth. */
 function matchParent(model, id) {
@@ -572,6 +577,9 @@ export function addGear(model, parentId, link, spec = {}) {
     angle: spec.angle ?? 0,
     ...(link === 'belt' ? { distance: spec.distance ?? null } : {}),
     ...(spec.m ? { m: spec.m } : {}),
+    // A shaft does not force the teeth to match, but the same cut is the
+    // likeliest wish, and it is one tap to change.
+    ...(link === 'shaft' && parentCut(model, parentId)),
   });
   return { model: spec.m ? next : matchParent(next, id), id };
 }
@@ -895,6 +903,33 @@ export const PRESETS = {
         { id: 'g2', kind: 'gear', name: 'Ring', z: 72, parent: 'g1', link: 'internal', angle: 0 },
       ],
       drives: { g1: DEFAULT_RPM },
+      nextId: 3,
+    }),
+  },
+  twoOut: {
+    label: 'One in, two out',
+    hint: 'One shaft in from one side, two out of the other, at different speeds.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Slow output', z: 54, parent: 'g1', link: 'mesh', angle: 0 },
+        { id: 'g3', kind: 'gear', name: 'Fast output', z: 27, parent: 'g1', link: 'mesh', angle: 180 },
+      ],
+      nextId: 4,
+    }),
+  },
+  hunting: {
+    label: 'Hunting pair 11:41',
+    hint: 'Why real gears have odd tooth counts: every tooth takes a turn with every other.',
+    // Eleven teeth undercut on their own. Shifting the pair by equal and
+    // opposite amounts cures that without moving the shafts.
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Pinion', z: 11, parent: null, link: null, angle: 0, x: 0.4 },
+        { id: 'g2', kind: 'gear', name: 'Wheel', z: 41, parent: 'g1', link: 'mesh', angle: 0, x: -0.4 },
+      ],
       nextId: 3,
     }),
   },

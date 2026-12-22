@@ -104,8 +104,8 @@ export const QUICK_START = {
   steps: [
     'The app opens on a worked example: one pinion driving one wheel, a 3:1 reduction. Nothing to set up.',
     'Type a speed into the Input tile under the drawing and watch every other shaft follow it.',
-    'Under Add, hang another gear on: meshed beside it, inside a ring, on the same shaft, or on a belt. The ratio updates as you go.',
-    'Use the Simple / Advanced / Expert switch beside the tabs to show more. Advanced adds positions and centre distances; Expert adds profile shift and the pressure angle.',
+    'Under Add, hang another gear on: meshed beside it, inside a ring, on the same shaft, or on a belt. The gearbox around them grows as you go.',
+    'Above the tabs, Simple, Advanced and Expert set how much you see. Interactive puts the drawing full screen, with the controls on top of it.',
     'When it is right, Export gives you an SVG, a PNG, or a 1:1 DXF at real centre distances. Share link puts the whole design in a URL.',
   ],
   footnote: 'Stuck? The "How to use" tab searches every how-to and question in plain words — try "backwards" or "laser cut".',

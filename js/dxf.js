@@ -25,6 +25,7 @@ export const DXF_LAYERS = {
   pitch: { name: 'PITCH_CIRCLE', colour: 3 },
   reference: { name: 'REFERENCE', colour: 8 },
   centre: { name: 'CENTRE_MARK', colour: 1 },
+  box: { name: 'ENCLOSURE', colour: 5 },
 };
 
 const n = (value) => (Number.isFinite(value) ? Number(value).toFixed(6) : '0.000000');
@@ -143,10 +144,11 @@ export const dxfFilename = (parts) =>
  * Each gear is put on its own layer so a cutter can take one at a time.
  */
 export function trainEntities(model, layout, {
-  phases = null, reference = false, bore = 0, steps = 20,
+  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, enclosure = [],
 } = {}) {
   const entities = [];
   const at = (nodeId) => layout.positions[nodeId];
+  for (const loop of enclosure) entities.push(polyline(loop, { layer: DXF_LAYERS.box.name }));
 
   for (const node of model.nodes) {
     const centre = at(node.id);
@@ -181,6 +183,7 @@ export function trainEntities(model, layout, {
     entities.push(...gearEntities(geometry, gearOutline(geometry, { flankSteps: steps }), {
       cx: centre.x, cy: centre.y, angle: phases?.angles?.[node.id] || 0,
       reference, bore: geometry.internal ? 0 : bore,
+      boreProfile: geometry.internal ? null : boreFor?.(node) ?? null,
       rim: geometry.internal ? rimRadius(geometry) : null,
     }));
   }

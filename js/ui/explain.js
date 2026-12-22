@@ -21,14 +21,18 @@ import { atLeast } from './widgets.js';
  * @param {string|string[]} spec.plain the idea, one or more paragraphs
  * @param {string} spec.formula  the general form
  * @param {string} spec.worked   the same thing with this screen's numbers in it
+ * @param {Node} [spec.visual]   a picture that carries the idea, under the words
+ * @param {Node[]} [spec.actions] buttons that try the idea on this design
  * @param {string|string[]} [spec.notes] anything worth knowing afterwards
  * @param {boolean} [spec.open]
  */
-export function explain({ title, plain, formula, worked, notes, open = false }) {
+export function explain({ title, plain, formula, worked, notes, visual = null, actions = [], open = false }) {
   const paragraphs = (value) => (Array.isArray(value) ? value : [value]).filter(Boolean);
 
   const body = el('div', { class: 'explain__body' }, [
     ...paragraphs(plain).map((text) => el('p', { text })),
+    visual,
+    actions.length ? el('div', { class: 'btn-row' }, actions) : null,
     formula ? el('p', { class: 'explain__caption', text: 'The formula' }) : null,
     formula ? el('pre', { class: 'explain__formula', text: formula }) : null,
     worked ? el('p', { class: 'explain__caption', text: 'With the values on screen' }) : null,

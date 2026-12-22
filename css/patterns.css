@@ -9,15 +9,18 @@
  * scrolling. The stage grows into spare room; everything else keeps the
  * height its content needs.                                pitfalls.md #2  */
 
-.viewport > * { flex: 0 0 auto; }
-.viewport__stage { flex: 1 0 auto; }
+.viewport > *, .stage-wrap > * { flex: 0 0 auto; }
+.stage-wrap > .viewport__stage { flex: 1 0 auto; }
 
 /* --- Diagrams draw at natural size ------------------------------------- *
  * Renderers size their viewBox to the contents, so `width: 100%` alone
  * magnifies a small drawing to fill the panel. main.js caps max-width to the
  * viewBox width in px; this centres whatever is narrower.  pitfalls.md #3  */
 
-.viewport__stage svg {
+.viewport__stage > svg {
+  /* Shares a line with the top view where there is room, and has its own where
+     there is not. */
+  flex: 1 1 460px; min-width: 0;
   width: 100%;
   height: auto;
   display: block;
@@ -67,7 +70,8 @@
 @media (max-width: 620px) {
   .tab-label--long { display: none; }
   .tab-label--short { display: inline; }
-  .segmented__btn { padding: 7px 6px; }
+  /* Share the row by how long the word is: five equal shares cut the longest. */
+  .segmented__btn { padding: 7px 4px; flex: 1 1 auto; }
 }
 
 @media (max-width: 560px) {
@@ -80,9 +84,12 @@
     height: 22px;
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     object-fit: contain;
     object-position: left center;
   }
+
+  .brand > a { min-width: 0; }
 
   .app-header { gap: var(--space-2); padding: 0 var(--space-3); }
   .header-actions { flex: 0 0 auto; gap: var(--space-1); }

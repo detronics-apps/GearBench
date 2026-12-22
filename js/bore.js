@@ -241,6 +241,7 @@ export function boreProblems(spec, geometry) {
   const problems = [];
   const bore = resolveBore(spec);
   if (!geometry) return problems;
+  const what = { plain: 'hole', spline: 'spline' }[bore.type] || 'keyway';
 
   const outer = bore.radius + bore.slotDepth;
   const wall = geometry.rf - outer;
@@ -253,12 +254,12 @@ export function boreProblems(spec, geometry) {
   } else if (wall <= 0) {
     problems.push({
       level: 'error',
-      text: `The ${bore.type === 'spline' ? 'splines break' : 'keyway breaks'} through into the tooth roots. Reduce the bore, or use a bigger gear.`,
+      text: `The ${what} breaks through into the tooth roots. Reduce the bore, or use a bigger gear.`,
     });
   } else if (wall < geometry.m) {
     problems.push({
       level: 'warn',
-      text: `Only ${wall.toFixed(2)} mm of metal between the ${bore.type === 'spline' ? 'spline' : 'keyway'} and the tooth roots. Under about one module that is where the gear will crack.`,
+      text: `Only ${wall.toFixed(2)} mm of metal between the ${what} and the tooth roots. Under about one module that is where the gear will crack.`,
     });
   }
 

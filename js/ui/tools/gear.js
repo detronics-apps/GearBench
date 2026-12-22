@@ -1,18 +1,28 @@
 /**
  * One gear, dimensioned — the tool you reach for when you have to cut, print or
  * order a specific part, and the place the involute is explained.
+ *
+ * It works on a loose gear of its own, or on any gear out of the train. Either
+ * way it only ever sees one flat set of settings (`gearSettings`), so there is
+ * one tool here and not two.
  */
 
 import { el } from '../dom.js';
 import {
   section, numberField, selectField, toggleField, chipField,
-  stat, bannerList, buttonRow, button, table, atLeast,
+  sliderField, stat, bannerList, buttonRow, button, table, atLeast,
 } from '../widgets.js';
+import { topViewPanel } from '../top-view.js';
+import { helicalPanel } from './train.js';
+import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
+import { layoutTrain } from '../../layout.js';
+import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
+import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength.js';
 import { renderSingleGear } from '../gear-svg.js';
 import { explainStack } from '../explain.js';
-import { gearGeometry, involute, minTeethNoUndercut, minProfileShift, DEG } from '../../gearmath.js';
+import { involute, DEG } from '../../gearmath.js';
 import { measuredToothThickness, gearOutline, pointedRadius } from '../../involute.js';
-import { nearestModule, nearestDP, dpFromModule, SERIES } from '../../modules.js';
+import { nearestModule, isStandardModule, nearestDP, dpFromModule, SERIES } from '../../modules.js';
 import { BORE_TYPES, boreOutline, resolveBore, boreProblems, keyForBore, splineForBore } from '../../bore.js';
 import { fmtNum, fmtMm, fmtDeg, fmtPct } from '../../format.js';
 import { downloadSvg, downloadPng, downloadGearDxf } from '../export.js';
@@ -21,11 +31,22 @@ export const meta = { id: 'gear', label: 'Single gear', short: 'Gear' };
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
-  const g = state.gear;
-  const geometry = gearGeometry({
-    m: g.m, z: g.z, alphaDeg: g.alphaDeg, x: g.x, internal: g.internal,
+  const node = nodeById(state.train, state.gearOf);
+  const solved = node ? solveTrain(state.train) : null;
+  const g = node
+    ? { series: state.gear.series, ...gearSettings(state.train, node.id, solved) }
+    : state.gear;
+  const patch = (values) => update((draft) => {
+    const { series, ...rest } = values;
+    if (series) draft.gear.series = series;
+    if (node) draft.train = applyGearSettings(draft.train, node.id, rest);
+    else Object.assign(draft.gear, rest);
   });
-  const patch = (values) => update((draft) => { Object.assign(draft.gear, values); });
+
+  const solo = soloTrain(g);
+  const geometry = geometryOf(solo, solo.nodes[0]);
+  const load = node ? trainStrength(state.train, solved).gears[node.id] : null;
+  const capacity = load || toothCapacity(geometry, { width: g.width, material: g.material });
 
   const boreSpec = {
     type: g.boreType,
@@ -42,15 +63,25 @@ export function render(ctx) {
 
   const drawing = renderSingleGear(geometry, {
     boreProfile: borePoints,
-    caption: `${g.internal ? 'Ring gear' : 'Spur gear'} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
+    showGrid: state.view.showGrid,
+    ...(ctx.drawing.canvas ? { width: Math.min(ctx.drawing.canvas.width, ctx.drawing.canvas.height) } : {}),
+    caption: ctx.drawing.canvas ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
   });
   stage.appendChild(drawing);
+
+  const flat = layoutTrain(solo);
+  const above = topViewPanel(solo, flat, gearboxOf(solo, flat), {
+    size: state.view.topView, canvas: ctx.drawing.canvas, title: `${Math.round(g.width * 10) / 10} mm wide, from above`, bare: true,
+    onSize: (size) => update((draft) => { draft.view.topView = size; }),
+    onPick: () => ctx.openSheet?.('make'),
+  });
+  if (above) stage.appendChild(above.node);
 
   /* -- numbers --------------------------------------------------------- */
 
   readout.append(
     stat('Pitch diameter', fmtNum(geometry.d, 5), {
-      accent: true, note: 'mm · d = m · z',
+      accent: true, note: geometry.betaDeg ? 'mm · d = m · z / cos β' : 'mm · d = m · z',
       info: 'The circle that actually rolls. Two gears mesh when their pitch circles touch, so this is the number that decides where the shafts go.',
     }),
     stat('Tip diameter', fmtNum(geometry.da, 5), { note: 'mm · the blank you start from' }),
@@ -63,6 +94,10 @@ export function render(ctx) {
       note: 'mm · arc, on the pitch circle',
       info: 'Half the circular pitch when there is no profile shift, so a tooth and a space are the same width — which is why any two gears of the same module mesh.',
     }),
+    stat('Can carry', fmtNum(capacity.torque, 3), {
+      note: load ? `N·m · the train asks for ${fmtNum(load.load, 3)}` : 'N·m, before the teeth bend too far',
+      info: 'From tooth bending alone, with a margin in the material figure. Good for comparing gears, not for signing one off.',
+    }),
   );
 
   /* -- warnings -------------------------------------------------------- */
@@ -71,7 +106,7 @@ export function render(ctx) {
   if (geometry.undercut) {
     problems.push({
       level: 'warn',
-      text: `At ${g.z} teeth and ${fmtNum(g.alphaDeg, 3)}° the cutter undercuts the flank: it carves into the root of the tooth on its way past, thinning exactly the part that carries the bending. Below ${Math.ceil(geometry.zMin)} teeth you need a profile shift of at least ${fmtNum(geometry.xMin, 3)}.`,
+      text: `At ${g.z} teeth and ${fmtNum(g.alphaDeg, 3)}° the cutter undercuts the flank: it carves into the root of the tooth on its way past, thinning exactly the part that carries the bending. Below ${Math.ceil(geometry.zMin)} teeth you need a profile shift of at least ${fmtNum(geometry.xMin / geometry.haCoef, 3)}.`,
     });
   }
   if (geometry.pointed) {
@@ -86,7 +121,7 @@ export function render(ctx) {
       text: `A ${g.z}-tooth ring leaves almost nothing to run inside it: the pinion would need fewer than ${Math.max(1, g.z - 10)} teeth to clear the ring tooth on the way in. Ring gears are normally 40 teeth and up.`,
     });
   }
-  if (geometry.tipThickness > 0 && geometry.tipThickness < 0.25 * geometry.m) {
+  if (geometry.tipThickness > 0 && geometry.tipThickness < 0.25 * g.m) {
     problems.push({
       level: 'warn',
       text: `Only ${fmtMm(geometry.tipThickness, 3)} of tooth left at the tip. Under about a quarter of a module the tip will not survive hardening or a knock.`,
@@ -95,7 +130,7 @@ export function render(ctx) {
   // Only worth saying to someone who knows what a preferred size is. At Simple
   // the series selector is hidden and the default already sits on ISO 54
   // series I, so there is nothing for a newcomer to act on.
-  if (atLeast('advanced') && !nearestModule(g.m, 'any').standard) {
+  if (atLeast('advanced') && !isStandardModule(g.m)) {
     const snap = nearestModule(g.m, 'I');
     problems.push({
       level: 'info',
@@ -115,7 +150,28 @@ export function render(ctx) {
   const dp = nearestDP(dpFromModule(g.m));
 
   sidebar.append(
-    section('The gear', [
+    section('Which gear', [
+      selectField('Working on', [
+        { value: '', label: 'A gear of its own' },
+        ...state.train.nodes.filter((n) => n.kind === 'gear').map((n) => ({
+          value: n.id, label: `${n.name || n.id} (${n.z} teeth), from the gear train`,
+        })),
+      ], node?.id || '', (id) => update((draft) => {
+        draft.gearOf = id || null;
+        if (id) draft.selectedId = id;
+      }), {
+        key: 'gear-of',
+        hint: node
+          ? 'Every change here goes straight into the train. Gears that mesh with it take the same module and tooth cut; gears on its shaft get the same hole.'
+          : 'Pick a gear from the train to give it its own shaft hole, key or spline.',
+      }),
+      node ? buttonRow([button('Back to the gear train', () => update((draft) => {
+        draft.selectedId = node.id;
+        draft.tool = 'train';
+      }), { small: true, primary: true, key: 'back-to-train' })]) : null,
+    ], { key: 'which', group: 'gear' }),
+
+    section(node ? node.name || node.id : 'The gear', [
       numberField('Module', g.m, (m) => patch({ m }), {
         min: 0.1, max: 50, step: 0.25, unit: 'mm',
         info: 'Tooth size, in millimetres of pitch diameter per tooth. Everything scales with it and no ratio changes.',
@@ -146,7 +202,7 @@ export function render(ctx) {
        * tooth count; typing a module changes the diameter. Same object, two
        * ways in — the house pattern for bidirectional inputs.
        */
-      numberField('Pitch diameter', geometry.d, (d) => patch({ m: d / Math.max(1, g.z) }), {
+      numberField('Pitch diameter', geometry.d, (d) => patch({ m: (g.m * d) / geometry.d }), {
         min: 1, max: 4000, step: 1, unit: 'mm', key: 'pitch-diameter',
         info: 'The circle that actually rolls. Setting it here works out the module for the tooth count you have — which is how you hit a centre distance you have been given.',
         hint: `Ø${fmtNum(geometry.da, 5)} mm over the tips, Ø${fmtNum(geometry.df, 5)} mm at the roots.`,
@@ -154,7 +210,7 @@ export function render(ctx) {
 
       numberField('Teeth', g.z, (z) => patch({ z }), {
         min: 6, max: 400, step: 1, integer: true,
-        hint: `Undercut begins below ${fmtNum(minTeethNoUndercut(g.alphaDeg, 1), 4)} teeth at ${fmtNum(g.alphaDeg, 3)}°.`,
+        hint: `Undercut begins below ${fmtNum(geometry.zMin, 4)} teeth at ${fmtNum(g.alphaDeg, 3)}°.`,
       }),
       atLeast('expert') ? chipField('Pressure angle', [
         { value: 14.5, label: '14.5°' }, { value: 20, label: '20°' }, { value: 25, label: '25°' },
@@ -163,17 +219,35 @@ export function render(ctx) {
       }) : null,
       atLeast('expert') ? numberField('Profile shift', g.x, (x) => patch({ x }), {
         min: -1, max: 1.5, step: 0.05,
-        hint: `The shift that just cures undercut here is ${fmtNum(minProfileShift(g.z, g.alphaDeg, 1), 3)}.`,
+        hint: `The shift that just cures undercut here is ${fmtNum(geometry.xMin / geometry.haCoef, 3)}.`,
         info: 'Cutting the tooth from further out on the rack. It fattens the root of a small pinion at the cost of a thinner tip, and it moves the centre distance.',
       }) : null,
-      toggleField('Internal (ring gear)', g.internal, (internal) => patch({ internal }), {
+      // In a train, being a ring is about what it meshes with, so it is set there.
+      node ? null : toggleField('Internal (ring gear)', g.internal, (internal) => patch({ internal }), {
         info: 'Teeth pointing inward. A pinion running inside a ring turns the same way as the ring, meshes more quietly, and carries more load — which is why every planetary set has one.',
       }),
     ], { key: 'gear', group: 'gear' }),
 
-    boreSection(g, bore, geometry, patch),
+    section('Width, material and tooth cut', [
+      numberField('Gear width', g.width, (width) => patch({ width }), {
+        min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'gear-width',
+        hint: 'Twice as wide carries twice the load. About ten times the module is usual.',
+      }),
+      selectField('Made of', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })), g.material,
+        (material) => patch({ material }), { key: 'gear-material', hint: materialOf(g.material).note }),
+      chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
+        value: cut.id, label: cut.label, title: cut.hint,
+      })), g.helix, (helix) => patch({ helix })),
+      el('p', { class: 'field__hint', text: TOOTH_CUTS[g.helix].hint }),
+      geometry.betaDeg && atLeast('advanced') ? sliderField('Slant', g.betaDeg, (betaDeg) => patch({ betaDeg }), {
+        min: 5, max: 45, step: 1, format: (v) => `${v}°${node ? ` ${handOf(state.train, node) > 0 ? 'right' : 'left'}-hand` : ''}`,
+        info: 'The helix angle. More slant runs quieter and pushes harder along the shaft.',
+      }) : null,
+    ], { key: 'make', group: 'gear' }),
 
-    section('Every dimension', [dimensionTable(geometry)], { key: 'dimensions', group: 'gear', level: 'advanced' }),
+    g.internal ? null : boreSection(g, bore, geometry, patch, !!node),
+
+    section('Every dimension', [dimensionTable(geometry, g.m)], { key: 'dimensions', group: 'gear', level: 'advanced' }),
 
     section('Export', [
       buttonRow([
@@ -194,6 +268,10 @@ export function render(ctx) {
 
   const measured = measuredToothThickness(gearOutline(geometry), geometry.r, geometry.z);
 
+  // The working is done on the tooth as seen from the end of the shaft, which
+  // for straight teeth is simply the tooth.
+  const m = geometry.m;
+  const alphaDeg = geometry.alphaDeg;
   explainHost.append(...explainStack([
     {
       level: 'simple',
@@ -204,13 +282,13 @@ export function render(ctx) {
       ],
       formula: 'd  = m · z            pitch diameter\np  = π · m            circular pitch — arc from one tooth to the next\nd_a = d + 2m          tip, one module above the pitch circle\nd_f = d − 2.5m        root, 1.25 modules below (the extra 0.25 is clearance)\nd_b = d · cos α       base circle',
       worked: [
-        `m = ${fmtNum(g.m, 4)} mm, z = ${g.z}, α = ${fmtNum(g.alphaDeg, 4)}°`,
+        `m = ${fmtNum(m, 4)} mm, z = ${g.z}, α = ${fmtNum(alphaDeg, 4)}°${geometry.betaDeg ? `   (the cutter's ${fmtNum(g.m, 4)} mm and ${fmtNum(g.alphaDeg, 4)}°, seen from the end)` : ''}`,
         '',
-        `d   = ${fmtNum(g.m, 4)} × ${g.z} = ${fmtMm(geometry.d, 6)}`,
-        `p   = π × ${fmtNum(g.m, 4)} = ${fmtMm(geometry.circularPitch, 6)}`,
+        `d   = ${fmtNum(m, 4)} × ${g.z} = ${fmtMm(geometry.d, 6)}`,
+        `p   = π × ${fmtNum(m, 4)} = ${fmtMm(geometry.circularPitch, 6)}`,
         `d_a = ${fmtMm(geometry.da, 6)}`,
         `d_f = ${fmtMm(geometry.df, 6)}`,
-        `d_b = ${fmtMm(geometry.d, 6)} × cos ${fmtDeg(g.alphaDeg, 4)} = ${fmtMm(geometry.db, 6)}`,
+        `d_b = ${fmtMm(geometry.d, 6)} × cos ${fmtDeg(alphaDeg, 4)} = ${fmtMm(geometry.db, 6)}`,
         '',
         `Whole depth ${fmtMm(geometry.wholeDepth, 5)}, tip clearance ${fmtMm(geometry.clearance, 4)}.`,
       ].join('\n'),
@@ -224,7 +302,7 @@ export function render(ctx) {
       ],
       formula: 'inv(α) = tan α − α\n\nHalf the tooth, measured from its centreline, at radius ρ:\n\n  φ(ρ) = s/(2r) + inv(α) − inv(α_ρ),   cos α_ρ = r_b/ρ\n\nThe tooth is a wedge: φ shrinks as ρ grows.',
       worked: [
-        `inv(${fmtDeg(g.alphaDeg, 4)}) = tan ${fmtNum(g.alphaDeg, 4)}° − ${fmtNum(g.alphaDeg * DEG, 6)} rad = ${fmtNum(involute(g.alphaDeg * DEG), 6)}`,
+        `inv(${fmtDeg(alphaDeg, 4)}) = tan ${fmtNum(alphaDeg, 4)}° − ${fmtNum(alphaDeg * DEG, 6)} rad = ${fmtNum(involute(alphaDeg * DEG), 6)}`,
         '',
         `On the pitch circle  (ρ = ${fmtMm(geometry.r, 5)}):  tooth ${fmtMm(geometry.toothThickness, 5)} wide`,
         `On the tip circle    (ρ = ${fmtMm(geometry.ra, 5)}):  tooth ${fmtMm(geometry.tipThickness, 5)} wide`,
@@ -242,19 +320,37 @@ export function render(ctx) {
       ],
       formula: 'z_min = 2·h_a / sin²α          fewest teeth before undercut\nx_min = h_a − z·sin²α / 2      the shift that just cures it\n\ns = m·(π/2 + 2·x·tan α)        tooth thickness, with shift',
       worked: [
-        `z_min = 2 / sin²(${fmtDeg(g.alphaDeg, 4)}) = ${fmtNum(minTeethNoUndercut(g.alphaDeg, 1), 6)} teeth`,
+        `z_min = ${fmtNum(2 * geometry.haCoef, 4)} / sin²(${fmtDeg(alphaDeg, 4)}) = ${fmtNum(geometry.zMin, 6)} teeth`,
         `this gear has ${g.z} → ${geometry.undercut ? 'undercut' : 'no undercut'}`,
         '',
-        `x_min = 1 − ${g.z} × sin²(${fmtDeg(g.alphaDeg, 4)}) / 2 = ${fmtNum(geometry.xMin, 5)}`,
-        `x set to ${fmtNum(g.x, 4)} → ${g.x >= geometry.xMin ? 'clear' : `${fmtNum(geometry.xMin - g.x, 4)} short`}`,
+        `x_min = ${fmtNum(geometry.haCoef, 4)} − ${g.z} × sin²(${fmtDeg(alphaDeg, 4)}) / 2 = ${fmtNum(geometry.xMin, 5)}`,
+        `x set to ${fmtNum(geometry.x, 4)} → ${geometry.x >= geometry.xMin ? 'clear' : `${fmtNum(geometry.xMin - geometry.x, 4)} short`}`,
         '',
-        `s = ${fmtNum(g.m, 4)} × (π/2 + 2 × ${fmtNum(g.x, 4)} × tan ${fmtDeg(g.alphaDeg, 4)}) = ${fmtMm(geometry.toothThickness, 6)}`,
+        `s = ${fmtNum(m, 4)} × (π/2 + 2 × ${fmtNum(geometry.x, 4)} × tan ${fmtDeg(alphaDeg, 4)}) = ${fmtMm(geometry.toothThickness, 6)}`,
         `space = ${fmtMm(geometry.spaceWidth, 6)}  (the two always add up to ${fmtMm(geometry.circularPitch, 6)})`,
       ].join('\n'),
     },
+    geometry.betaDeg ? helicalPanel(geometry, node?.name || 'This gear', meshForces(geometry, load?.load ?? capacity.torque)) : null,
   ]));
 
-  return null;
+  const fixed = g.boreType !== 'plain' && !g.internal;
+  const fix = (boreType) => patch({ boreType, boreSlotWidth: 0, boreSlotDepth: 0, boreCount: 0, boreMajor: 0 });
+  return {
+    touch: {
+      headline: `Ø${fmtNum(geometry.da, 4)} mm · ${g.z} teeth`,
+      anchor: drawing.querySelector('.gear'),
+      actions: [
+        node ? { label: '‹ Gear train', run: () => update((draft) => { draft.selectedId = node.id; draft.tool = 'train'; }) } : null,
+        { label: 'Teeth', sheet: 'gear' },
+        g.internal ? null : { label: 'Shaft hole', sheet: 'bore' },
+      ].filter(Boolean),
+      addTitle: 'Fix it to its shaft with',
+      adds: g.internal || fixed ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
+        label: t.label, note: t.hint, run: () => fix(t.id),
+      })),
+      remove: fixed ? { label: `Remove the ${BORE_TYPES[g.boreType].label.toLowerCase()}`, run: () => fix('plain') } : null,
+    },
+  };
 }
 
 /**
@@ -265,13 +361,13 @@ export function render(ctx) {
  * chosen from the bore size — right without being asked, and overridable when
  * the shaft in your hand disagrees with the standard.
  */
-function boreSection(g, bore, geometry, patch) {
+function boreSection(g, bore, geometry, patch, onShaft) {
   const key = keyForBore(g.bore);
   const spline = splineForBore(g.bore);
   const fields = [
     numberField('Bore diameter', g.bore, (value) => patch({ bore: value }), {
-      min: 0, max: 400, step: 1, unit: 'mm', key: 'bore-diameter',
-      hint: 'Zero leaves the gear solid.',
+      min: onShaft ? 1 : 0, max: 400, step: 1, unit: 'mm', key: 'bore-diameter',
+      hint: onShaft ? 'This is the shaft’s size, so every gear on the same shaft gets it.' : 'Zero leaves the gear solid.',
     }),
     chipField('Fixing', Object.values(BORE_TYPES).map((type) => ({
       value: type.id, label: type.label, title: type.hint,
@@ -332,9 +428,11 @@ function boreSection(g, bore, geometry, patch) {
   });
 }
 
-function dimensionTable(geometry) {
+function dimensionTable(geometry, m) {
+  const slanted = !!geometry.betaDeg;
   const rows = [
-    ['Pitch diameter', 'd = m·z', geometry.d],
+    ['Module', slanted ? 'of the cutter, m' : 'm', m],
+    ['Pitch diameter', slanted ? 'd = m·z / cos β' : 'd = m·z', geometry.d],
     ['Base diameter', 'd_b = d·cos α', geometry.db],
     ['Tip diameter', geometry.internal ? 'd_a = d − 2m' : 'd_a = d + 2m', geometry.da],
     ['Root diameter', geometry.internal ? 'd_f = d + 2.5m' : 'd_f = d − 2.5m', geometry.df],
@@ -342,8 +440,8 @@ function dimensionTable(geometry) {
     ['Dedendum', 'h_f = 1.25m', geometry.dedendum],
     ['Whole depth', 'h = h_a + h_f', geometry.wholeDepth],
     ['Tip clearance', 'c = 0.25m', geometry.clearance],
-    ['Circular pitch', 'p = π·m', geometry.circularPitch],
-    ['Base pitch', 'p_b = π·m·cos α', geometry.basePitch],
+    ['Circular pitch', slanted ? 'p = π·m / cos β' : 'p = π·m', geometry.circularPitch],
+    ['Base pitch', 'p_b = p·cos α', geometry.basePitch],
     ['Tooth thickness', 's, on the pitch circle', geometry.toothThickness],
     ['Space width', 'e = p − s', geometry.spaceWidth],
     ['Tip thickness', 's_a, on the tip circle', geometry.tipThickness],

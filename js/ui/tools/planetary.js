@@ -18,7 +18,7 @@ import {
 } from '../widgets.js';
 import { buildTrainScene } from '../gear-svg.js';
 import { explainStack } from '../explain.js';
-import { MODEL_VERSION, solveTrain } from '../../train.js';
+import { MODEL_VERSION, solveTrain, migrateTrain } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import {
@@ -65,11 +65,7 @@ export function render(ctx) {
 
   /* -- drawing --------------------------------------------------------- */
 
-  const scene = buildTrainScene(model, layout, result, {
-    zoom: state.view.zoom,
-    showPitch: state.view.showPitch,
-    showLabels: state.view.showLabels,
-  });
+  const scene = buildTrainScene(model, layout, result, ctx.drawing);
   stage.appendChild(scene.svg);
 
   /* -- numbers --------------------------------------------------------- */
@@ -171,6 +167,7 @@ export function render(ctx) {
     ], { key: 'torque', group: 'planetary', level: 'advanced' }),
 
     section('View', [
+      toggleField('Grid', state.view.showGrid, (value) => update((draft) => { draft.view.showGrid = value; })),
       sliderField('Zoom', state.view.zoom, (zoom) => update((draft) => { draft.view.zoom = zoom; }), {
         min: 0.4, max: 3, step: 0.1, format: (v) => `${Math.round(v * 100)}%`,
       }),
@@ -190,7 +187,8 @@ export function render(ctx) {
           phases: trainPhases(model, layout, result.speeds, 0), name: 'planetary', bore: 4,
         }), { small: true }),
         button('Open in the train designer', () => update((draft) => {
-          draft.train = planetaryModel(draft.planetary);
+          draft.train = migrateTrain(planetaryModel(draft.planetary));
+          draft.gearOf = null;
           draft.selectedId = 'p1';
           draft.tool = 'train';
         }), { small: true, primary: true }),
@@ -270,8 +268,26 @@ export function render(ctx) {
     },
   ]));
 
+  const more = counts.find((n) => n > p.planets && n <= 8 && neighbourClearance({ m: p.m, zSun: p.zSun, zPlanet: p.zPlanet, count: n }).ok);
+  const fewer = [...counts].reverse().find((n) => n < p.planets);
   return {
     frame: (seconds) => scene.apply(trainPhases(model, layout, result.speeds, seconds), result),
+    touch: {
+      headline: ratio ? `${MEMBER_LABEL[p.input]} in, ${MEMBER_LABEL[output].toLowerCase()} out · ${fmtRatio(ratio)}` : 'Hold one member to get a ratio',
+      // The labels stand outside the rim here, so it is those the buttons clear.
+      anchor: scene.svg.querySelector('.overlay'),
+      actions: [{ label: 'Teeth', sheet: 'teeth' }, { label: 'What drives, what is held', sheet: 'members' }],
+      addTitle: 'Add to this set',
+      // Only the numbers of planets that space out evenly and clear each other.
+      adds: more ? [{
+        label: more - p.planets === 1 ? 'One more planet' : `${more - p.planets} more planets`,
+        note: `${more} in all. They share the load; the ratio stays the same.`,
+        run: () => patch({ planets: more }),
+      }] : [],
+      remove: fewer ? {
+        label: `Go down to ${fewer} planet${fewer === 1 ? '' : 's'}`, run: () => patch({ planets: fewer }),
+      } : null,
+    },
   };
 }
 
