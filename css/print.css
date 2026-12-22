@@ -55,5 +55,15 @@
     margin-top: 6mm;
   }
 
+  /* The parts and upkeep sheet: that, and nothing else. js/ui/sheet.js */
+  html[data-print="sheet"] body > *:not(.sheet-print) { display: none !important; }
+  .sheet-print { display: block; font-size: 10pt; }
+  .sheet-print, .sheet-print * { color: #000 !important; background: none !important; }
+  .sheet-print h1 { font-size: 16pt; margin: 0; }
+  .sheet-print h2 { font-size: 12pt; margin: 6mm 0 2mm; }
+  .sheet-print .table-wrap { overflow: visible; }
+  .sheet-print .table td { white-space: normal; vertical-align: top; }
+  .sheet-print tr { break-inside: avoid; }
+
   @page { margin: 12mm; }
 }

@@ -30,6 +30,9 @@ import {
   widthOf, materialIdOf, handOf, canSprocket, shiftChain, setChain,
 } from '../../train.js';
 import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
+import { upkeepOf, howOften, SHOCK, OILS, OIL_TEMP } from '../../upkeep.js';
+import { partsList, toCsv } from '../../parts.js';
+import { printTables } from '../sheet.js';
 import { chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
 import {
   gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, fitTrain, fitScale, BEARING_LABEL,
@@ -42,7 +45,7 @@ import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode } fro
 import { trainPhases } from '../../phase.js';
 import { centreDistance, contactRatio } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
-import { fmtNum, fmtRatio, fmtDirection, reduceRatio } from '../../format.js';
+import { fmtNum, fmtRatio, fmtDirection, fmtHours, reduceRatio } from '../../format.js';
 import { downloadSvg, downloadPng, downloadTrainDxf, downloadParts, downloadAssembly, downloadBlob } from '../export.js';
 
 export const meta = { id: 'train', label: 'Gear train', short: 'Train', views: true };
@@ -52,10 +55,13 @@ export function render(ctx) {
   const model = state.train;
   const layout = layoutTrain(model);
   const result = solveTrain(model);
-  const list = bodies(model);
+  const turning = bodies(model);
   const box = gearboxOf(model, layout, result);
   const strength = trainStrength(model, result);
   const chains = model.nodes.filter((n) => n.link === 'chain').map((n) => chainReport(model, n, layout, result));
+
+  const upkeep = upkeepOf(model, box, result, chains);
+  const list = { parts: partsList(model, box, { chains, oil: upkeep.oil }), upkeep };
 
   const selectedId = nodeById(model, state.selectedId) ? state.selectedId : model.nodes[0]?.id;
   const selected = nodeById(model, selectedId);
@@ -143,7 +149,7 @@ export function render(ctx) {
       text: `${nameOf(model, clash.a)} and ${nameOf(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.`,
     });
   }
-  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...fitProblems(model, box));
+  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...upkeep.problems, ...fitProblems(model, box));
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
   /* -- the sidebar ----------------------------------------------------- */
@@ -159,14 +165,16 @@ export function render(ctx) {
     boxSection(model, box, update),
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
-    driveSection(model, list, result, selectedId, update),
+    driveSection(model, turning, result, selectedId, update),
+    upkeepSection(upkeep, update),
+    partsSection(list),
     viewSection(state, update, views),
     exportSection({ gears: () => drawGears(FILE).node, box: () => drawBox(FILE).node, parts, solid: shown.main === 'solid' }, model, layout, result, box),
   );
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack(explainPanels(model, layout, result, output, box, strength, selected, update, chains)));
+  explainHost.append(...explainStack([...explainPanels(model, layout, result, output, box, strength, selected, update, chains), ...upkeepPanels(upkeep)]));
 
   const shift = shiftTo(model, selectedId);
   return {
@@ -1013,6 +1021,84 @@ function viewSection(state, update, views) {
       info: 'Real speed would be a blur, so the animation is slowed. The ratios between the gears are exact whatever this is set to.',
     }) : null,
   ], { key: 'view', group: 'train' });
+}
+
+/** How it is used, what that asks of the oil, and what to do when. */
+function upkeepSection(upkeep, update) {
+  const { service, oil, wear, rows, year } = upkeep;
+  const set = (key) => (value) => update((draft) => { draft.train = { ...draft.train, service: { ...service, [key]: value } }; });
+  const choices = (from) => Object.entries(from).map(([value, { label, note }]) => ({ value, label, title: note }));
+  return section('Oil and upkeep', [
+    numberField('Runs', service.hoursPerDay, set('hoursPerDay'), { unit: 'h a day', min: 0.1, max: 24, step: 1, key: 'hours-day' }),
+    numberField('On', service.daysPerWeek, set('daysPerWeek'), { unit: 'days a week', min: 0.1, max: 7, step: 1, key: 'days-week' }),
+    chipField('The work is', choices(SHOCK), service.shock, set('shock'), { info: 'Knocks shorten a bearing’s life far more than you would think: a quarter more load halves it.' }),
+    chipField('Oil', choices(OILS), service.oil, set('oil')),
+    numberField('How hot the oil gets', service.temp, set('temp'), { unit: '°C', min: -40, max: 200, step: 5, key: 'oil-temp', info: `Up to ${OIL_TEMP} °C it lasts its full time. Every 10 °C above that halves it.` }),
+    atLeast('expert') ? numberField('First oil change after', service.firstChange, set('firstChange'), { unit: 'h', min: 0, max: 100000, step: 100, key: 'oil-first' }) : null,
+    atLeast('expert') ? numberField('Then every', service.change, set('change'), { unit: 'h', min: 1, max: 100000, step: 500, key: 'oil-change', info: 'For mineral oil that stays cool. The maker of your oil will have a better number: put it here.' }) : null,
+    oil ? el('dl', { class: 'dims' }, [
+      oil.viscosity ? ['Thickness', `ISO VG ${oil.viscosity}`] : null,
+      oil.fill ? ['Fill to', `${fmtNum(oil.fill.depth, 3)} mm deep`] : null,
+      oil.fill ? ['That is about', `${fmtNum(oil.fill.litres, 2)} litres`] : null,
+    ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])) : null,
+    el('ol', { class: 'steps-list' }, rows.map((row) => el('li', {}, [el('strong', { text: `${row.what}. ` }), `${howOften(row)}. `, el('span', { class: 'field__hint', text: row.why })]))),
+    ...wear.map((w) => el('p', { class: 'field__hint', text: `${w.small.name} and ${w.big.name}: ${w.text}` })),
+    el('p', { class: 'field__hint', text: `Counted over ${fmtNum(year, 3)} running hours a year. Bearing lives are worked out. The oil times are rules of thumb.` }),
+  ], { key: 'upkeep', group: 'train', level: 'advanced', info: 'A plan for looking after this gearbox: when to change the oil, when to look inside, and how long the bearings last.' });
+}
+
+const PART_COLUMNS = [
+  { key: 'nr', label: 'Nr', num: true }, { key: 'count', label: 'Count', num: true }, { key: 'name', label: 'Part' },
+  { key: 'size', label: 'Size' }, { key: 'material', label: 'Material' }, { key: 'how', label: 'Make or buy' },
+];
+
+function partsSection({ parts, upkeep }) {
+  const rows = parts.map((p) => ({ ...p, how: p.make ? 'Make' : 'Buy' }));
+  const plan = upkeep.rows.map((row) => ({ what: row.what, when: howOften(row), why: row.why }));
+  return section(`Parts list (${parts.reduce((n, p) => n + p.count, 0)})`, [
+    table([{ key: 'count', label: '×', num: true }, { key: 'name', label: 'Part' }, { key: 'size', label: 'Size' }], rows, { wrap: true }),
+    buttonRow([
+      button('Parts (CSV)', () => downloadBlob(new Blob([toCsv(PART_COLUMNS, rows)], { type: 'text/csv;charset=utf-8' }), 'gearbox-parts.csv'), { small: true, title: 'Opens in any spreadsheet' }),
+      button('Print parts and upkeep', () => printTables('Gearbox: parts and upkeep', [
+        { title: 'Parts', columns: PART_COLUMNS, rows },
+        {
+          title: 'Upkeep', columns: [{ key: 'what', label: 'What' }, { key: 'when', label: 'When' }, { key: 'why', label: 'Why' }], rows: plan,
+          note: `Counted over ${fmtNum(upkeep.year, 3)} running hours a year. Oil times and part sizes are a starting point: check them with whoever sells you the parts.`,
+        },
+      ]), { small: true }),
+    ]),
+  ], { key: 'parts', group: 'train', level: 'advanced', info: 'Everything there is to make or buy, with how many of each. Parts that are the same share a line.' });
+}
+
+function upkeepPanels({ service, oil, wear, bearings }) {
+  const pair = [...wear].sort((a, b) => b.stress - a.stress)[0];
+  const first = [...bearings].sort((a, b) => a.hours - b.hours)[0];
+  return [
+    {
+      level: 'advanced',
+      title: 'What wears out first',
+      plain: [
+        'Bearings do. A ball rolling over the same ring millions of times tires the steel until a flake comes off. Twice the load does not halve that life, it cuts it to an eighth.',
+        'Oil comes next. It keeps the teeth from touching at all, but it thins, burns and fills with fine metal. Teeth that are big enough for their load come last: they can run for as long as the machine does.',
+      ],
+      formula: 'L₁₀ = (C / P)³ million turns',
+      worked: [
+        ...bearings.map((b) => `${b.shaft.name}: ${b.hours === Infinity ? 'no load' : fmtHours(b.hours)}`),
+        ...(first && service.shock !== 'smooth' ? ['', `Knocks count as ${SHOCK[service.shock].factor} times the load, so life ÷ ${fmtNum(SHOCK[service.shock].factor ** 3, 3)}`] : []),
+        ...(oil ? ['', `Oil: every ${fmtHours(oil.hours)}${oil.byAge ? ', because it gets old before it is used up' : ''}`] : []),
+      ].join('\n'),
+    },
+    pair ? {
+      level: 'expert',
+      title: 'Why teeth pit',
+      plain: [
+        'Two teeth touch along a thin line, so the steel there is squeezed far harder than anywhere else in the gear. Pushed in and let go on every turn, it cracks just below the surface and a small crater drops out.',
+        'That is a different question from whether a tooth snaps off. Bigger teeth stop them snapping. Bigger or wider wheels, or harder steel, stop them pitting, which is why car gears have a hardened skin over a tough middle.',
+      ],
+      formula: 'σ_H = Z_E · Z_H · √( F / (b·d₁) · (u ± 1)/u )\n\n  Z_E  how much the materials give\n  Z_H  2.49 for a 20° tooth\n  u    teeth on the big one / teeth on the small one',
+      worked: `${pair.small.name} and ${pair.big.name}: ${fmtNum(pair.stress, 3)} MPa${pair.limit ? ` of about ${pair.limit}` : '. This material wears before it pits'}\n\nThe limits are indicative. A real design uses ISO 6336.`,
+    } : null,
+  ].filter(Boolean);
 }
 
 function exportSection(drawn, model, layout, result, box) {

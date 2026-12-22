@@ -520,7 +520,7 @@ function noticeGroup(items) {
 /* --------------------------------------------------------------- tables -- */
 
 /** A plain table. `columns` may mark a cell as numeric so it aligns on the decimal. */
-export function table(columns, rows, { onRowClick = null, selectedIndex = -1 } = {}) {
+export function table(columns, rows, { onRowClick = null, selectedIndex = -1, wrap = false } = {}) {
   const head = el('tr', {}, columns.map((column) => el('th', {
     class: column.num ? 'num' : null, text: column.label,
   })));
@@ -535,7 +535,7 @@ export function table(columns, rows, { onRowClick = null, selectedIndex = -1 } =
   }))));
 
   return el('div', { class: 'table-wrap' }, [
-    el('table', { class: 'table' }, [
+    el('table', { class: `table${wrap ? ' table--wrap' : ''}` }, [
       el('thead', {}, head),
       el('tbody', {}, body),
     ]),

@@ -16,6 +16,7 @@
 
 import { gearGeometry, centreDistance, meshProblems, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
+import { createService, migrateService } from './service.js';
 import { MATERIALS } from './strength.js';
 import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
 import { solveLinear } from './linalg.js';
@@ -122,6 +123,7 @@ export function createTrain() {
     // `base` is how far a shrink-wrapped box is carried down to stand on. Null is no base.
     box: { mode: 'rect', clearance: 10, wall: 6, base: null },
     fit: { length: 0, height: 0, width: 0 },
+    service: createService(),
     nextId: 3,
   };
 }
@@ -932,6 +934,7 @@ export function migrateTrain(incoming) {
       base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? incoming.box.base : null,
     },
     fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
+    service: migrateService(incoming.service),
     nextId: Number(incoming.nextId) || 1,
   };
 

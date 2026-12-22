@@ -19,17 +19,18 @@ import { gearGeometry, involute, tangentialForce, pitchLineVelocity, DEG } from 
 
 /**
  * Working (not breaking) stresses, MPa. Indicative. `sigma` is a tooth bending,
- * `crush` the side of a keyway being pushed on.
+ * `crush` the side of a keyway being pushed on, `contact` what the face of a tooth
+ * takes before it pits. `E` and `nu` are how it gives. No `contact`: it wears instead.
  */
 export const MATERIALS = {
-  steel: { id: 'steel', label: 'Steel (C45)', sigma: 140, crush: 100, note: 'The ordinary choice for a machined gear.' },
-  hardened: { id: 'hardened', label: 'Hardened steel', sigma: 300, crush: 100, note: 'Case-hardened. What car gearboxes use.' },
-  iron: { id: 'iron', label: 'Cast iron', sigma: 50, crush: 50, note: 'Quiet and cheap, but it hates shock.' },
-  bronze: { id: 'bronze', label: 'Bronze', sigma: 60, crush: 40, note: 'Runs well against steel.' },
-  aluminium: { id: 'aluminium', label: 'Aluminium (6082)', sigma: 60, crush: 40, note: 'Light. The teeth wear quickly.' },
-  pom: { id: 'pom', label: 'Acetal (POM)', sigma: 25, crush: 15, note: 'Runs dry and quiet, at light loads.' },
-  nylon: { id: 'nylon', label: 'Nylon', sigma: 20, crush: 10, note: 'Tough and forgiving. Swells when damp.' },
-  pla: { id: 'pla', label: '3D-printed PLA', sigma: 12, crush: 8, note: 'Layer direction matters more than this number does.' },
+  steel: { id: 'steel', label: 'Steel (C45)', sigma: 140, crush: 100, E: 206000, nu: 0.3, contact: 590, note: 'The ordinary choice for a machined gear.' },
+  hardened: { id: 'hardened', label: 'Hardened steel', sigma: 300, crush: 100, E: 206000, nu: 0.3, contact: 1500, note: 'Case-hardened. What car gearboxes use.' },
+  iron: { id: 'iron', label: 'Cast iron', sigma: 50, crush: 50, E: 118000, nu: 0.3, contact: 350, note: 'Quiet and cheap, but it hates shock.' },
+  bronze: { id: 'bronze', label: 'Bronze', sigma: 60, crush: 40, E: 105000, nu: 0.34, contact: 300, note: 'Runs well against steel.' },
+  aluminium: { id: 'aluminium', label: 'Aluminium (6082)', sigma: 60, crush: 40, E: 70000, nu: 0.33, note: 'Light. The teeth wear quickly.' },
+  pom: { id: 'pom', label: 'Acetal (POM)', sigma: 25, crush: 15, E: 2800, nu: 0.35, note: 'Runs dry and quiet, at light loads.' },
+  nylon: { id: 'nylon', label: 'Nylon', sigma: 20, crush: 10, E: 2000, nu: 0.4, note: 'Tough and forgiving. Swells when damp.' },
+  pla: { id: 'pla', label: '3D-printed PLA', sigma: 12, crush: 8, E: 3500, nu: 0.36, note: 'Layer direction matters more than this number does.' },
 };
 export const materialOf = (id) => MATERIALS[id] || MATERIALS.steel;
 

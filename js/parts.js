@@ -1,0 +1,88 @@
+/**
+ * Everything you have to make or buy, once each, with how many. Pure.
+ */
+
+import { nodeById, planetarySpec, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
+import { boreSpecOf } from './gearbox.js';
+import { materialOf } from './strength.js';
+import { partLabel, HOLD_LABEL } from './shaft.js';
+import { CHAINS } from './sprocket.js';
+import { TOOTH_CUTS } from './train.js';
+
+const mm = (value) => String(Number(Number(value).toFixed(1)));
+const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined' };
+
+export function partsList(model, box, { chains = [], oil = null } = {}) {
+  const rows = new Map();
+  const add = (kind, name, size, material, make, count = 1) => {
+    const key = [kind, size, material].join('|');
+    const row = rows.get(key);
+    if (!row) rows.set(key, { kind, names: [name], size, material, make, count });
+    else { row.count += count; if (!row.names.includes(name)) row.names.push(name); }
+  };
+
+  for (const { node, geometry } of box.gears) {
+    const shaft = box.shafts.find((s) => s.gearIds.includes(node.id));
+    const material = materialOf(materialIdOf(model, node)).label;
+    if (node.kind === 'planetary') {
+      const spec = planetarySpec(model, node);
+      const wheel = (z) => `module ${mm(spec.m)}, ${z} teeth, ${mm(widthOf(model, node))} mm wide`;
+      add('gear', 'Sun', wheel(spec.zSun), material, true);
+      add('gear', 'Planet', wheel(spec.zPlanet), material, true, spec.planets);
+      add('gear', 'Ring', `${wheel(spec.zRing)}, teeth inside`, material, true);
+      add('carrier', 'Carrier with pins', `for ${spec.planets} planets, ${mm((spec.m * (spec.zSun + spec.zPlanet)) / 2)} mm from the middle`, 'Steel', true);
+      continue;
+    }
+    const bore = geometry.internal ? null : boreSpecOf(node, shaft);
+    const hole = bore ? `, hole ${mm(bore.diameter)} mm${HOLE[bore.type] ?? ''}` : ', teeth inside';
+    if (node.chain) {
+      add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
+      continue;
+    }
+    const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
+    const shift = geometry.xn ? `, shift ${Number(geometry.xn.toFixed(3))}` : '';
+    const angle = geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : '';
+    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${mm(widthOf(model, node))} mm wide${slant}${shift}${angle}${hole}`, material, true);
+  }
+
+  for (const shaft of box.shafts) {
+    const { design } = shaft;
+    add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${Math.ceil(design.thickest)} mm bar`, 'Steel', true);
+    for (const part of design.parts) {
+      if (['gear', 'stop'].includes(part.kind)) continue;
+      const label = partLabel(part);
+      const [name, size] = part.kind === 'bearing' ? ['Ball bearing', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.B)} mm`]
+        : part.kind === 'ring' ? [HOLD_LABEL.ring, `for a ${mm(part.d)} mm shaft`]
+          : part.kind === 'screw' ? [label, `for a ${mm(design.steps[0].d)} mm end`]
+            : [label.split(' ')[0], `${label.split(' ').slice(1).join(' ')} mm`];
+      add(part.kind, name, size, 'Steel', part.kind === 'spacer');
+    }
+    for (const key of design.keys) add('key', 'Key', `${mm(key.width)} × ${mm(key.height)} × ${mm(key.length)} mm`, 'Steel', false, key.count);
+  }
+
+  for (const chain of chains) add('chain', `Chain, ${chain.front.name} to ${chain.rear.name}`, `${chain.size.label}, ${chain.links} links`, 'Steel', false);
+  for (const node of model.nodes.filter((n) => n.link === 'belt')) {
+    const [a, b] = chainEnds(model, node).map((n) => ({ n, g: geometryOf(model, n), at: box.gears.find((g) => g.id === n.id) }));
+    const away = Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y);
+    const length = 2 * away + (Math.PI * (a.g.d + b.g.d)) / 2 + (b.g.d - a.g.d) ** 2 / (4 * away);
+    add('belt', `Toothed belt, ${a.n.name} to ${b.n.name}`, `about ${Math.round(length)} mm round, ${Math.round(length / (Math.PI * a.g.m))} teeth, ${mm(Math.min(widthOf(model, a.n), widthOf(model, b.n)))} mm wide`, 'Rubber', false);
+  }
+  if (!box.open) add('box', 'Box and lid', `${['length', 'height', 'width'].map((k) => mm(box.size[k])).join(' × ')} mm outside, walls ${mm(box.wall)} mm`, 'Yours to choose', true);
+  if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
+  else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
+
+  const order = ['gear', 'carrier', 'shaft', 'bearing', 'key', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
+  return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
+}
+
+/** A comma-separated file. Names come from whoever wrote the project, so none may start a formula. */
+export function toCsv(columns, rows) {
+  const cell = (value) => {
+    const text = String(value ?? '');
+    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  // The mark at the front is what makes a spreadsheet read × and Ø properly.
+  return `\ufeff${[columns.map((c) => c.label), ...rows.map((row) => columns.map((c) => row[c.key]))].map((line) => line.map(cell).join(',')).join('\r\n')}\r\n`;
+}

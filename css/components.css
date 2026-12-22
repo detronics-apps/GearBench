@@ -321,6 +321,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   text-align: left;
   white-space: nowrap;
 }
+.table--wrap td { white-space: normal; vertical-align: top; padding-left: var(--space-2); padding-right: var(--space-2); }
 .table th {
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-faint);
@@ -631,6 +632,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 }
 .inset__next:hover { background: var(--panel-2); }
 .top-shaft { cursor: pointer; }
+
+.sheet-print { display: none; }
 
 /* The 3D view. Its own fingers, so the page must not take them. */
 canvas.solid { display: block; touch-action: none; cursor: grab; }
