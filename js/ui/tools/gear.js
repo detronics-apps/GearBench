@@ -32,7 +32,9 @@ export const meta = { id: 'gear', label: 'Single gear', short: 'Gear', views: tr
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
-  const node = nodeById(state.train, state.gearOf);
+  // A sprocket is cut to suit its chain, so there is nothing here to design.
+  const picked = nodeById(state.train, state.gearOf);
+  const node = picked?.chain ? null : picked;
   const solved = node ? solveTrain(state.train) : null;
   const g = node
     ? { series: state.gear.series, ...gearSettings(state.train, node.id, solved) }
@@ -157,7 +159,7 @@ export function render(ctx) {
     section('Which gear', [
       selectField('Working on', [
         { value: '', label: 'A gear of its own' },
-        ...state.train.nodes.filter((n) => n.kind === 'gear').map((n) => ({
+        ...state.train.nodes.filter((n) => n.kind === 'gear' && !n.chain).map((n) => ({
           value: n.id, label: `${n.name || n.id} (${n.z} teeth), from the gear train`,
         })),
       ], node?.id || '', (id) => update((draft) => {

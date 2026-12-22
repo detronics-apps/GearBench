@@ -12,6 +12,7 @@
  * down, so the renderer flips it; DXF does not, so the export does not.
  */
 
+import { sprocketOutline } from './sprocket.js';
 import { involute, involuteInverse } from './gearmath.js';
 
 const TAU = Math.PI * 2;
@@ -215,6 +216,7 @@ export function filletArc(geometry, rho, { steps = 6 } = {}) {
  * @param {number|null} [options.filletCoef] fillet radius in modules; null for none
  */
 export function gearOutline(geometry, options = {}) {
+  if (geometry.sprocket) return sprocketOutline(geometry, options);
   const {
     flankSteps = 14,
     tipSteps = 4,

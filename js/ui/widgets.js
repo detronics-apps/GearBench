@@ -547,7 +547,7 @@ export function table(columns, rows, { onRowClick = null, selectedIndex = -1 } =
 export const buttonRow = (buttons) => el('div', { class: 'btn-row' }, buttons);
 
 export function button(label, onClick, {
-  primary = false, small = false, danger = false, title = null, pressed = null, key = null,
+  primary = false, small = false, danger = false, title = null, pressed = null, key = null, disabled = false,
 } = {}) {
   return el('button', {
     class: `btn${primary ? ' btn-primary' : ''}${small ? ' btn-sm' : ''}${danger ? ' btn-danger' : ''}`,
@@ -556,6 +556,7 @@ export function button(label, onClick, {
     text: label,
     'aria-pressed': pressed === null ? null : String(pressed),
     'data-field': key,
+    disabled: disabled || null,
     on: { click: onClick },
   });
 }

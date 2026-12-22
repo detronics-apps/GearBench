@@ -19,7 +19,7 @@
 
 import {
   nodeById, geometryOf, gearSpec, widthOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
@@ -76,12 +76,7 @@ export function bearingFor(shaftD, series = 'standard', step = false) {
 
 /* -------------------------------------------------------------- shafts -- */
 
-/** The gear a shaft is named after: the first one hung on it. */
-export function shaftIdOf(model, nodeId) {
-  let node = nodeById(model, nodeId);
-  while (node?.parent && node.link === 'shaft') node = nodeById(model, node.parent);
-  return node?.id ?? null;
-}
+export { shaftIdOf };
 
 /**
  * Every shaft, with what it does and how big it is.
@@ -344,23 +339,32 @@ export function gearboxOf(model, layout, result = null) {
     })), { wall });
   }
 
+  // With no box there are no walls to add up: just the wheels and their shafts.
+  const open = box.mode === 'none';
+  if (open) {
+    Object.assign(outer, spanning(gears), {
+      z0: Math.min(...shafts.map((s) => s.z0)), z1: Math.max(...shafts.map((s) => s.z1)),
+    });
+  }
+
   // One blend for both lines keeps the wall the same thickness round every bend.
   const blend = clearance + wall + 2 * (clearance + wall);
   const round = (offset) => wrapOutline(circles.flat(), blend, offset);
   const skin = wrapped ? round(clearance + wall) : null;
   const flat = (rects, a, b) => rects.map((r) => ({ x0: r.x0, x1: r.x1, y0: r[`${a}0`], y1: r[`${b}1`] }));
   return {
-    ...box, gap, shafts, gears, rooms, outer,
+    ...box, gap, shafts, gears, rooms, outer, open,
     // Length along the train, height as seen from the side, width along the shafts.
     size: { length: outer.x1 - outer.x0, height: outer.y1 - outer.y0, width: outer.z1 - outer.z0 },
-    top: { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
-    side: wrapped
+    top: open ? NO_WALLS : { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
+    side: open ? NO_WALLS : wrapped
       ? { inner: round(clearance), outer: box.base === null ? skin : standOn(skin, outer.y0) }
       : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
     problems: boxProblems({ model, shafts, gears, clearance, wall }),
   };
 }
 
+const NO_WALLS = Object.freeze({ inner: [], outer: [] });
 const joined = (a, b) => (a.parent === b.id && a.link !== 'shaft') || (b.parent === a.id && b.link !== 'shaft');
 const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, z0: 0, z1: 0 });
 
@@ -372,12 +376,15 @@ const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y +
  */
 function bridges(model, set) {
   return set.flatMap((b) => {
-    const a = b.node.link === 'belt' && set.find((g) => g.id === b.node.parent);
+    const a = ['belt', 'chain'].includes(b.node.link) && set.find((g) => g.id === b.node.parent);
     if (!a) return [];
-    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (Math.min(a.r, b.r) * 0.12));
+    // A chain can be shifted, so leave room for it on the biggest pair.
+    const most = (g) => Math.max(g.r, ...sprocketsBeside(model, g.id).map((n) => geometryOf(model, n).ra));
+    const [ra, rb] = b.node.link === 'chain' ? [most(a), most(b)] : [a.r, b.r];
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (Math.min(ra, rb) * 0.12));
     return Array.from({ length: n - 1 }, (_, i) => {
       const t = (i + 1) / n;
-      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, r: a.r + (b.r - a.r) * t };
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, r: ra + (rb - ra) * t };
     });
   });
 }

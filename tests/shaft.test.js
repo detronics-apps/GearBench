@@ -145,7 +145,8 @@ test('teeth push each gear the way it turns, with the torque it carries', () => 
     const result = solveTrain(model);
     const box = boxOf(model);
     const loads = Object.values(shaftLoads(model, box, result)).flat();
-    for (const node of model.nodes.filter((n) => n.parent && n.link !== 'shaft')) {
+    // A belt or a chain pulls straight along the line between the shafts.
+    for (const node of model.nodes.filter((n) => ['mesh', 'internal'].includes(n.link))) {
       // The far end of the line: only one mesh, so it carries exactly that.
       if (model.nodes.some((n) => n.parent === node.id)) continue;
       const [l] = loads.filter((x) => x.gearId === node.id);

@@ -112,7 +112,7 @@ export function layShaft(shaft, gears, { wall }) {
 
   // Held at one end only, the gear has to go on from the other.
   const only = shaft.reach.top === shaft.reach.bottom ? null : shaft.reach.top ? 'top' : 'bottom';
-  const stop = STOPS.includes(set.stop) ? set.stop : only || 'top';
+  let stop = STOPS.includes(set.stop) ? set.stop : only || 'top';
   const edge = {
     top: shaft.reach.top ? shaft.z0 + inWall : first.z0,
     bottom: shaft.reach.bottom ? shaft.z1 - inWall : last.z1,
@@ -122,14 +122,16 @@ export function layShaft(shaft, gears, { wall }) {
   const beside = (side, w) => (side === 'top' ? { z0: first.z0 - w, z1: first.z0 } : { z0: last.z1, z1: last.z1 + w });
 
   let flange = null;
+  const crowded = stop !== 'none' && shaft.reach[stop] && room[stop] < 1.5;
+  if (crowded) {
+    problems.push({ level: 'warn', text: `${shaft.name}: there is only ${mm(Math.max(0, room[stop]))} between the bearing and the gear, which is too little for an end stop. Leave more gap beside the gears.` });
+    stop = 'none';
+  }
   if (stop !== 'none') {
     const D = Math.max(set.stopD || half(body * 1.3 + 1), body + 1);
     const wanted = set.stopW || Math.max(2, half(d * 0.2));
-    const w = shaft.reach[stop] ? Math.min(wanted, Math.max(0.5, room[stop] - 0.5)) : wanted;
+    const w = shaft.reach[stop] ? Math.min(wanted, room[stop] - 0.5) : wanted;
     flange = { kind: 'stop', side: stop, D, ...beside(stop, w) };
-    if (shaft.reach[stop] && room[stop] < 1.5) {
-      problems.push({ level: 'warn', text: `${shaft.name}: there is only ${mm(room[stop])} between the bearing and the gear, which is too little for an end stop. Leave more gap beside the gears.` });
-    }
   }
 
   const holdOn = (side) => {

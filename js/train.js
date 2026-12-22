@@ -17,6 +17,7 @@
 import { gearGeometry, centreDistance, meshProblems, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
 import { MATERIALS } from './strength.js';
+import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
 import { solveLinear } from './linalg.js';
 import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
@@ -63,6 +64,13 @@ export const LINKS = {
     short: 'Belt',
     summary: 'A timing belt between two pulleys. Keeps direction.',
     detail: 'A belt behaves like a very long internal mesh: n₂ = +n₁·z₁/z₂, same direction, and the centre distance is yours to choose rather than fixed by the tooth counts.',
+  },
+  chain: {
+    id: 'chain',
+    label: 'Chain',
+    short: 'Chain',
+    summary: 'A roller chain between two sprockets, as on a bicycle. Keeps direction.',
+    detail: 'One link goes over for every tooth on both wheels, so n₂ = +n₁·z₁/z₂, the same way round. It carries more than a belt and does not slip, but it is noisy, needs oil, and stretches as it wears.',
   },
 };
 
@@ -161,6 +169,7 @@ export function subtree(model, id) {
  * is stretched by 1/cos β, so the gear comes out bigger for the same cutter.
  */
 export function gearSpec(model, node) {
+  if (node.chain) return sprocketGeometry(node.chain, node.z);
   const mn = node.m ?? model.defaults.m;
   const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
   const xn = node.x ?? 0;
@@ -184,13 +193,105 @@ export function gearSpec(model, node) {
 
 export function geometryOf(model, node) {
   const spec = gearSpec(model, node);
+  if (spec.sprocket) return spec;
   const { mn, alphaN, xn, helix, betaDeg } = spec;
   return { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg };
 }
 
-export const widthOf = (model, node) =>
+export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : null) ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
 export const materialIdOf = (model, node) => node.material ?? model.defaults.material ?? 'steel';
+
+/** The gear a shaft is named after: the first one hung on it. */
+export function shaftIdOf(model, nodeId) {
+  let node = nodeById(model, nodeId);
+  while (node?.parent && node.link === 'shaft') node = nodeById(model, node.parent);
+  return node?.id ?? null;
+}
+
+/* --------------------------------------------------------------- chains -- */
+
+/** Links that are teeth of the ordinary kind, which a sprocket has not got. */
+const TOOTHED = ['mesh', 'internal', 'belt'];
+
+/** Could this be a sprocket? Not while anything meshes with it. */
+export const canSprocket = (model, node) => node?.kind === 'gear' && !TOOTHED.includes(node.link)
+  && !model.nodes.some((n) => n.parent === node.id && TOOTHED.includes(n.link));
+
+/** Every sprocket on the same shaft as this one, itself included. */
+export const sprocketsBeside = (model, id) => model.nodes.filter((n) => n.chain && shaftIdOf(model, n.id) === shaftIdOf(model, id));
+
+/**
+ * The two sprockets a chain is on just now.
+ *
+ * A chain joins two shafts. Which sprocket it runs on at each end can be
+ * changed without moving either shaft: that is all a derailleur does. Until
+ * somebody shifts it, it is on the two it was hung between.
+ */
+export function chainEnds(model, node) {
+  const parent = nodeById(model, node.parent);
+  const pick = (id, home) => (id && nodeById(model, id)?.chain && shaftIdOf(model, id) === shaftIdOf(model, home.id) ? nodeById(model, id) : home);
+  return node.link === 'chain' ? [pick(node.on?.[0], parent), pick(node.on?.[1], node)] : [parent, node];
+}
+
+/** Move a chain onto other sprockets of the same two shafts. */
+export function shiftChain(model, id, front, rear) {
+  const next = copy(model);
+  const node = nodeById(next, id);
+  if (node?.link !== 'chain') return model;
+  node.on = [front, rear];
+  return settleChains(next);
+}
+
+/** Change the chain size, for every sprocket the same chain could ever run on. */
+export function setChain(model, id, chain) {
+  if (!CHAINS[chain]) return model;
+  const next = copy(model);
+  const group = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const node of next.nodes) {
+      if (!node.chain || group.has(node.id)) continue;
+      const near = [...group].some((other) => shaftIdOf(next, other) === shaftIdOf(next, node.id)
+        || (node.link === 'chain' && node.parent === other) || (nodeById(next, other).link === 'chain' && nodeById(next, other).parent === node.id));
+      if (near) { group.add(node.id); grew = true; }
+    }
+  }
+  for (const node of next.nodes) if (group.has(node.id)) node.chain = chain;
+  return next;
+}
+
+/**
+ * Keep sprockets and gears apart. Changes `model`.
+ *
+ * A chain needs a sprocket at each end and teeth cannot run on one, so after any
+ * edit, and on anything loaded, this puts right whatever does not go together.
+ */
+function settleChains(model) {
+  for (const node of model.nodes) {
+    if (node.kind !== 'gear') continue;
+    const parent = nodeById(model, node.parent);
+    if (TOOTHED.includes(node.link) && parent?.chain) node.link = 'chain';
+    if (node.link === 'chain') {
+      if (parent && !parent.chain && !canSprocket(model, parent)) node.link = 'belt';
+      else {
+        const chain = parent.chain || node.chain || DEFAULT_CHAIN;
+        node.chain = chain;
+        parent.chain = chain;
+      }
+    }
+    if (TOOTHED.includes(node.link)) delete node.chain;
+    if (node.link !== 'chain') delete node.on;
+  }
+  // Only once every sprocket is known: is each chain still on two that exist?
+  for (const node of model.nodes) {
+    if (!node.on) continue;
+    const [front, rear] = chainEnds(model, node);
+    if (front.id === node.parent && rear.id === node.id) delete node.on;
+    else node.on = [front.id, rear.id];
+  }
+  return model;
+}
 
 /**
  * Which way the teeth slant: +1 right-hand, −1 left-hand.
@@ -243,7 +344,7 @@ const parentCut = (model, id) => {
 function matchParent(model, id) {
   const node = nodeById(model, id);
   const parent = node?.parent && nodeById(model, node.parent);
-  if (!parent || node.link === 'shaft' || parent.kind === 'planetary') return model;
+  if (!parent || node.link === 'shaft' || node.link === 'chain' || parent.kind === 'planetary') return model;
   return setGroup(model, id, Object.fromEntries(SHARED.map((key) => [key, parent[key]])));
 }
 
@@ -392,9 +493,10 @@ export function buildSystem(model) {
     const j = index.get(childBody);
     if (i === undefined || j === undefined) continue;
 
-    const zParent = teethOfBody(model, parent, parentBody);
-    const zChild = teethOfBody(model, node, childBody);
     const link = LINKS[node.link] ? node.link : 'shaft';
+    const [front, rear] = chainEnds(model, node);
+    const zParent = link === 'chain' ? front.z : teethOfBody(model, parent, parentBody);
+    const zChild = link === 'chain' ? rear.z : teethOfBody(model, node, childBody);
 
     const coefficients = row();
     if (link === 'shaft' || node.kind === 'planetary') {
@@ -579,7 +681,7 @@ export function trainProblems(model, solution) {
         text: `${node.name || node.id} has ${node.z} teeth. Below about 6 there is no usable tooth left after undercut.`,
       });
     }
-    if (!node.parent || node.link === 'shaft' || node.link === 'belt') continue;
+    if (!node.parent || ['shaft', 'belt', 'chain'].includes(node.link)) continue;
 
     const parent = nodeById(model, node.parent);
     if (!parent || parent.kind === 'planetary') continue;
@@ -597,6 +699,13 @@ export function trainProblems(model, solution) {
 const copy = (model) => JSON.parse(JSON.stringify(model));
 
 export function addGear(model, parentId, link, spec = {}) {
+  const host = nodeById(model, parentId);
+  if (link === 'chain' && !host?.chain) {
+    // A gear cannot carry a chain, so it gets a sprocket beside it on its shaft.
+    const { model: ready, id: sprocket } = addGear(model, parentId, 'shaft', { z: spec.z, chain: spec.chain ?? DEFAULT_CHAIN, name: spec.name });
+    return addGear(ready, sprocket, 'chain', spec);
+  }
+  const chain = link === 'chain' || (link === 'shaft' && spec.chain === undefined) ? host?.chain : spec.chain;
   const next = copy(model);
   const id = `g${next.nextId}`;
   next.nextId += 1;
@@ -608,13 +717,14 @@ export function addGear(model, parentId, link, spec = {}) {
     parent: parentId,
     link,
     angle: spec.angle ?? 0,
-    ...(link === 'belt' ? { distance: spec.distance ?? null } : {}),
+    ...(link === 'belt' || link === 'chain' ? { distance: spec.distance ?? null } : {}),
     ...(spec.m ? { m: spec.m } : {}),
     // A shaft does not force the teeth to match, but the same cut is the
     // likeliest wish, and it is one tap to change.
-    ...(link === 'shaft' && parentCut(model, parentId)),
+    ...(link === 'shaft' && !chain && parentCut(model, parentId)),
+    ...(chain ? { chain } : {}),
   });
-  return { model: spec.m ? next : matchParent(next, id), id };
+  return { model: settleChains(spec.m ? next : matchParent(next, id)), id };
 }
 
 export function addPlanetary(model, parentId, attach = 'none', spec = {}) {
@@ -651,7 +761,7 @@ export function removeNode(model, id) {
     if (doomed.has(key.split('.')[0])) delete next.drives[key];
   }
   for (const key of doomed) delete next.shafts?.[key];
-  return next;
+  return settleChains(next);
 }
 
 /** Every node hanging below `id`, itself included. */
@@ -693,7 +803,7 @@ export function setParent(model, id, parentId, link = null) {
     delete node.parentMember;
     node.link = LINKS[link] ? link : (LINKS[node.link] ? node.link : 'mesh');
   }
-  return matchParent(next, id);
+  return settleChains(matchParent(next, id));
 }
 
 export function updateNode(model, id, patch) {
@@ -702,7 +812,7 @@ export function updateNode(model, id, patch) {
   if (!node) return model;
   Object.assign(node, patch);
   if (node.kind === 'planetary') node.zRing = ringTeeth(node.zSun, node.zPlanet);
-  return patch.link ? matchParent(next, id) : next;
+  return settleChains(patch.link ? matchParent(next, id) : next);
 }
 
 /** Settings for one shaft, keyed by the gear it starts from (see gearbox.js). */
@@ -816,7 +926,7 @@ export function migrateTrain(incoming) {
     inputTorque: Number(incoming.inputTorque) || base.inputTorque,
     shafts: {},
     box: {
-      mode: incoming.box?.mode === 'wrap' ? 'wrap' : 'rect',
+      mode: ['wrap', 'none'].includes(incoming.box?.mode) ? incoming.box.mode : 'rect',
       clearance: positive(incoming.box?.clearance) || base.box.clearance,
       wall: positive(incoming.box?.wall) || base.box.wall,
       base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? incoming.box.base : null,
@@ -860,6 +970,8 @@ export function migrateTrain(incoming) {
       ...(raw.helix !== 'spur' && TOOTH_CUTS[raw.helix] ? { helix: raw.helix } : {}),
       ...(positive(raw.betaDeg) ? { betaDeg: Math.min(45, positive(raw.betaDeg)) } : {}),
       ...(raw.side === 'below' ? { side: 'below' } : {}),
+      ...(CHAINS[raw.chain] ? { chain: raw.chain } : {}),
+      ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
       ...(BORE_TYPES[raw.fix?.type] ? {
         fix: {
           type: raw.fix.type,
@@ -877,6 +989,7 @@ export function migrateTrain(incoming) {
       node.link = null;
     }
   }
+  settleChains(model);
 
   for (const [id, raw] of Object.entries(incoming.shafts || {})) {
     if (!raw || !model.nodes.some((n) => n.id === id)) continue;
@@ -961,6 +1074,50 @@ export const PRESETS = {
         { id: 'g3', kind: 'gear', name: 'Fast output', z: 27, parent: 'g1', link: 'mesh', angle: 180 },
       ],
       nextId: 4,
+    }),
+  },
+  bicycle: {
+    label: 'Bicycle gears',
+    hint: 'Two chainrings, three cogs, one chain. Shift it and watch the back wheel change speed.',
+    // Pedalled at an easy 60 rpm. No box: a bicycle has none.
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Big ring', z: 46, parent: null, link: null, angle: 0, chain: 'bike' },
+        { id: 'g2', kind: 'gear', name: 'Small ring', z: 30, parent: 'g1', link: 'shaft', angle: 0, chain: 'bike' },
+        { id: 'g3', kind: 'gear', name: 'Fast cog', z: 11, parent: 'g1', link: 'chain', angle: 0, distance: 420, chain: 'bike', on: ['g1', 'g4'] },
+        { id: 'g4', kind: 'gear', name: 'Middle cog', z: 17, parent: 'g3', link: 'shaft', angle: 0, chain: 'bike' },
+        { id: 'g5', kind: 'gear', name: 'Climbing cog', z: 28, parent: 'g4', link: 'shaft', angle: 0, chain: 'bike' },
+      ],
+      drives: { g1: 60 },
+      inputTorque: 40,
+      box: { mode: 'none', clearance: 6, wall: 16, base: null },
+      nextId: 6,
+    }),
+  },
+  chain: {
+    label: 'Chain drive',
+    hint: 'A small sprocket pulls a big one. Odd teeth on an even chain, so the wear goes round.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Motor', z: 17, parent: null, link: null, angle: 0, chain: '08B' },
+        { id: 'g2', kind: 'gear', name: 'Wheel', z: 45, parent: 'g1', link: 'chain', angle: 0, distance: 300, chain: '08B' },
+      ],
+      inputTorque: 10,
+      nextId: 3,
+    }),
+  },
+  belt: {
+    label: 'Belt drive',
+    hint: 'Two toothed pulleys and a belt. Quiet, clean and as far apart as you like.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Wheel', z: 60, parent: 'g1', link: 'belt', angle: 0, distance: 160 },
+      ],
+      nextId: 3,
     }),
   },
   hunting: {

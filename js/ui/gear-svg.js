@@ -20,7 +20,7 @@
 
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
-import { geometryOf, planetarySpec, nodeById } from '../train.js';
+import { geometryOf, planetarySpec, chainEnds } from '../train.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
@@ -186,13 +186,23 @@ export function directionArrow(radius, { colour = 'var(--text-dim)', width = 1.3
  * The tangent touches both pulleys at the same angle, α ± acos((r₁ − r₂)/d),
  * which is why a belt around unequal pulleys is not simply two parallel lines.
  */
-export function beltPath(ax, ay, ar, bx, by, br) {
+export function beltPath(ax, ay, ar, bx, by, br, round = false) {
   const dx = bx - ax;
   const dy = by - ay;
   const distance = Math.hypot(dx, dy);
   if (!(distance > Math.abs(ar - br))) return '';
   const alpha = Math.atan2(dy, dx);
   const beta = Math.acos(Math.max(-1, Math.min(1, (ar - br) / distance)));
+
+  if (round) {
+    // The whole loop, wrapped round both wheels, in the direction it runs when
+    // the first one turns anticlockwise.
+    const at = (x, y, r, a) => `${(x + r * Math.cos(a)).toFixed(2)} ${(y + r * Math.sin(a)).toFixed(2)}`;
+    const [up, down] = [alpha + beta, alpha - beta];
+    const big = beta > Math.PI / 2 ? 1 : 0;
+    return `M ${at(ax, ay, ar, up)} L ${at(bx, by, br, up)} A ${br.toFixed(2)} ${br.toFixed(2)} 0 ${big} 0 ${at(bx, by, br, down)} `
+      + `L ${at(ax, ay, ar, down)} A ${ar.toFixed(2)} ${ar.toFixed(2)} 0 ${1 - big} 0 ${at(ax, ay, ar, up)}`;
+  }
 
   const segments = [];
   for (const side of [1, -1]) {
@@ -370,19 +380,22 @@ export function buildTrainScene(model, layout, result, {
 
   const belts = svg('g', { class: 'belts' });
   const stack = svg('g', { class: 'planes' });
+  // A sprocket's teeth go between the plates, so a chain is drawn over its wheels.
+  const chains = svg('g', { class: 'chains', 'pointer-events': 'none' });
+  const running = [];
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
   if (box && showBox) root.appendChild(enclosurePath(box.side, px, py));
-  root.append(belts, stack, overlay);
+  root.append(belts, stack, chains, overlay);
 
   const drives = model.drives || {};
   const grounds = new Set(model.grounds || []);
   const parts = [];
 
-  // Lower planes first, so a compound stack reads as a stack.
-  const ordered = [...model.nodes].sort(
-    (a, b) => (layout.planes[a.id] ?? 0) - (layout.planes[b.id] ?? 0),
-  );
+  // Lower planes first, so a compound stack reads as a stack. A set of sprockets
+  // goes biggest first instead, or one big cog hides the ones you shift between.
+  const ordered = [...model.nodes].sort((a, b) => (a.chain && b.chain ? b.z - a.z
+    : (layout.planes[a.id] ?? 0) - (layout.planes[b.id] ?? 0)));
 
   for (const node of ordered) {
     const position = layout.positions[node.id];
@@ -424,18 +437,29 @@ export function buildTrainScene(model, layout, result, {
       label: node.name || node.id,
     });
 
-    if (node.link === 'belt') {
-      const parent = nodeById(model, node.parent);
-      const anchor = parent && layout.positions[parent.id];
+    if ((node.link === 'belt' || node.link === 'chain') && node.parent) {
+      const [front, rear] = chainEnds(model, node);
+      const anchor = layout.positions[front.id];
       if (anchor) {
-        belts.appendChild(svg('path', {
-          d: beltPath(
-            px(anchor.x), py(anchor.y), geometryOf(model, parent).r * scale,
-            px(position.x), py(position.y), geometry.r * scale,
-          ),
-          stroke: 'var(--text-faint)', 'stroke-width': 3, fill: 'none',
-          'stroke-linecap': 'round', opacity: '0.75',
-        }));
+        const ends = [
+          px(anchor.x), py(anchor.y), geometryOf(model, front).r * scale,
+          px(position.x), py(position.y), geometryOf(model, rear).r * scale,
+        ];
+        if (node.link === 'chain') {
+          const { pitch, roller } = geometryOf(model, rear);
+          const d = beltPath(...ends, true);
+          // Plates and rollers: a line of links with a dot at every pin.
+          const links = [
+            svg('path', { d, stroke: 'var(--text-dim)', 'stroke-width': Math.max(2, roller * 0.9 * scale), 'stroke-dasharray': `${(pitch * 0.86 * scale).toFixed(2)} ${(pitch * 0.14 * scale).toFixed(2)}`, fill: 'none', opacity: '0.45' }),
+            svg('path', { d, stroke: 'var(--text)', 'stroke-width': Math.max(1.2, roller * 0.45 * scale), 'stroke-dasharray': `0 ${(pitch * scale).toFixed(2)}`, 'stroke-linecap': 'round', fill: 'none', opacity: '0.7' }),
+          ];
+          chains.append(...links);
+          running.push({ links, key: front.id, r: geometryOf(model, front).r * scale, pitch: pitch * scale });
+        } else {
+          belts.appendChild(svg('path', {
+            d: beltPath(...ends), stroke: 'var(--text-faint)', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
+          }));
+        }
       }
     }
   }
@@ -501,6 +525,10 @@ export function buildTrainScene(model, layout, result, {
   if (!small) root.appendChild(scaleBar(scale, { x: 10, y: height - 22, grid: showGrid ? gridStep(scale) : 0 }));
 
   const apply = (phases, solved) => {
+    for (const { links, key, r, pitch } of running) {
+      const along = -((phases.angles?.[key] ?? 0) * r) % pitch;
+      for (const link of links) link.setAttribute('stroke-dashoffset', along.toFixed(2));
+    }
     for (const part of parts) {
       const angle = part.orbit
         ? phases.planets?.[part.setId]?.[part.planetIndex] ?? 0

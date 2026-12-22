@@ -13,7 +13,7 @@
 
 import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { handOf } from '../train.js';
+import { handOf, chainEnds } from '../train.js';
 import { DEG } from '../gearmath.js';
 
 const STUB = 24;          // how far a shaft is drawn sticking out, px
@@ -93,6 +93,18 @@ export function buildTopView(model, layout, box, {
     root.appendChild(holder);
   }
 
+  // Belts and chains run over the top of their wheels, straight from one to the
+  // other: shifted across, a chain visibly runs at a slant.
+  for (const node of model.nodes.filter((n) => n.link === 'belt' || n.link === 'chain')) {
+    const [a, b] = chainEnds(model, node).map((n) => box.gears.find((g) => g.id === n.id));
+    if (!a || !b) continue;
+    const line = { x1: px(a.x), x2: px(b.x), y1: pz((a.z0 + a.z1) / 2), y2: pz((b.z0 + b.z1) / 2), 'pointer-events': 'none' };
+    const wide = Math.max(2, Math.min(a.width, b.width) * scale * (node.link === 'chain' ? 1.6 : 0.8));
+    root.append(
+      svg('line', { ...line, stroke: 'var(--text-dim)', 'stroke-width': wide, opacity: '0.35' }),
+      ...(node.link === 'chain' ? [svg('line', { ...line, stroke: 'var(--text)', 'stroke-width': wide * 0.6, 'stroke-dasharray': `2 ${Math.max(2, a.geometry.pitch * scale - 2).toFixed(1)}`, opacity: '0.5' })] : []),
+    );
+  }
   root.append(...names);
 
   const apply = (phases) => {

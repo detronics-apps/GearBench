@@ -153,7 +153,7 @@ export function render(ctx) {
       gear.kind === 'gear' ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
         min: 6, max: 400, step: 1, integer: true, key: 'on-teeth',
       }) : null,
-      gear.kind === 'gear' ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
+      gear.kind === 'gear' && !gear.chain ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'on-width',
       }) : null,
       buttonRow([

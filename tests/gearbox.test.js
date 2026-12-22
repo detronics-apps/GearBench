@@ -130,6 +130,8 @@ test('three gears on one shaft sit side by side, and can go either side of the f
 
 test('scaling to fit lands on the size asked for, never over it', () => {
   for (const preset of Object.values(PRESETS)) {
+    // Sprockets come in the size their chain does.
+    if (preset.build().nodes.some((n) => n.chain)) continue;
     for (const mode of ['rect', 'wrap']) {
       const model = { ...preset.build(), box: { mode, clearance: 8, wall: 6, base: mode === 'wrap' ? 12 : null } };
       for (const fit of [{ length: 100, height: 0, width: 0 }, { length: 100, height: 50, width: 0 }, { length: 0, height: 0, width: 30 }]) {

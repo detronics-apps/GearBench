@@ -9,7 +9,7 @@
  * Forces are in newtons on the shaft, x and y as in js/layout.js, z along it.
  */
 
-import { nodeById, geometryOf, handOf, stepsFromInput } from './train.js';
+import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds } from './train.js';
 import { meshForces } from './strength.js';
 
 /** How much a belt or chain pulls its shafts together, for each newton it drives with. */
@@ -29,7 +29,7 @@ export function shaftLoads(model, box, result) {
   for (const node of model.nodes) {
     const parent = node.parent && nodeById(model, node.parent);
     if (!parent || node.link === 'shaft' || node.kind === 'planetary' || parent.kind === 'planetary') continue;
-    const [a, b] = (steps[parent.id] ?? 0) <= (steps[node.id] ?? 0) ? [parent, node] : [node, parent];
+    const [a, b] = (steps[parent.id] ?? 0) <= (steps[node.id] ?? 0) ? chainEnds(model, node) : chainEnds(model, node).reverse();
     const [driver, follower] = [gearAt(a.id), gearAt(b.id)];
     const torque = Math.abs(body(b.id)?.torque ?? NaN);
     if (!Number.isFinite(torque) || !driver || !follower) continue;

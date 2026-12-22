@@ -15,7 +15,7 @@
 
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById } from './train.js';
+import { geometryOf, gearSpec, planetarySpec, nodeById, sprocketsBeside } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -35,12 +35,14 @@ export function linkDistance(model, node) {
   const childGeometry = geometryOf(model, node);
   const m = gearSpec(model, parent).m;
 
-  if (node.link === 'belt') {
+  if (node.link === 'belt' || node.link === 'chain') {
     const wanted = Number(node.distance);
-    const minimum = parentGeometry.ra + childGeometry.ra + 2 * m;
+    // A chain has to clear every sprocket on both shafts, whichever pair it is on.
+    const most = (n, own) => Math.max(own.ra, ...(n.chain ? sprocketsBeside(model, n.id).map((s) => geometryOf(model, s).ra) : []));
+    const minimum = most(parent, parentGeometry) + most(node, childGeometry) + 2 * m;
     return Number.isFinite(wanted) && wanted > 0
       ? Math.max(minimum, wanted)
-      : defaultBeltDistance(parentGeometry, childGeometry);
+      : Math.max(minimum, defaultBeltDistance(parentGeometry, childGeometry));
   }
   return centreDistance({ m, z1: parent.z, z2: node.z, internal: node.link === 'internal' });
 }

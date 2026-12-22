@@ -25,8 +25,10 @@ import {
   nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, reparentOptions, setGroup, updateShaft, scaleTrain,
-  widthOf, materialIdOf, handOf,
+  widthOf, materialIdOf, handOf, canSprocket, shiftChain, setChain,
 } from '../../train.js';
+import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
+import { chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
 import {
   gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
@@ -51,6 +53,7 @@ export function render(ctx) {
   const list = bodies(model);
   const box = gearboxOf(model, layout, result);
   const strength = trainStrength(model, result);
+  const chains = model.nodes.filter((n) => n.link === 'chain').map((n) => chainReport(model, n, layout, result));
 
   const selectedId = nodeById(model, state.selectedId) ? state.selectedId : model.nodes[0]?.id;
   const selected = nodeById(model, selectedId);
@@ -106,8 +109,8 @@ export function render(ctx) {
       note: `N·m from ${fmtNum(model.inputTorque, 3)} N·m in`,
       info: 'Lossless: power in equals power out, so torque rises exactly as speed falls. Real gears lose 1–3% per stage. Valid while this shaft is the only one taking power out.',
     }),
-    stat('Gearbox', ['length', 'height', 'width'].map((key) => Math.round(box.size[key])).join('×'), {
-      note: `mm outside · ${countGears(model)} gears on ${box.shafts.length} shafts`,
+    stat(box.open ? 'Overall' : 'Gearbox', ['length', 'height', 'width'].map((key) => Math.round(box.size[key])).join('×'), {
+      note: `mm ${box.open ? 'over everything' : 'outside'} · ${countGears(model)} gears on ${box.shafts.length} shafts`,
       info: 'Length along the train, height as seen from the side, and width along the shafts. Outside the walls, not counting the shaft ends that stick out.',
     }),
     strength.maxInputTorque ? stat('Can take', fmtNum(strength.maxInputTorque, 3), {
@@ -125,7 +128,7 @@ export function render(ctx) {
       text: `${nameOf(model, clash.a)} and ${nameOf(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.`,
     });
   }
-  problems.push(...box.problems, ...loadProblems(model, strength), ...fitProblems(model, box));
+  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...fitProblems(model, box));
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
   /* -- the sidebar ----------------------------------------------------- */
@@ -134,6 +137,7 @@ export function render(ctx) {
     presetSection(model, update),
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
+    chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, selectedId)), update) : null,
     selected ? selectedSection(model, selected, result, update) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
     addSection(model, selectedId, update),
@@ -147,8 +151,9 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack(explainPanels(model, layout, result, output, box, strength, selected, update)));
+  explainHost.append(...explainStack(explainPanels(model, layout, result, output, box, strength, selected, update, chains)));
 
+  const shift = shiftTo(model, selectedId);
   return {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
     // What Interactive hangs on the drawing. Every action opens a section that
@@ -161,10 +166,12 @@ export function render(ctx) {
       swings: (id) => { const n = nodeById(model, id); return !!n?.parent && n.link !== 'shaft'; },
       actions: selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
+        shift ? { label: 'Chain here', run: () => update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }) } : null,
         { label: 'Shaft', sheet: 'shaft' },
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft ? { label: 'Design', run: () => designShaft(update, shaft.id) }
-          : selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
+          : selected.chain ? { label: 'Chain', sheet: 'chain' }
+            : selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, selectedId)}`,
       adds: Object.values(LINKS).filter((link) => canAdd(selected, link)).map((link) => ({
@@ -182,7 +189,8 @@ export function render(ctx) {
 export const FILE = { width: 860, height: 516, small: false, canvas: false };
 
 const mm0 = (value) => fmtNum(Math.round(value * 10) / 10, 5);
-const canAdd = (node, link) => !!node && (node.kind !== 'planetary' || link.id === 'shaft');
+const canAdd = (node, link) => !!node && (node.kind === 'planetary' ? link.id === 'shaft'
+  : !node.chain || link.id === 'chain' || link.id === 'shaft');
 
 function addTo(update, parentId, link) {
   update((draft) => {
@@ -234,7 +242,8 @@ function fitProblems(model, box) {
   const names = { length: 'long', height: 'high', width: 'wide' };
   return Object.keys(names).filter((key) => model.fit?.[key] > 0 && box.size[key] > model.fit[key] * 1.0001).map((key) => ({
     level: 'warn',
-    text: `The gearbox is ${mm0(box.size[key])} mm ${names[key]} and you asked for ${mm0(model.fit[key])}. Press “Scale to fit” under Gearbox.`,
+    text: `The gearbox is ${mm0(box.size[key])} mm ${names[key]} and you asked for ${mm0(model.fit[key])}. ${model.nodes.some((n) => n.chain)
+      ? 'Chains come in fixed sizes, so sprockets do not scale: use a smaller chain or fewer teeth, or move the shafts closer.' : 'Press “Scale to fit” under Gearbox.'}`,
   }));
 }
 
@@ -248,7 +257,12 @@ function fitProblems(model, box) {
  */
 function dimensionList(model, node) {
   const g = geometryOf(model, node);
-  const rows = [
+  const rows = g.sprocket ? [
+    ['Pitch Ø', g.d, 'the circle the pins of the chain sit on'],
+    ['Tip Ø', g.da, 'the blank you start from'],
+    ['Root Ø', g.df, 'the bottom of the gaps the rollers sit in'],
+    ['Thickness', widthOf(model, node), 'it has to go between the plates of the chain'],
+  ] : [
     ['Pitch Ø', g.d, g.betaDeg ? 'd = m·z / cos β, where the gears actually roll on each other' : 'd = m·z, where the gears actually roll on each other'],
     ['Tip Ø', g.da, g.internal ? 'the smallest hole' : 'the blank you start from'],
     ['Root Ø', g.df, 'the bottom of the tooth space'],
@@ -555,6 +569,36 @@ function shaftRow(model, result, bodyId, label, update) {
   ]);
 }
 
+/** The chain: which wheels it is on, everything it could be shifted to, and its length. */
+function chainSection(model, chain, update) {
+  const { node, front, rear, ratios } = chain;
+  const shift = (x) => update((draft) => { draft.train = shiftChain(draft.train, node.id, x.front, x.rear); });
+  const at = ratios.findIndex((x) => x.now);
+  return section('Chain', [
+    chain.shifts ? buttonRow([
+      button('Easier', () => shift(ratios[at - 1]), { small: true, disabled: at <= 0, key: 'chain-down', title: 'Slower at the back, and less effort' }),
+      button('Faster', () => shift(ratios[at + 1]), { small: true, disabled: at >= ratios.length - 1, key: 'chain-up', title: 'Faster at the back, and more effort' }),
+    ]) : null,
+    el('p', { class: 'field__hint', text: `On ${front.name} (${front.z}) and ${rear.name} (${rear.z}): one turn in gives ${fmtNum(front.z / rear.z, 3)} turns out.` }),
+    chain.shifts ? table([
+      { key: 'pair', label: 'Front / back' }, { key: 'turns', label: 'Turns out', num: true }, { key: 'like', label: '' },
+    ], ratios.map((x) => ({ pair: `${x.zFront} / ${x.zRear}`, turns: fmtNum(x.turns, 3), like: x.like ? `about the same as ${x.like}` : '' })), {
+      onRowClick: (_, i) => shift(ratios[i]), selectedIndex: at,
+    }) : el('p', { class: 'field__hint', text: 'Add another sprocket on either shaft and you can shift the chain between them.' }),
+    selectField('Chain size', Object.values(CHAINS).map((c) => ({ value: c.id, label: c.label })), node.chain, (value) => update((draft) => {
+      draft.train = setChain(draft.train, node.id, value);
+    }), { key: 'chain-size', hint: `${fmtNum(chain.size.p, 5)} mm from pin to pin. Every sprocket on it changes too.` }),
+    el('dl', { class: 'dims' }, [
+      ['Length', `${chain.links} links`],
+      ['Just tight at', `${fmtNum(chain.taut, 4)} mm apart`],
+      ['Shafts are now', `${fmtNum(chain.distance, 4)} mm apart`],
+      atLeast('advanced') && chain.pull !== null ? ['Pull in the chain', `${fmtNum(chain.pull, 3)} N`] : null,
+      atLeast('advanced') && chain.margin ? ['Breaks at', `${fmtNum(chain.margin, 2)} times that`] : null,
+    ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
+    chain.shifts ? el('p', { class: 'field__hint', text: 'Long enough for the two biggest wheels. On the smaller ones a sprung arm, the derailleur, takes up the slack.' }) : null,
+  ], { key: 'chain', group: 'train', info: 'Click a row to move the chain there. You can also select a sprocket in the drawing.' });
+}
+
 function selectedSection(model, node, result, update) {
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
@@ -591,8 +635,15 @@ function selectedSection(model, node, result, update) {
     fields.push(
       numberField('Teeth', node.z, (z) => patch({ z }), {
         min: 6, max: 300, step: 1, integer: true,
-        info: 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
+        info: node.chain ? 'One link of the chain goes over for every tooth.' : 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
       }),
+      canSprocket(model, node) && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
+        { value: 'gear', label: 'A gear' }, { value: 'chain', label: 'A chain' },
+      ], node.chain ? 'chain' : 'gear', (value) => patch({ chain: value === 'chain' ? parent?.chain ?? DEFAULT_CHAIN : undefined }), {
+        info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain. It cannot mesh with a gear.',
+      }) : null,
+    );
+    if (!node.chain) fields.push(
       chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), node.helix || 'spur', (helix) => update((draft) => {
@@ -638,7 +689,7 @@ function selectedSection(model, node, result, update) {
     }
 
     if (!isSet && parent.kind !== 'planetary') {
-      fields.push(chipField('Attached by', Object.values(LINKS).map((link) => ({
+      fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => canAdd(parent, link) && (link.id !== 'chain' || parent.chain)).map((link) => ({
         value: link.id, label: link.label, title: link.summary,
       })), node.link, (value) => patch({ link: value }), {
         info: 'How this gear takes its drive from the one before it.',
@@ -666,17 +717,17 @@ function selectedSection(model, node, result, update) {
         info: 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
       }));
     }
-    if (node.link === 'belt') {
-      fields.push(numberField('Belt centre distance', node.distance ?? 0, (distance) => patch({ distance }), {
+    if (node.link === 'belt' || node.link === 'chain') {
+      fields.push(numberField(node.link === 'belt' ? 'Belt centre distance' : 'Distance between the shafts', node.distance ?? 0, (distance) => patch({ distance }), {
         min: 0, max: 2000, step: 5, unit: 'mm',
-        hint: 'Zero picks a sensible distance automatically. A belt is the one link where the distance is free.',
+        hint: 'Zero picks a sensible distance automatically. With a belt or a chain the distance is yours to choose.',
       }));
     }
   }
 
   if (!isSet) {
     fields.push(dimensionList(model, node));
-    fields.push(buttonRow([
+    if (!node.chain) fields.push(buttonRow([
       button('Design this gear on its own', () => designGear(update, node.id), {
         small: true, primary: true, key: 'design-gear',
         title: 'Open it in the Single gear tab to set its shaft hole, key or spline. The train keeps every change.',
@@ -784,6 +835,7 @@ function boxSection(model, box, update) {
     chipField('Box shape', [
       { value: 'rect', label: 'Rectangle', title: 'One plain box round everything' },
       { value: 'wrap', label: 'Shrink-wrap', title: 'Follows the round of every gear, with the same gap all round' },
+      { value: 'none', label: 'No box', title: 'Just the gears and their shafts, as on a bicycle' },
     ], box.mode, (mode) => set('box', { mode }), {
       info: 'A rectangle is easier to machine. Shrink-wrap follows the gears with one even wall and no sharp corners, so it is lighter and prints well.',
     }),
@@ -970,8 +1022,8 @@ function exportSection(drawn, model, layout, result, box) {
 
 /* ------------------------------------------------------------ teaching -- */
 
-function explainPanels(model, layout, result, output, box, strength, selected, update) {
-  const panels = [];
+function explainPanels(model, layout, result, output, box, strength, selected, update, chains) {
+  const panels = chains.length ? chainPanels(chains.find((c) => c.node === chainOf(model, selected?.id)), result) : [];
   const firstMesh = model.nodes.find((node) => node.link === 'mesh' || node.link === 'internal');
   const parent = firstMesh ? nodeById(model, firstMesh.parent) : null;
 
@@ -1146,6 +1198,54 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
 }
 
 /** Why teeth are slanted. Shared with the Single gear tab. */
+function chainPanels(chain, result) {
+  const { front, rear, size, distance, links, ripple } = chain;
+  const [n1, n2] = [result.speeds[front.id] ?? 0, result.speeds[rear.id] ?? 0];
+  const small = Math.min(front.z, rear.z);
+  return [
+    {
+      level: 'simple',
+      title: 'How a chain changes speed',
+      plain: [
+        'Every link that goes over the front wheel has to go over the back one too. So in the time the front turns once, the chain moves on by as many links as the front has teeth, and the back turns by that many of its own.',
+        'Both wheels turn the same way, unlike two gears that touch. And because the chain does not care how far apart they are, you can move it to other wheels on the same two shafts. That is all shifting gears on a bicycle is.',
+      ],
+      formula: 'n₂ = n₁ · z₁ / z₂',
+      worked: `${front.name}: ${front.z} teeth at ${fmtNum(n1, 4)} rpm\n${rear.name}: ${rear.z} teeth\n\nn₂ = ${fmtNum(n1, 4)} × ${front.z} / ${rear.z} = ${fmtNum(n2, 4)} rpm`,
+    },
+    chain.shifts ? {
+      level: 'simple',
+      title: 'Why a six-speed is not really six speeds',
+      plain: [
+        `${chain.ratios.length} combinations are not ${chain.ratios.length} different speeds. Some pairs come out nearly the same, so a rider only ever uses the ones that are different enough to feel.`,
+        'Engineers choose the tooth counts so that the steps are even: each gear the same percentage faster than the one before, not the same number of turns.',
+      ],
+      formula: 'step = this ratio / the one below it − 1',
+      worked: chain.ratios.map((x, i) => `${x.zFront}/${x.zRear}`.padEnd(8) + fmtNum(x.turns, 3).padStart(6) + (i ? `   +${Math.round((x.turns / chain.ratios[i - 1].turns - 1) * 100)}%` : '') + (x.like ? '   nearly the same' : '')).join('\n'),
+    } : null,
+    {
+      level: 'advanced',
+      title: 'How long the chain has to be',
+      plain: [
+        'A chain is made of an inner link, an outer link, an inner link and so on, so it can only be joined up with an even number of them. The distance you want hardly ever fits that exactly.',
+        'So you round up to the next even number and move one shaft until the chain is just tight. That is why motors on chain drives sit on slots, and why the back wheel of a single-speed bicycle can slide.',
+      ],
+      formula: 'L = 2C/p + (z₁ + z₂)/2 + ((z₂ − z₁)/2π)² · p/C',
+      worked: `p = ${fmtNum(size.p, 5)} mm, C = ${fmtNum(distance, 4)} mm${chain.shifts ? ', on the two biggest wheels' : ''}\nRounded up to an even number: ${links} links\nJust tight at C = ${fmtNum(chain.taut, 5)} mm`,
+    },
+    {
+      level: 'expert',
+      title: 'Why a small sprocket jerks',
+      plain: [
+        'A chain does not bend round a circle. It lies on the wheel in straight pieces, so to the chain the wheel is a polygon. As each corner comes round the chain is lifted and dropped, and its speed goes up and down with it.',
+        'With few teeth the corners are sharp and the chain jerks, hums and wears. This is worked out for the drawing as a steady speed: the ripple is real but it averages out over each tooth.',
+      ],
+      formula: 'ripple = 1 − cos(180° / z)\npitch Ø = p / sin(180° / z)',
+      worked: `z = ${small}: 1 − cos(${fmtNum(180 / small, 4)}°) = ${fmtNum(ripple * 100, 3)}% up and down, ${small} times a turn\nz = 17: ${fmtNum((1 - Math.cos(Math.PI / 17)) * 100, 3)}%\n\nPitch Ø of the smaller one: ${fmtNum(chainPitchDiameter(size.p, small), 5)} mm${chain.margin ? `\nPull ${fmtNum(chain.pull, 3)} N, breaks at ${size.breaking} N: ${fmtNum(chain.margin, 2)} times, and ${CHAIN_MARGIN} is the least you want.` : ''}`,
+    },
+  ].filter(Boolean);
+}
+
 export function helicalPanel(spec, name, forces) {
   return {
     level: 'simple',
