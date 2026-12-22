@@ -503,7 +503,7 @@ export function gearSettings(model, nodeId, result = null) {
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
     boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter,
     width: widthOf(model, node), material: materialIdOf(model, node),
-    helix: spec.helix, betaDeg: node.betaDeg ?? 20,
+    helix: spec.helix, betaDeg: node.betaDeg ?? 20, backlash: model.defaults.backlash || 0,
   };
 }
 
@@ -522,6 +522,7 @@ export function applyGearSettings(model, nodeId, values) {
     };
   }
   if (Object.keys(own).length) next = updateNode(next, nodeId, own);
+  if ('backlash' in values) next = { ...next, defaults: { ...next.defaults, backlash: values.backlash } };
   if ('bore' in values) next = updateShaft(next, shaftIdOf(next, nodeId), { d: values.bore });
   return next;
 }
@@ -530,7 +531,7 @@ export function applyGearSettings(model, nodeId, values) {
 export function soloTrain(g) {
   return {
     version: MODEL_VERSION,
-    defaults: { m: g.m, alphaDeg: g.alphaDeg, width: g.width, material: g.material },
+    defaults: { m: g.m, alphaDeg: g.alphaDeg, width: g.width, material: g.material, backlash: g.backlash || 0 },
     nodes: [{
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg,

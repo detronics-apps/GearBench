@@ -623,7 +623,7 @@ function planetaryParts(model, node, layout, ctx, host) {
    * screen pixels because that is what keeps them legible at any zoom, and the
    * scene adds matching padding so nothing lands outside the viewBox.
    */
-  const ringGeometry = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, internal: true });
+  const ringGeometry = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true });
   const rimPx = rimRadius(ringGeometry) * scale;
 
   add(ringGeometry, `${node.id}.ring`, {
@@ -655,7 +655,7 @@ function planetaryParts(model, node, layout, ctx, host) {
     labelOffset: { x: 0, y: rimPx + CONCENTRIC_LABEL_GAP + 4 },
   });
 
-  const planetGeometry = gearGeometry({ m: spec.m, z: spec.zPlanet, alphaDeg: spec.alphaDeg });
+  const planetGeometry = gearGeometry({ m: spec.m, z: spec.zPlanet, alphaDeg: spec.alphaDeg, play: spec.play });
   (layout.planets[node.id] || []).forEach((planet, index) => {
     const holder = add(planetGeometry, `${node.id}.planet`, {
       label: index === 0 ? `${name} planet` : '',
@@ -672,7 +672,7 @@ function planetaryParts(model, node, layout, ctx, host) {
   });
 
   add(
-    gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg }),
+    gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg, play: spec.play }),
     `${node.id}.sun`,
     { label: `${name} sun` },
   );

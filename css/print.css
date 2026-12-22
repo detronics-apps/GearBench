@@ -15,6 +15,7 @@
   .info,
   .info__bubble,
   .toast,
+  .unlock,
   .modal-backdrop { display: none !important; }
 
   html, body { height: auto; background: #fff; color: #000; }

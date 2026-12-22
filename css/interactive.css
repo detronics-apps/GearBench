@@ -53,6 +53,7 @@
     left: calc(var(--space-2) + env(safe-area-inset-left, 0px));
   }
   html[data-interactive] .toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  html[data-interactive] .unlock { left: var(--space-2); bottom: calc(68px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 76px); }
 }
 
 .stage-ui__cluster { position: absolute; display: flex; gap: var(--space-2); pointer-events: auto; z-index: 2; }

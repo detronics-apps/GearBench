@@ -10,6 +10,7 @@
 import { el } from './dom.js';
 import { normalOf } from '../solid.js';
 import { poseOf } from '../assembly.js';
+import { note } from './moments.js';
 
 const VERT = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 view; uniform vec4 pose; uniform vec2 spin; varying vec3 vn; varying vec3 vp;
 void main() {
@@ -230,6 +231,7 @@ function listen() {
     paint();
   });
   const up = (event) => {
+    if (moved > 30) note('orbit');
     if (!down.delete(event.pointerId) || moved > 6 || event.type === 'pointercancel' || !scene.onPick) return;
     const part = partAt(event);
     if (part) scene.onPick(part);

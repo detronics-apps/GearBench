@@ -48,6 +48,7 @@ export function render(ctx) {
   }));
 
   stage.append(el('div', { class: 'guide' }, [
+    el('div', { class: 'btn-row' }, [el('button', { class: 'btn btn-sm', type: 'button', text: 'Things to find →', 'data-field': 'guide-find', on: { click: () => update((draft) => { draft.tool = 'find'; }) } })]),
     el('div', { class: 'guide__searchbar' }, [
       search,
       query ? el('button', {

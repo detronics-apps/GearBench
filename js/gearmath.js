@@ -63,6 +63,7 @@ export function minProfileShift(z, alphaDeg = 20, haCoef = 1) {
  * @param {number} [spec.alphaDeg] pressure angle, degrees
  * @param {number} [spec.x]     profile shift coefficient
  * @param {boolean} [spec.internal] true for a ring gear (teeth pointing inward)
+ * @param {number} [spec.play]  the gap two mating teeth leave each other, mm. Each gives up half.
  */
 export function gearGeometry(spec) {
   const {
@@ -72,6 +73,7 @@ export function gearGeometry(spec) {
     haCoef = BASIC_RACK.haCoef,
     hfCoef = BASIC_RACK.hfCoef,
     internal = false,
+    play = 0,
   } = spec;
 
   const alphaRad = alphaDeg * DEG;
@@ -88,7 +90,8 @@ export function gearGeometry(spec) {
 
   // Arc thickness of the tooth on the pitch circle. A positive shift fattens
   // an external tooth and thins an internal one.
-  const s = m * (Math.PI / 2 + (internal ? -1 : 1) * 2 * x * Math.tan(alphaRad));
+  const s = m * (Math.PI / 2 + (internal ? -1 : 1) * 2 * x * Math.tan(alphaRad))
+    - Math.min(Math.max(0, play), m * 0.6) / 2;
   const halfAngleAtPitch = s / (2 * r);
 
   // Thickness where the flank runs out, at the tip of an external tooth.

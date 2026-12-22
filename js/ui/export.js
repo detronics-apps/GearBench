@@ -11,6 +11,7 @@ import { gearOutline, rimRadius } from '../involute.js';
 import { stlBinary, placed, onBed } from '../solid.js';
 import { printList, poseOf } from '../assembly.js';
 import { zip } from '../zip.js';
+import { note } from './moments.js';
 import { shareLink, projectJson, loadProject } from '../state.js';
 
 /**
@@ -72,12 +73,14 @@ export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference =
     dxfFilename([name, `m${Number((geometry.mn ?? geometry.m).toFixed(3))}`, `z${geometry.z}`]),
   );
   toast('DXF saved');
+  note('export');
 }
 
 /** One bare shaft at 1:1, with its key slots. */
 export function downloadShaftDxf(design, name = 'shaft') {
   download(new Blob([dxfDocument(shaftEntities(design))], { type: 'application/dxf' }), dxfFilename([name, `${Number(design.length.toFixed(1))}mm`]));
   toast('DXF saved');
+  note('export');
 }
 
 export function downloadBlob(blob, name) {
@@ -85,7 +88,7 @@ export function downloadBlob(blob, name) {
   toast('Saved');
 }
 
-const stlBlob = (bytes) => new Blob([bytes], { type: 'model/stl' });
+const stlBlob = (bytes) => { note('export'); return new Blob([bytes], { type: 'model/stl' }); };
 
 /** One part, standing on the bed. */
 export function downloadStl(part, name) {
@@ -99,6 +102,7 @@ export function downloadParts(parts, name) {
     bytes: stlBinary(onBed(part.build(true), part.flip), part.name),
   }));
   if (!files.length) { toast('Nothing to export yet'); return; }
+  note('export');
   downloadBlob(new Blob([zip(files)], { type: 'application/zip' }), `${safeName(name)}-parts.zip`);
 }
 
@@ -119,11 +123,13 @@ export function downloadTrainDxf(model, layout, {
   }
   download(new Blob([dxfDocument(entities)], { type: 'application/dxf' }), dxfFilename([name]));
   toast('DXF saved');
+  note('export');
 }
 
 /** Copy the share link, falling back to a prompt where the clipboard is blocked. */
 export async function copyLink() {
   const link = shareLink();
+  note('share');
   try {
     await navigator.clipboard.writeText(link);
     toast('Link copied — it reopens this exact bench');

@@ -96,7 +96,8 @@
   border-radius: var(--radius);
 }
 .segmented__btn {
-  flex: 1 1 0; min-width: 0;
+  /* Share the row by how long the word is: seven equal shares wrap the longest. */
+  flex: 1 1 auto; min-width: 0;
   font: inherit; font-weight: 600;
   padding: 7px var(--space-2);
   border: 1px solid transparent;
@@ -761,3 +762,38 @@ svg.is-zoomed { cursor: grab; touch-action: none; }
   .guide__cat { min-width: 0; }
   .guide__item .section__title { flex-wrap: wrap; }
 }
+
+/* --- Things to find ------------------------------------------------------ */
+
+.guide__title { margin: 0; font-size: 20px; }
+.link-list { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.link-list .linkish { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+
+.found { display: flex; flex-direction: column; gap: var(--space-3); }
+.found__count { margin: 0; font-size: 12px; color: var(--text-faint); }
+.found__bar { height: 6px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
+.found__bar-fill { height: 100%; background: var(--accent-strong); }
+.found__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--space-3); }
+.found__item { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.found__item.is-found { border-color: var(--accent-strong); }
+.found__name { margin: 0; font-size: 14px; font-weight: 600; }
+.found__item:not(.is-found) .found__name { color: var(--text-faint); font-weight: 400; font-style: italic; }
+.found__text { margin: var(--space-1) 0 0; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
+
+/* The card. Where toasts are, and as easy to put away. */
+.unlock {
+  position: fixed; left: var(--space-4); bottom: var(--space-4); z-index: 390;
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  width: min(360px, calc(100vw - 2 * var(--space-4))); padding: var(--space-3);
+  border: 1px solid var(--accent-strong); border-left-width: 3px; border-radius: var(--radius);
+  background: var(--panel); box-shadow: var(--shadow-lg);
+}
+/* Two things to read never sit on top of each other. */
+body:has(> .unlock) > .toast { bottom: auto; top: 72px; }
+.unlock__body { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.unlock__body > span { display: block; }
+.unlock__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-strong); }
+.unlock__name { margin-top: 2px; font-weight: 600; }
+.unlock__what { margin-top: var(--space-1); font-size: 13px; line-height: 1.5; color: var(--text-dim); }
+.unlock__close { flex: 0 0 auto; width: 44px; height: 44px; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0; border: 0; background: none; color: var(--text-dim); font-size: 14px; cursor: pointer; }
+.unlock__close:hover { color: var(--text); }

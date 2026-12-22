@@ -164,18 +164,18 @@ export function trainEntities(model, layout, {
 
     if (node.kind === 'planetary') {
       const spec = planetarySpec(model, node);
-      const ring = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, internal: true });
+      const ring = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true });
       entities.push(...gearEntities(ring, gearOutline(ring, { flankSteps: steps }), {
         cx: centre.x, cy: centre.y, angle: phases?.angles?.[`${node.id}.ring`] || 0,
         reference, rim: rimRadius(ring),
       }));
 
-      const sun = gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg });
+      const sun = gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg, play: spec.play });
       entities.push(...gearEntities(sun, gearOutline(sun, { flankSteps: steps }), {
         cx: centre.x, cy: centre.y, angle: phases?.angles?.[`${node.id}.sun`] || 0, reference, bore,
       }));
 
-      const planet = gearGeometry({ m: spec.m, z: spec.zPlanet, alphaDeg: spec.alphaDeg });
+      const planet = gearGeometry({ m: spec.m, z: spec.zPlanet, alphaDeg: spec.alphaDeg, play: spec.play });
       const planetOutline = gearOutline(planet, { flankSteps: steps });
       (layout.planets[node.id] || []).forEach((position, index) => {
         entities.push(...gearEntities(planet, planetOutline, {

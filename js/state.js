@@ -18,13 +18,14 @@
 import { createTrain, createShaft, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { MATERIALS } from './strength.js';
+import { cleanFound } from './finds.js';
 import { VIEWS, INSETS, pickViews } from './views.js';
 import { shaftIdOf } from './gearbox.js';
 
 const KEY = 'gear-bench';
 export const STATE_VERSION = 3;
 
-export const TOOLS = ['train', 'gear', 'shaft', 'planetary', 'ratio', 'guide'];
+export const TOOLS = ['train', 'gear', 'shaft', 'planetary', 'ratio', 'find', 'guide'];
 
 export const defaults = () => ({
   version: STATE_VERSION,
@@ -39,6 +40,8 @@ export const defaults = () => ({
   shaftGear: 'g1',
 
   train: createTrain(),
+  // The reader's own train, while an example from a lesson stands in its place.
+  kept: null,
 
   // A shaft of its own is a train with one shaft in it.
   shaft: createShaft(),
@@ -71,6 +74,7 @@ export const defaults = () => ({
     material: 'steel',
     helix: 'spur',
     betaDeg: DEFAULT_HELIX_DEG,
+    backlash: 0,
   },
 
   ratio: {
@@ -113,6 +117,9 @@ export const defaults = () => ({
     guideQuery: '',
     guideCategory: 'all',
     quickStartSeen: false,
+    // What the reader has found, and when. Theirs, not the design's: it stays
+    // through a reset and never travels in a file or a link.
+    found: {},
   },
 });
 
@@ -140,6 +147,7 @@ export function migrate(incoming) {
     shaftGear: typeof incoming.shaftGear === 'string' ? incoming.shaftGear : base.shaftGear,
 
     train,
+    kept: incoming.kept?.train ? { train: migrateTrain(incoming.kept.train), selectedId: String(incoming.kept.selectedId ?? 'g1') } : null,
     shaft: loneShaft(incoming.shaft),
 
     planetary: {
@@ -172,6 +180,7 @@ export function migrate(incoming) {
       material: oneOf(incoming.gear?.material, Object.keys(MATERIALS), base.gear.material),
       helix: oneOf(incoming.gear?.helix, Object.keys(TOOTH_CUTS), base.gear.helix),
       betaDeg: Math.max(5, Math.min(45, number(incoming.gear?.betaDeg, base.gear.betaDeg))),
+      backlash: Math.max(0, Math.min(2, number(incoming.gear?.backlash, base.gear.backlash))),
     },
 
     ratio: {
@@ -202,6 +211,7 @@ export function migrate(incoming) {
         ? incoming.ui.guideCategory : base.ui.guideCategory,
       locked: sectionFlags(incoming.ui?.locked),
       quickStartSeen: bool(incoming.ui?.quickStartSeen, base.ui.quickStartSeen),
+      found: cleanFound(incoming.ui?.found),
     },
   };
 }
@@ -245,7 +255,7 @@ export function load() {
   }
 
   Object.assign(state, migrate(shared || stored));
-  if (shared) state.ui.layout = migrate(stored).ui.layout;
+  if (shared) mine(migrate(stored).ui);
   return state;
 }
 
@@ -261,10 +271,12 @@ export function saveSoon() {
 }
 
 /**
- * The state as it leaves this device. The layout stays behind: a link made on a
- * phone should not open somebody's desktop in the phone's layout.
+ * The state as it leaves this device. What belongs to the reader stays behind: a
+ * link made on a phone should not open somebody's desktop in the phone's layout,
+ * and what one person found is still there for the next one to find.
  */
-export const portable = (from) => ({ ...from, ui: { ...from.ui, layout: null } });
+export const portable = (from) => ({ ...from, kept: null, ui: { ...from.ui, layout: null, found: {} } });
+const mine = ({ layout, found }) => { state.ui.layout = layout; state.ui.found = found; };
 
 /** A link that reopens this exact bench. The fragment never leaves the browser. */
 export function shareLink() {
@@ -280,15 +292,15 @@ export function projectJson() {
 /** Read a project file back, tolerating both the wrapper and a bare state. */
 export function loadProject(text) {
   const parsed = JSON.parse(text);
-  const { layout } = state.ui;
+  const { ui } = state;
   Object.assign(state, migrate(parsed?.state ?? parsed));
-  state.ui.layout = layout;
+  mine(ui);
   return state;
 }
 
 export function reset() {
-  const { layout } = state.ui;
+  const { ui } = state;
   Object.assign(state, defaults());
-  state.ui.layout = layout;
+  mine(ui);
   return state;
 }

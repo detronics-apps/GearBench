@@ -109,7 +109,8 @@ export const PLANET_ATTACH = {
 export function createTrain() {
   return {
     version: MODEL_VERSION,
-    defaults: { m: 2, alphaDeg: 20, width: 20, material: 'steel' },
+    // `backlash` is the play between two teeth. It belongs to how the gears are made, so it never scales.
+    defaults: { m: 2, alphaDeg: 20, width: 20, material: 'steel', backlash: 0 },
     nodes: [
       // 18 teeth, not 12: below about 17 a 20° gear undercuts, and the first
       // screen anyone sees must not open on a complaint.
@@ -176,7 +177,7 @@ export function gearSpec(model, node) {
   const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
   const xn = node.x ?? 0;
   const helix = TOOTH_CUTS[node.helix] ? node.helix : 'spur';
-  const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix };
+  const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix, play: model.defaults.backlash || 0 };
   if (helix === 'spur') return { ...base, m: mn, alphaDeg: alphaN, x: xn, betaDeg: 0 };
 
   const betaDeg = node.betaDeg ?? DEFAULT_HELIX_DEG;
@@ -921,6 +922,7 @@ export function migrateTrain(incoming) {
       // Before v4 a gear had no thickness. Ten modules is the usual proportion.
       width: positive(incoming.defaults?.width) || 10 * (positive(incoming.defaults?.m) || base.defaults.m),
       material: MATERIALS[incoming.defaults?.material] ? incoming.defaults.material : base.defaults.material,
+      backlash: Math.min(2, positive(incoming.defaults?.backlash)),
     },
     nodes: [],
     drives: {},
@@ -1014,6 +1016,22 @@ export function migrateTrain(incoming) {
   const maxId = Math.max(0, ...model.nodes.map((n) => Number(String(n.id).slice(1)) || 0));
   model.nextId = Math.max(model.nextId, maxId + 1);
   return model;
+}
+
+/**
+ * The shaft whose numbers the readout shows.
+ *
+ * The selected gear, by preference — but a held ring is nobody's output, and
+ * neither is a planet's own spin, so a turning shaft wins over a stationary
+ * one. Otherwise the reading for a planetary set would be a permanent dash.
+ */
+export function outputOf(result, selectedId = null) {
+  const turning = (body) => Number.isFinite(body.rpm) && Math.abs(body.rpm) > 1e-9;
+  const usable = result.bodies.filter((body) => body.id !== result.referenceId && body.member !== 'planet');
+
+  const mine = usable.filter((body) => body.nodeId === selectedId);
+  return mine.find(turning) || mine[0]
+    || [...usable].reverse().find(turning) || usable[usable.length - 1] || null;
 }
 
 /** A worked example per link type, for the teaching panel and the presets. */

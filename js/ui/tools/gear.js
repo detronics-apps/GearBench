@@ -16,7 +16,7 @@ import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
-import { helicalPanel, FILE } from './train.js';
+import { helicalPanel, playField, FILE } from './train.js';
 import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
@@ -259,6 +259,7 @@ export function render(ctx) {
         min: 5, max: 45, step: 1, format: (v) => `${v}°${node ? ` ${handOf(state.train, node) > 0 ? 'right' : 'left'}-hand` : ''}`,
         info: 'The helix angle. More slant runs quieter and pushes harder along the shaft.',
       }) : null,
+      atLeast('advanced') ? playField(g.backlash, (backlash) => patch({ backlash })) : null,
     ], { key: 'make', group: 'gear' }),
 
     g.internal ? null : boreSection(g, bore, geometry, patch, !!node),

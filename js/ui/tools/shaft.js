@@ -14,6 +14,7 @@ import {
 import { buildTopView } from '../top-view.js';
 import { buildShaftView } from '../shaft-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
 import { FILE, shaftSizeFields } from './train.js';
@@ -128,13 +129,13 @@ export function render(ctx) {
   }), m));
   const hung = childrenOf(model, gearId).length;
   const removable = gear.link === 'shaft';
-  const addOne = () => update((draft) => {
+  const addOne = () => { note('add'); update((draft) => {
     const key = own ? 'shaft' : 'train';
     const last = shaft.gearIds[shaft.gearIds.length - 1];
     const { model: next, id } = addGear(draft[key], last, 'shaft', { z: 20, fix: nodeById(model, last).fix });
     draft[key] = next;
     draft[own ? 'shaftGear' : 'selectedId'] = id;
-  });
+  }); };
   const removeOne = () => update((draft) => {
     const key = own ? 'shaft' : 'train';
     draft[key] = removeNode(draft[key], gearId);

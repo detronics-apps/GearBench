@@ -27,10 +27,12 @@ import {
   nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, reparentOptions, setGroup, updateShaft, scaleTrain,
-  widthOf, materialIdOf, handOf, canSprocket, shiftChain, setChain,
+  widthOf, materialIdOf, handOf, canSprocket, outputOf, shiftChain, setChain,
 } from '../../train.js';
 import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
 import { upkeepOf, howOften, SHOCK, OILS, OIL_TEMP } from '../../upkeep.js';
+import { note } from '../moments.js';
+import { keptRow } from './find.js';
 import { partsList, toCsv } from '../../parts.js';
 import { printTables } from '../sheet.js';
 import { chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
@@ -106,7 +108,7 @@ export function render(ctx) {
 
   /* -- the numbers ----------------------------------------------------- */
 
-  const output = pickOutput(result, selectedId);
+  const output = outputOf(result, selectedId);
   const reference = result.bodies.find((b) => b.id === result.referenceId);
 
   readout.append(...[
@@ -150,12 +152,13 @@ export function render(ctx) {
     });
   }
   problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...upkeep.problems, ...fitProblems(model, box));
+  if (state.kept) problems.push({ level: 'info', text: 'This is an example from a lesson. Your own train is kept, and “Start from” puts it back.' });
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
   /* -- the sidebar ----------------------------------------------------- */
 
   sidebar.append(
-    presetSection(model, update),
+    presetSection(model, update, state.kept),
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, selectedId)), update) : null,
@@ -189,7 +192,7 @@ export function render(ctx) {
       swings: (id) => { const n = nodeById(model, id); return !!n?.parent && n.link !== 'shaft'; },
       actions: selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
-        shift ? { label: 'Chain here', run: () => update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }) } : null,
+        shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
         { label: 'Shaft', sheet: 'shaft' },
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft ? { label: 'Design', run: () => designShaft(update, shaft.id) }
@@ -216,6 +219,7 @@ const canAdd = (node, link) => !!node && (node.kind === 'planetary' ? link.id ==
   : !node.chain || link.id === 'chain' || link.id === 'shaft');
 
 function addTo(update, parentId, link) {
+  note('add');
   update((draft) => {
     const parent = nodeById(draft.train, parentId);
     const { model, id } = addGear(draft.train, parentId, link, {
@@ -428,6 +432,7 @@ function onPointerMove(event) {
   const angle = Math.round(snapAngle(angleTowards(anchor, point), event.shiftKey ? 0 : 5) * 10) / 10;
   const node = nodeById(live.model, drag.nodeId);
   if (node && Number(node.angle) === angle) return;
+  note('swing');
   live.update((draft) => {
     draft.train = updateNode(draft.train, drag.nodeId, { angle });
   });
@@ -451,9 +456,10 @@ if (typeof window !== 'undefined') {
  * unchosen. The moment anything is edited the match breaks and no chip is
  * pressed, which is the honest state: it is your design now, not the preset.
  */
-function presetSection(model, update) {
+function presetSection(model, update, kept) {
   const matches = (preset) => JSON.stringify(preset.build()) === JSON.stringify(model);
   return section('Start from', [
+    kept ? keptRow(update) : null,
     el('div', { class: 'chipset' }, Object.entries(PRESETS).map(([id, preset]) => el('button', {
       class: 'chip', type: 'button', title: preset.hint, text: preset.label,
       'data-field': `preset:${id}`,
@@ -470,6 +476,13 @@ function presetSection(model, update) {
     }))),
   ], { key: 'presets', group: 'train', info: 'Worked examples. Each one is a real arrangement you can then pull apart.' });
 }
+
+/** The gap between two teeth: drawn, exported and printed, and never part of a ratio. */
+export const playField = (value, onChange) => numberField('Play between teeth', value || 0, onChange, {
+  unit: 'mm', min: 0, max: 2, step: 0.05, key: 'backlash',
+  hint: 'Zero draws a perfect fit. For printing, try 0.2. For cut metal, about a twentieth of the module.',
+  info: 'Every tooth is made a little thinner, so two of them never jam. Without play there is no room for oil, for heat, or for a tooth that came out slightly fat.',
+});
 
 function trainDefaults(model, update) {
   const snapped = nearestModule(model.defaults.m, 'I');
@@ -498,6 +511,7 @@ function trainDefaults(model, update) {
     }), {
       info: 'The angle the tooth flanks push at. Steeper means a stronger tooth and fewer teeth before undercut, at the cost of more force trying to shove the shafts apart.',
     }),
+    playField(model.defaults.backlash, (backlash) => update((draft) => { draft.train = { ...draft.train, defaults: { ...draft.train.defaults, backlash } }; })),
   ], { key: 'defaults', group: 'train', level: 'advanced' });
 }
 
@@ -595,7 +609,7 @@ function shaftRow(model, result, bodyId, label, update) {
 /** The chain: which wheels it is on, everything it could be shifted to, and its length. */
 function chainSection(model, chain, update) {
   const { node, front, rear, ratios } = chain;
-  const shift = (x) => update((draft) => { draft.train = shiftChain(draft.train, node.id, x.front, x.rear); });
+  const shift = (x) => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, node.id, x.front, x.rear); }); };
   const at = ratios.findIndex((x) => x.now);
   return section('Chain', [
     chain.shifts ? buttonRow([
@@ -1394,21 +1408,6 @@ function nameOf(model, nodeId) {
   return node?.name || nodeId;
 }
 
-/**
- * The shaft whose numbers the readout shows.
- *
- * The selected gear, by preference — but a held ring is nobody's output, and
- * neither is a planet's own spin, so a turning shaft wins over a stationary
- * one. Otherwise the reading for a planetary set would be a permanent dash.
- */
-function pickOutput(result, selectedId) {
-  const turning = (body) => Number.isFinite(body.rpm) && Math.abs(body.rpm) > 1e-9;
-  const usable = result.bodies.filter((body) => body.id !== result.referenceId && body.member !== 'planet');
-
-  const mine = usable.filter((body) => body.nodeId === selectedId);
-  return mine.find(turning) || mine[0]
-    || [...usable].reverse().find(turning) || usable[usable.length - 1] || null;
-}
 
 /** Somewhere the new gear will not land on top of an existing sibling. */
 function nextFreeAngle(model, parentId) {

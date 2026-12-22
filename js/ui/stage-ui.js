@@ -12,7 +12,7 @@
  */
 
 import { el, clear, iconSvg } from './dom.js';
-import { LEVELS, LEVEL_LABEL, LEVEL_HINT, defaultLayout } from '../levels.js';
+import { LEVELS, LEVEL_LABEL, LEVEL_HINT, READING, defaultLayout } from '../levels.js';
 
 const ICONS = {
   plus: ['M12 5v14', 'M5 12h14'],
@@ -37,7 +37,7 @@ const landscape = (w, h) => w > h;
 
 /** Is the reader in this layout? Nothing is written down until they choose. */
 export function interactiveOn(state) {
-  if (state.tool === 'guide') return false;        // a page of reading has to scroll
+  if (READING.includes(state.tool)) return false;        // a page of reading has to scroll
   const layout = state.ui.layout ?? defaultLayout({
     coarse: matchMedia('(pointer: coarse)').matches,
     minSide: Math.min(window.screen.width, window.screen.height),

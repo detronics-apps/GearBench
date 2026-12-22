@@ -25,6 +25,9 @@ export const INTERACTIVE = {
 
 export const LAYOUTS = ['page', 'interactive'];
 
+/** Pages of reading. They scroll, so they are never full screen. */
+export const READING = ['find', 'guide'];
+
 /** A phone, held either way: nothing else is this narrow on its short side. */
 export const PHONE_SIDE = 560;
 

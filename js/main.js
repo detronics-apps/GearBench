@@ -23,6 +23,12 @@ import * as gearTool from './ui/tools/gear.js';
 import * as shaftTool from './ui/tools/shaft.js';
 import * as ratioTool from './ui/tools/ratio.js';
 import * as guideTool from './ui/tools/guide.js';
+import * as findTool from './ui/tools/find.js';
+import { seen, onMoment } from './ui/moments.js';
+import { FINDS, newlyFound } from './finds.js';
+import { READING } from './levels.js';
+import { solveTrain, outputOf } from './train.js';
+import { trainStrength } from './gearbox.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
@@ -31,13 +37,13 @@ export const APP_VERSION = '2.0.0';
 /*
  * Tab order tells the story: build a train, then design a gear for it and the
  * shaft that gear goes on, then the one arrangement that needs its own tool, then work backwards from a ratio.
- * The guide is last, and separated, because it is about the app rather than
- * part of the job.
+ * Things to find and the guide are last, and separated, because they are about
+ * the app rather than part of the job.
  */
-const TOOLS = [trainTool, gearTool, shaftTool, planetaryTool, ratioTool, guideTool];
+const TOOLS = [trainTool, gearTool, shaftTool, planetaryTool, ratioTool, findTool, guideTool];
 
 /** A rule is drawn before these tabs, blocking the bar into groups. */
-const TAB_GROUP_BREAK = new Set(['guide']);
+const TAB_GROUP_BREAK = new Set(['find']);
 const byId = Object.fromEntries(TOOLS.map((tool) => [tool.meta.id, tool]));
 
 const dom = {};
@@ -158,7 +164,7 @@ function renderTabs() {
     () => update((draft) => {
       draft.ui.layout = 'interactive';
       // A page of reading has nothing to go full screen.
-      if (draft.tool === 'guide') draft.tool = 'train';
+      if (READING.includes(draft.tool)) draft.tool = 'train';
     }),
   ));
 }
@@ -384,7 +390,40 @@ export function render() {
   // Draw frame zero, so a paused bench still shows its teeth in mesh.
   current?.frame?.(clock.seconds);
   startClock();
+  lookForFinds();
 }
+
+/* ------------------------------------------------------- things to find -- */
+
+/** Four times as long as a toast: it is there to be read. */
+const CARD_MS = 10400;
+let card = null;
+
+/**
+ * Has the reader just found something? Asked after every change and every noted
+ * moment. One at a time: two cards at once and the second is never read, so the
+ * next one waits until this one has gone.
+ */
+function lookForFinds() {
+  if (card || FINDS.every((f) => state.ui.found[f.id])) return;
+  const result = solveTrain(state.train);
+  const [id] = newlyFound({
+    state, model: state.train, result, strength: trainStrength(state.train, result), ratio: outputOf(result)?.ratio ?? null, events: [...seen],
+  }, state.ui.found);
+  if (!id) return;
+  state.ui.found[id] = new Date().toISOString();
+  save();
+  if (state.tool === 'find') setTimeout(render); else renderTabs();
+
+  let timer = 0;
+  card = findTool.foundCard(FINDS.find((f) => f.id === id), {
+    onOpen: () => update((draft) => { draft.tool = 'find'; }),
+    onClose: () => { clearTimeout(timer); card = null; setTimeout(lookForFinds, 400); },
+  });
+  document.body.append(card.card);
+  timer = setTimeout(card.shut, CARD_MS);
+}
+onMoment(lookForFinds);
 
 /* ----------------------------------------------------------------- clock -- */
 

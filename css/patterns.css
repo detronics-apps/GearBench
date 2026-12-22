@@ -70,8 +70,9 @@
 @media (max-width: 620px) {
   .tab-label--long { display: none; }
   .tab-label--short { display: inline; }
-  /* Share the row by how long the word is: five equal shares cut the longest. */
-  .segmented__btn { padding: 7px 4px; flex: 1 1 auto; }
+  /* Seven short words still do not fit on the narrowest phones. Two rows do. */
+  .segmented { flex-wrap: wrap; }
+  .segmented__btn { padding: 7px 4px; }
 }
 
 @media (max-width: 560px) {

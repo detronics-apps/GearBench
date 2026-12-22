@@ -111,7 +111,7 @@ export function assemblyOf(model, layout, box) {
 function planetaryParts(model, layout, node, at) {
   const spec = planetarySpec(model, node);
   const width = widthOf(model, node);
-  const wheel = (z, internal = false) => gearGeometry({ m: spec.m, z, alphaDeg: spec.alphaDeg, internal });
+  const wheel = (z, internal = false) => gearGeometry({ m: spec.m, z, alphaDeg: spec.alphaDeg, play: spec.play, internal });
   const hole = { type: 'plain', diameter: Math.max(2, spec.m * spec.zSun * 0.3) };
   const small = { type: 'plain', diameter: Math.max(2, spec.m * spec.zPlanet * 0.3) };
   const planets = (layout.planets[node.id] || []).map((_, i) => ({
