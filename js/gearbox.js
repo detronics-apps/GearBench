@@ -1,0 +1,466 @@
+/**
+ * The box around the gears: shafts, bearings and the enclosure. Pure.
+ *
+ * The side view answers "do these mesh?". This answers the next question —
+ * "what do I have to build?" — and it needs the third dimension. Gears that
+ * mesh share a plane; gears on one shaft sit in different planes, side by side
+ * along it. So the width of a gearbox is its planes stacked up, and that is the
+ * part a flat drawing of a gear train hides completely.
+ *
+ * Coordinates: x and y as in layout.js. **z runs along the shafts, and up is
+ * the "top" side of the box in the top view.**
+ *
+ * Everything that sets the outside size — gears, clearance, wall, the gap
+ * between planes — scales with the train. That is what makes "fit it into
+ * 100 mm" one division rather than a search. Bearings come in fixed sizes, so
+ * they are fitted afterwards and checked rather than allowed to set the size.
+ */
+
+import {
+  nodeById, geometryOf, gearSpec, widthOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
+} from './train.js';
+import { boreProblems } from './bore.js';
+import { rimRadius } from './involute.js';
+import { toothCapacity, meshForces, shaftForTorque } from './strength.js';
+
+/* ------------------------------------------------------------ bearings -- */
+
+/**
+ * Ordinary deep-groove ball bearing sizes: bore, then outside × width for each
+ * weight. Real, stocked sizes, but only sizes — which bearing to order depends
+ * on speed, load and life, and that is a catalogue's job.
+ */
+export const BEARINGS = Object.freeze([
+  [3, [8, 3], [10, 4], [13, 5]], [4, [11, 4], [13, 5], [16, 5]], [5, [13, 4], [16, 5], [19, 6]],
+  [6, [15, 5], [19, 6], [22, 7]], [8, [19, 6], [22, 7], [28, 9]], [10, [22, 6], [26, 8], [30, 9]],
+  [12, [24, 6], [28, 8], [32, 10]], [15, [28, 7], [32, 9], [35, 11]], [17, [30, 7], [35, 10], [40, 12]],
+  [20, [37, 9], [42, 12], [47, 14]], [25, [42, 9], [47, 12], [52, 15]], [30, [47, 9], [55, 13], [62, 16]],
+  [35, [55, 10], [62, 14], [72, 17]], [40, [62, 12], [68, 15], [80, 18]], [45, [68, 12], [75, 16], [85, 19]],
+  [50, [72, 12], [80, 16], [90, 20]], [55, [80, 13], [90, 18], [100, 21]], [60, [85, 13], [95, 18], [110, 22]],
+  [65, [90, 13], [100, 18], [120, 23]], [70, [100, 16], [110, 20], [125, 24]], [75, [105, 16], [115, 20], [130, 25]],
+  [80, [110, 16], [125, 22], [140, 26]], [85, [120, 18], [130, 22], [150, 28]], [90, [125, 18], [140, 24], [160, 30]],
+  [95, [130, 18], [145, 24], [170, 32]], [100, [140, 20], [150, 24], [180, 34]],
+]);
+export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Heavy', none: 'None' };
+
+/** The bearing that goes on a shaft: the biggest bore the shaft can step down to. */
+export function bearingFor(shaftD, series = 'standard') {
+  if (series === 'none') return null;
+  const row = [...BEARINGS].reverse().find(([bore]) => bore <= shaftD + 1e-9) || BEARINGS[0];
+  const [D, B] = row[1 + Math.max(0, BEARING_SERIES.indexOf(series))];
+  return { series, d: row[0], D, B, exact: Math.abs(row[0] - shaftD) < 1e-9 };
+}
+
+/* -------------------------------------------------------------- shafts -- */
+
+/** The gear a shaft is named after: the first one hung on it. */
+export function shaftIdOf(model, nodeId) {
+  let node = nodeById(model, nodeId);
+  while (node?.parent && node.link === 'shaft') node = nodeById(model, node.parent);
+  return node?.id ?? null;
+}
+
+/**
+ * Every shaft, with what it does and how big it is.
+ *
+ * Roles follow from the train until somebody says otherwise. A driven shaft is
+ * the input and comes in from the bottom; one that passes the drive on is an
+ * idler and stays inside; one at the end of the line is an output and leaves by
+ * the top. That makes one-in, two-out-the-other-side what you get by simply
+ * adding a second gear.
+ */
+export function shaftsOf(model, result = null) {
+  const groups = new Map();
+  for (const node of model.nodes) {
+    const id = shaftIdOf(model, node.id);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(node);
+  }
+  const owner = (bodyId) => shaftIdOf(model, bodyId.split('.')[0]);
+  const driven = new Set(Object.keys(model.drives || {}).map(owner));
+  const feeds = new Set(model.nodes
+    .filter((n) => n.parent && n.link !== 'shaft')
+    .map((n) => shaftIdOf(model, n.parent)));
+
+  return [...groups].map(([id, gears]) => {
+    const setting = model.shafts?.[id] || {};
+    const isInput = driven.has(id);
+    const auto = isInput ? 'bottom' : feeds.has(id) ? 'none' : 'top';
+    const exit = SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
+    const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
+    const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
+    const suggested = suggestedShaft(torque);
+    const d = setting.d || suggested;
+    return {
+      id,
+      name: gears.map((g) => g.name || g.id).join(' + '),
+      gearIds: gears.map((g) => g.id),
+      role: isInput ? 'input' : exit === 'none' ? 'idler' : 'output',
+      exit,
+      exitAuto: !setting.exit,
+      rpm: body?.rpm ?? null,
+      torque,
+      d,
+      suggested,
+      dAuto: !setting.d,
+      bearing: bearingFor(d, setting.bearing || 'standard'),
+      bearingSeries: setting.bearing || 'standard',
+    };
+  });
+}
+
+/** Next stocked bearing bore that carries the torque, so shaft and bearing agree. */
+export function suggestedShaft(torque) {
+  const wanted = torque === null ? 10 : shaftForTorque(torque);
+  return (BEARINGS.find(([bore]) => bore >= wanted - 1e-9) || [Math.ceil(wanted / 10) * 10])[0];
+}
+
+export const shaftOf = (shafts, nodeId) => shafts.find((s) => s.gearIds.includes(nodeId)) || null;
+
+/**
+ * How one gear is fixed to its shaft, in the form js/bore.js takes. The hole is
+ * the shaft's size, because that is what goes through it; the fixing is the
+ * gear's own.
+ */
+export function boreSpecOf(node, shaft) {
+  const fix = node?.fix || {};
+  return {
+    type: fix.type || 'plain',
+    diameter: shaft?.d ?? 10,
+    slotWidth: fix.slotWidth || 0,
+    slotDepth: fix.slotDepth || 0,
+    count: fix.count || 0,
+    majorDiameter: fix.major || 0,
+  };
+}
+
+/* ------------------------------------------------------------- outline -- */
+
+/**
+ * The outline of several overlapping rectangles, as closed loops of points.
+ *
+ * Cut the plane along every rectangle edge, mark the cells that are inside any
+ * rectangle, and walk the edges between a marked cell and an unmarked one. That
+ * is the shrink-wrapped box: the overlaps vanish because no edge there has an
+ * outside.
+ *
+ * @param {Array<{x0,x1,y0,y1}>} rects
+ * @returns {Array<Array<{x,y}>>}
+ */
+export function unionOutline(rects) {
+  const xs = [...new Set(rects.flatMap((r) => [r.x0, r.x1]))].sort((a, b) => a - b);
+  const ys = [...new Set(rects.flatMap((r) => [r.y0, r.y1]))].sort((a, b) => a - b);
+  const inside = (i, j) => i >= 0 && j >= 0 && i < xs.length - 1 && j < ys.length - 1
+    && rects.some((r) => r.x0 <= xs[i] && r.x1 >= xs[i + 1] && r.y0 <= ys[j] && r.y1 >= ys[j + 1]);
+
+  // Directed edges, inside always on the left, so they can only join one way.
+  const next = new Map();
+  const edge = (a, b, c, d) => {
+    const key = `${a},${b}`;
+    if (!next.has(key)) next.set(key, []);
+    next.get(key).push([c, d]);
+  };
+  for (let i = 0; i < xs.length - 1; i += 1) {
+    for (let j = 0; j < ys.length - 1; j += 1) {
+      if (!inside(i, j)) continue;
+      if (!inside(i, j - 1)) edge(i, j, i + 1, j);
+      if (!inside(i + 1, j)) edge(i + 1, j, i + 1, j + 1);
+      if (!inside(i, j + 1)) edge(i + 1, j + 1, i, j + 1);
+      if (!inside(i - 1, j)) edge(i, j + 1, i, j);
+    }
+  }
+
+  const loops = [];
+  while (next.size) {
+    const start = next.keys().next().value;
+    const loop = [];
+    let at = start;
+    do {
+      const [i, j] = at.split(',').map(Number);
+      loop.push({ x: xs[i], y: ys[j] });
+      const ends = next.get(at);
+      const end = ends.pop();
+      if (!ends.length) next.delete(at);
+      at = end.join(',');
+    } while (at !== start);
+    // Drop the points that lie along a straight wall.
+    loops.push(loop.filter((p, k) => {
+      const a = loop[(k + loop.length - 1) % loop.length];
+      const b = loop[(k + 1) % loop.length];
+      return !((a.x === p.x && p.x === b.x) || (a.y === p.y && p.y === b.y));
+    }));
+  }
+  return loops;
+}
+
+const grown = (r, by) => ({
+  x0: r.x0 - by, x1: r.x1 + by, y0: r.y0 - by, y1: r.y1 + by, z0: r.z0 - by, z1: r.z1 + by,
+});
+const spanning = (list) => ({
+  x0: Math.min(...list.map((r) => r.x0)), x1: Math.max(...list.map((r) => r.x1)),
+  y0: Math.min(...list.map((r) => r.y0)), y1: Math.max(...list.map((r) => r.y1)),
+  z0: Math.min(...list.map((r) => r.z0)), z1: Math.max(...list.map((r) => r.z1)),
+});
+
+/* ------------------------------------------------------------- the box -- */
+
+/**
+ * The whole gearbox, worked out from the train.
+ *
+ * `rooms` are the hollows the gears turn in. A rectangular box has one, sized
+ * by the widest and longest thing in it. A shrink-wrapped one has a room per
+ * set of meshing gears, and where two sets share a shaft their rooms overlap
+ * into one — which leaves about the same gap between gear and wall all round.
+ */
+export function gearboxOf(model, layout, result = null) {
+  const box = { mode: 'rect', clearance: 8, wall: 6, ...model.box };
+  const { clearance, wall } = box;
+  const gap = clearance / 2;
+  const shafts = shaftsOf(model, result);
+
+  // Planes stack along the shaft, each as thick as the widest gear in it.
+  const planes = [];
+  let z = 0;
+  for (let k = 0; k < layout.planeCount; k += 1) {
+    const width = Math.max(0, ...model.nodes
+      .filter((n) => layout.planes[n.id] === k).map((n) => widthOf(model, n)));
+    planes.push({ z0: z, z1: z + width });
+    z += width + gap;
+  }
+
+  const gears = model.nodes.map((node) => {
+    const plane = planes[layout.planes[node.id] ?? 0];
+    const middle = (plane.z0 + plane.z1) / 2;
+    const width = widthOf(model, node);
+    const { x, y } = layout.positions[node.id];
+    const r = layout.radii[node.id];
+    const geometry = node.kind === 'planetary' ? null : geometryOf(model, node);
+    return {
+      id: node.id, node, geometry, x, y, r, width,
+      internal: !!geometry?.internal,
+      z0: middle - width / 2, z1: middle + width / 2,
+      x0: x - r, x1: x + r, y0: y - r, y1: y + r,
+    };
+  });
+  const gearOf = (id) => gears.find((g) => g.id === id);
+
+  // A set is everything joined by teeth or a belt; a shaft joins one to the next.
+  const sets = [];
+  for (const gear of gears) {
+    const mates = sets.filter((set) => set.some((other) => joined(gear.node, other.node)));
+    for (const set of mates) sets.splice(sets.indexOf(set), 1);
+    sets.push([gear, ...mates.flat()]);
+  }
+  const hollow = sets.map((set) => grown(spanning(set), clearance));
+  const rooms = box.mode === 'wrap' ? hollow : [spanning(hollow)];
+  const outsides = rooms.map((room) => grown(room, wall));
+  const outer = spanning(outsides);
+
+  /*
+   * How far each shaft runs. Normally wall to wall, with a bearing at each end.
+   * A ring gear is the exception: it is a cup, held from its closed side, and
+   * the pinion inside it can only be held from the open one.
+   */
+  for (const shaft of shafts) {
+    const own = shaft.gearIds.map(gearOf);
+    const { x, y } = own[0];
+    Object.assign(shaft, { x, y });
+    const here = rooms.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+    const low = Math.min(...here.map((r) => r.z0));
+    const high = Math.max(...here.map((r) => r.z1));
+    const cup = own.some((g) => g.internal) ? cupSide(shaft) : null;
+    shaft.cup = cup;
+    const ringAround = shaft.gearIds.map((id) => ringAroundPinion(model, id)).find(Boolean);
+    const closed = ringAround ? cupSide(shaftOf(shafts, ringAround)) : null;
+
+    const reaches = (side) => (cup ? cup === side || shaft.exit === 'both' : closed !== side)
+      || shaft.exit === side || shaft.exit === 'both';
+    shaft.reach = { bottom: reaches('bottom'), top: reaches('top') };
+    shaft.z0 = shaft.reach.bottom ? low - wall : Math.min(...own.map((g) => g.z0));
+    shaft.z1 = shaft.reach.top ? high + wall : Math.max(...own.map((g) => g.z1));
+    const B = shaft.bearing?.B ?? 0;
+    shaft.bearings = !shaft.bearing ? [] : [
+      shaft.reach.bottom ? { side: 'bottom', z0: low - wall, z1: low - wall + B } : null,
+      shaft.reach.top ? { side: 'top', z0: high + wall - B, z1: high + wall } : null,
+    ].filter(Boolean);
+  }
+
+  const flat = (rects, a, b) => rects.map((r) => ({ x0: r.x0, x1: r.x1, y0: r[`${a}0`], y1: r[`${b}1`] }));
+  return {
+    ...box, gap, shafts, gears, rooms, outer,
+    // Length along the train, height as seen from the side, width along the shafts.
+    size: { length: outer.x1 - outer.x0, height: outer.y1 - outer.y0, width: outer.z1 - outer.z0 },
+    top: { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
+    side: { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
+    problems: boxProblems({ model, shafts, gears, clearance, wall }),
+  };
+}
+
+const joined = (a, b) => (a.parent === b.id && a.link !== 'shaft') || (b.parent === a.id && b.link !== 'shaft');
+const cupSide = (shaft) => (shaft?.exit === 'bottom' ? 'bottom' : 'top');
+
+/** The ring gear a pinion runs inside, whichever of the two was drawn first. */
+function ringAroundPinion(model, id) {
+  return model.nodes.find((n) => n.link === 'internal' && n.parent === id)?.id ?? null;
+}
+
+/* ------------------------------------------------------------ problems -- */
+
+const mm = (value) => `${Number(value.toFixed(1))} mm`;
+const overlapZ = (a, b) => Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > 1e-6;
+
+/** What stops this being built, in the words someone building it would use. */
+function boxProblems({ model, shafts, gears, clearance, wall }) {
+  const problems = [];
+  const nameOf = (id) => nodeById(model, id)?.name || id;
+
+  for (const shaft of shafts) {
+    for (const gear of gears) {
+      if (shaft.gearIds.includes(gear.id) || !overlapZ(shaft, gear)) continue;
+      const away = Math.hypot(shaft.x - gear.x, shaft.y - gear.y);
+      const reach = shaft.d / 2;
+      const hits = gear.internal
+        ? away + reach > gear.geometry.ra && away - reach < rimRadius(gear.geometry)
+        : away < gear.r + reach;
+      if (hits) {
+        problems.push({
+          level: 'error',
+          text: `The shaft of ${shaft.name} runs straight through ${nameOf(gear.id)}. Swing one of them round, or keep that shaft inside the box.`,
+        });
+      }
+    }
+    const ring = shaft.gearIds.map((id) => ringAroundPinion(model, id)).find(Boolean);
+    const closed = ring && cupSide(shaftOf(shafts, ring));
+    if (ring && (shaft.exit === closed || shaft.exit === 'both')) {
+      problems.push({
+        level: 'error',
+        text: `${shaft.name} cannot leave by the ${closed}: ${nameOf(ring)} is closed on that side. Send the two shafts out of opposite sides.`,
+      });
+    }
+    if (shaft.bearing && shaft.bearing.B > wall + clearance) {
+      problems.push({
+        level: 'warn',
+        text: `The bearings on ${shaft.name} are ${mm(shaft.bearing.B)} deep, more than the wall and the clearance together. They would touch the gear. Use a lighter bearing or a thicker wall.`,
+      });
+    }
+    for (const id of shaft.gearIds) {
+      const node = nodeById(model, id);
+      if (node.kind === 'planetary' || node.link === 'internal') continue;
+      for (const problem of boreProblems(boreSpecOf(node, shaft), geometryOf(model, node))) {
+        if (problem.level !== 'info') problems.push({ ...problem, nodeId: id, text: `${nameOf(id)}: ${problem.text}` });
+      }
+    }
+  }
+
+  for (let i = 0; i < shafts.length; i += 1) {
+    for (let j = i + 1; j < shafts.length; j += 1) {
+      const [a, b] = [shafts[i], shafts[j]];
+      const away = Math.hypot(a.x - b.x, a.y - b.y);
+      const need = ((a.bearing?.D ?? 0) + (b.bearing?.D ?? 0)) / 2;
+      if (away < need && a.bearings.some((p) => b.bearings.some((q) => overlapZ(p, q)))) {
+        problems.push({
+          level: 'warn',
+          text: `The bearings on ${a.name} and ${b.name} overlap by ${mm(need - away)}. The shafts are too close for them: use lighter bearings, thinner shafts or bigger gears.`,
+        });
+      }
+    }
+  }
+  return problems;
+}
+
+/* ------------------------------------------------------------- fitting -- */
+
+/**
+ * The factor that makes the box fit the space it was given. Any of the three
+ * sizes may be left at 0, meaning "I do not mind"; the tightest of the rest
+ * wins. Null when nothing was asked for.
+ */
+export function fitScale(size, fit) {
+  const factors = ['length', 'height', 'width']
+    .filter((key) => fit?.[key] > 0 && size[key] > 0)
+    .map((key) => fit[key] / size[key]);
+  return factors.length ? Math.min(...factors) : null;
+}
+
+/* ------------------------------------------------------------ strength -- */
+
+/**
+ * How hard every gear is working, and what the train as a whole can take.
+ *
+ * Each branch is checked as if it had to carry everything, because with two
+ * outputs nobody knows in advance which one will jam. An idler is given 70% of
+ * what an ordinary gear is allowed: its teeth are pushed from one side by the
+ * gear before and from the other by the gear after, so they bend both ways.
+ */
+export function trainStrength(model, result) {
+  const body = (id) => result?.bodies.find((b) => b.id === id);
+  const meshes = model.nodes.filter((n) => {
+    const parent = n.parent && nodeById(model, n.parent);
+    return parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal'].includes(n.link);
+  });
+  const input = Object.keys(model.drives || {})[0]?.split('.')[0];
+  const steps = stepsFrom(model, input);
+
+  const gears = {};
+  const thrust = {};
+  for (const mesh of meshes) {
+    const pair = [nodeById(model, mesh.parent), mesh];
+    const [driver, follower] = (steps[pair[0].id] ?? 0) <= (steps[pair[1].id] ?? 0) ? pair : [pair[1], pair[0]];
+
+    for (const node of pair) {
+      if (gears[node.id]) continue;
+      const load = body(node.id);
+      if (!Number.isFinite(load?.torque)) continue;
+      const mates = meshes.filter((n) => n === node || n.parent === node.id);
+      const idler = mates.length > 1 && node.id !== input && !model.nodes.some((n) =>
+        (n.link === 'shaft' && n.parent === node.id) || (n === node && n.link === 'shaft'));
+      const spec = gearSpec(model, node);
+      const able = toothCapacity(spec, {
+        width: widthOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
+      });
+      const factor = idler ? 0.7 : 1;
+      gears[node.id] = {
+        ...able, idler,
+        force: able.force * factor,
+        torque: able.torque * factor,
+        load: Math.abs(load.torque),
+        forces: meshForces(spec, load.torque),
+        use: Math.abs(load.torque) / (able.torque * factor),
+      };
+    }
+
+    // Which way each shaft is pushed. A right-hand driver pushes itself along
+    // its own axis of turning, thumb out, fingers the way it spins; the gear it
+    // drives is pushed the other way.
+    const push = gears[driver.id]?.forces.axial || 0;
+    if (!push) continue;
+    const way = Math.sign(body(driver.id)?.rpm || 0) * handOf(model, driver);
+    const add = (id, value) => { thrust[id] = (thrust[id] || 0) + value; };
+    add(shaftIdOf(model, driver.id), way * push);
+    add(shaftIdOf(model, follower.id), -way * push);
+  }
+
+  const worst = Object.entries(gears).sort((a, b) => b[1].use - a[1].use)[0] || null;
+  return {
+    gears,
+    thrust,
+    weakest: worst?.[0] ?? null,
+    use: worst?.[1].use ?? null,
+    maxInputTorque: worst && worst[1].use > 0 ? model.inputTorque / worst[1].use : null,
+  };
+}
+
+/** How many links away each gear is from the input, so we know who drives whom. */
+function stepsFrom(model, startId) {
+  const steps = {};
+  let edge = startId && nodeById(model, startId) ? [startId] : [model.nodes[0]?.id];
+  for (let n = 0; edge.length; n += 1) {
+    for (const id of edge) steps[id] = n;
+    edge = model.nodes.flatMap((node) => [
+      edge.includes(node.parent) ? node.id : null,
+      edge.includes(node.id) ? node.parent : null,
+    ]).filter((id) => id && !(id in steps));
+  }
+  return steps;
+}
+

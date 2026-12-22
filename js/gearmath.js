@@ -205,17 +205,20 @@ export const radialForce = (torqueNm, d, alphaDeg = 20) =>
  */
 export function meshProblems(g1, g2, { internal = false } = {}) {
   const problems = [];
+  // A helical gear's end-view values are cosines, so they are rounded here
+  // rather than printed as 2.128355544951824.
+  const show = (value) => String(Number(Number(value).toFixed(3)));
 
   if (Math.abs(g1.m - g2.m) > 1e-9) {
     problems.push({
       level: 'error',
-      text: `Modules differ (${g1.m} and ${g2.m}). Two gears can only mesh at the same module — the teeth are literally a different size.`,
+      text: `Modules differ (${show(g1.m)} and ${show(g2.m)}). Two gears can only mesh at the same module — the teeth are literally a different size.`,
     });
   }
   if (Math.abs(g1.alphaDeg - g2.alphaDeg) > 1e-9) {
     problems.push({
       level: 'error',
-      text: `Pressure angles differ (${g1.alphaDeg}° and ${g2.alphaDeg}°). The flank shapes will not roll on each other.`,
+      text: `Pressure angles differ (${show(g1.alphaDeg)}° and ${show(g2.alphaDeg)}°). The flank shapes will not roll on each other.`,
     });
   }
   if (internal) {
@@ -234,7 +237,7 @@ export function meshProblems(g1, g2, { internal = false } = {}) {
     if (g.undercut) {
       problems.push({
         level: 'warn',
-        text: `${g.z} teeth undercuts at ${g.alphaDeg}°. The cutter carves into the root of the flank, weakening the tooth. Add profile shift of at least ${g.xMin.toFixed(2)}, or use ${Math.ceil(g.zMin)} teeth.`,
+        text: `${g.z} teeth undercuts at ${show(g.alphaDeg)}°. The cutter carves into the root of the flank, weakening the tooth. Add profile shift of at least ${(g.xMin / g.haCoef).toFixed(2)}, or use ${Math.ceil(g.zMin)} teeth.`,
       });
     }
     if (g.pointed) {

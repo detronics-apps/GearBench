@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planetaryTrain, differentialTrain } from './fixtures.js';
 
 import { DXF_LAYERS, dxfDocument, polyline, circle, line, gearEntities, dxfFilename } from '../js/dxf.js';
 import { gearGeometry } from '../js/gearmath.js';
@@ -158,7 +159,7 @@ test('a planetary set exports every planet, at its own centre', async () => {
   const { layoutTrain } = await import('../js/layout.js');
   const { trainEntities, dxfDocument } = await import('../js/dxf.js');
 
-  const model = PRESETS.planetary.build();
+  const model = planetaryTrain();
   const spec = planetarySpec(model, model.nodes[0]);
   const layout = layoutTrain(model);
   const entities = trainEntities(model, layout, { bore: 3 });

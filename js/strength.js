@@ -1,0 +1,127 @@
+/**
+ * How much a tooth can push, and what that does to the shafts. Pure.
+ *
+ * A tooth is a short cantilever: the load lands near the tip and the root has
+ * to hold it. That is the Lewis equation, and it is the one strength formula
+ * that can be explained in a sentence:
+ *
+ *   F = σ · b · m · Y          (times a small allowance for running speed)
+ *
+ * **Indicative, on purpose.** It covers bending only. A hardened steel gear run
+ * for years usually fails by surface pitting first, and a real design uses
+ * ISO 6336 with factors for shock, alignment and life. The allowable stresses
+ * below already carry a margin, so the answer errs towards caution.
+ *
+ * Units: mm, N, N·m, MPa, rpm.
+ */
+
+import { gearGeometry, involute, tangentialForce, pitchLineVelocity, DEG } from './gearmath.js';
+
+/** Working (not breaking) bending stress for a gear tooth, MPa. Indicative. */
+export const MATERIALS = {
+  steel: { id: 'steel', label: 'Steel (C45)', sigma: 140, note: 'The ordinary choice for a machined gear.' },
+  hardened: { id: 'hardened', label: 'Hardened steel', sigma: 300, note: 'Case-hardened. What car gearboxes use.' },
+  iron: { id: 'iron', label: 'Cast iron', sigma: 50, note: 'Quiet and cheap, but it hates shock.' },
+  bronze: { id: 'bronze', label: 'Bronze', sigma: 60, note: 'Runs well against steel.' },
+  aluminium: { id: 'aluminium', label: 'Aluminium (6082)', sigma: 60, note: 'Light. The teeth wear quickly.' },
+  pom: { id: 'pom', label: 'Acetal (POM)', sigma: 25, note: 'Runs dry and quiet, at light loads.' },
+  nylon: { id: 'nylon', label: 'Nylon', sigma: 20, note: 'Tough and forgiving. Swells when damp.' },
+  pla: { id: 'pla', label: '3D-printed PLA', sigma: 12, note: 'Layer direction matters more than this number does.' },
+};
+export const materialOf = (id) => MATERIALS[id] || MATERIALS.steel;
+
+/** Published Lewis form factors: 20° full depth, load at the tip. */
+const LEWIS = [
+  [12, 0.245], [13, 0.261], [14, 0.277], [15, 0.290], [16, 0.296], [17, 0.303], [18, 0.309],
+  [19, 0.314], [20, 0.322], [22, 0.331], [24, 0.337], [26, 0.346], [28, 0.353], [30, 0.359],
+  [34, 0.371], [38, 0.384], [43, 0.397], [50, 0.409], [60, 0.422], [75, 0.435], [100, 0.447],
+  [150, 0.460], [300, 0.472], [Infinity, 0.485],
+];
+
+/** The table, read between its rows in 1/z, which is how tooth shape varies. */
+function tableY(z) {
+  if (z <= LEWIS[0][0]) return LEWIS[0][1];
+  const i = LEWIS.findIndex(([teeth]) => teeth >= z);
+  const [z0, y0] = LEWIS[i - 1];
+  const [z1, y1] = LEWIS[i];
+  const t = (1 / z0 - 1 / z) / (1 / z0 - 1 / z1);
+  return y0 + t * (y1 - y0);
+}
+
+/**
+ * The same factor worked out from the tooth itself: the weakest section under a
+ * load at the tip. On its own it reads up to a fifth low on small pinions, so
+ * it is only ever used as a *ratio* — how much a profile shift or a different
+ * pressure angle changes the tooth against the standard one in the table.
+ */
+function shapeY(z, alphaDeg, x) {
+  const g = gearGeometry({ m: 1, z, alphaDeg, x });
+  const inv = involute(g.alphaRad);
+  const half = (rho) => g.halfAngleAtPitch + inv
+    - involute(Math.acos(Math.min(1, g.rb / Math.max(rho, g.rb))));
+  const loadAngle = Math.tan(Math.acos(Math.min(1, g.rb / g.ra))) - (g.halfAngleAtPitch + inv);
+  const apex = g.rb / Math.cos(loadAngle);
+  const fillet = 0.38;
+  let weakest = Infinity;
+  for (let i = 0; i <= 80; i += 1) {
+    const rho = g.rf + ((g.r - g.rf) * i) / 80;
+    const above = rho - g.rf;
+    let width = 2 * rho * Math.sin(half(rho));
+    if (above < fillet) width += 2 * (fillet - Math.sqrt(fillet ** 2 - (fillet - above) ** 2));
+    const arm = apex - rho * Math.cos(half(rho));
+    if (arm > 0) weakest = Math.min(weakest, (width * width) / (6 * arm));
+  }
+  return weakest;
+}
+
+/** Lewis form factor Y. `z` may be fractional: a helical gear uses z / cos³β. */
+export function lewisY(z, { alphaDeg = 20, x = 0 } = {}) {
+  const base = tableY(z);
+  if (z >= 12 && Math.abs(alphaDeg - 20) < 1e-6 && !x) return base;
+  const ratio = shapeY(z, alphaDeg, x) / shapeY(Math.max(12, z), 20, 0);
+  return Number.isFinite(ratio) && ratio > 0 ? base * ratio : base;
+}
+
+/** Barth's allowance for tooth errors slapping harder at speed (cut gears). */
+export const speedFactor = (v) => 6.1 / (6.1 + Math.abs(v));
+
+/**
+ * What one gear's teeth can push, and the torque that comes to.
+ *
+ * @param {object} spec  a `gearSpec`: `mn`, `alphaN`, `xn` and `betaDeg` are the
+ *                       tooth as the cutter sees it; `m` is what sets the diameter
+ * @param {{width:number, material:string, rpm?:number}} made
+ */
+export function toothCapacity(spec, { width, material, rpm = 0 }) {
+  const beta = (spec.betaDeg || 0) * DEG;
+  const mn = spec.mn ?? spec.m;
+  const d = spec.m * spec.z;
+  const { sigma } = materialOf(material);
+  const Y = lewisY(spec.z / Math.cos(beta) ** 3, { alphaDeg: spec.alphaN ?? spec.alphaDeg, x: spec.xn ?? spec.x ?? 0 });
+  const v = pitchLineVelocity(d, Number.isFinite(rpm) ? rpm : 0);
+  const force = sigma * Math.max(0, width) * mn * Y * speedFactor(v);
+  return { force, torque: (force * d) / 2000, sigma, Y, v, speed: speedFactor(v), d, mn };
+}
+
+/**
+ * The three directions a tooth pushes in.
+ *
+ * `axial` is what a helix costs: the teeth try to screw the shafts apart along
+ * their length. A herringbone has two halves pushing opposite ways, so it
+ * cancels inside the gear and the bearings never see it.
+ */
+export function meshForces(spec, torqueNm) {
+  const tangential = Math.abs(tangentialForce(torqueNm, spec.m * spec.z));
+  return {
+    tangential,
+    radial: tangential * Math.tan(spec.alphaDeg * DEG),
+    axial: spec.helix === 'helical' ? tangential * Math.tan((spec.betaDeg || 0) * DEG) : 0,
+  };
+}
+
+/**
+ * The thinnest steel shaft worth using for a torque, mm: T = π·τ·d³/16 at a
+ * modest 30 MPa, which leaves room for the keyway and for bending.
+ */
+export const shaftForTorque = (torqueNm, tau = 30) =>
+  Math.cbrt((16 * Math.abs(torqueNm) * 1000) / (Math.PI * tau));

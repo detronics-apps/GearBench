@@ -70,7 +70,8 @@ export function outerRadius(model, node) {
 export function planeOf(model, node, planes) {
   if (!node.parent) return 0;
   const parentPlane = planes[node.parent] ?? 0;
-  return node.link === 'shaft' ? parentPlane + 1 : parentPlane;
+  if (node.link !== 'shaft') return parentPlane;
+  return parentPlane + (node.side === 'below' ? -1 : 1);
 }
 
 /**
@@ -83,6 +84,7 @@ export function layoutTrain(model) {
   const planets = {};
   const radii = {};
   const planes = {};
+  const taken = new Set();          // `x|y|plane`, so no two gears share a spot on one shaft
 
   const place = (node, x, y) => {
     positions[node.id] = { x, y };
@@ -102,13 +104,18 @@ export function layoutTrain(model) {
     }
   };
 
+  const spot = (node) => {
+    const p = positions[node.id];
+    return `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${planes[node.id]}`;
+  };
+
   // Parent-first, and tolerant of a list that is not already in that order.
   const pending = [...model.nodes];
   let guard = pending.length * pending.length + 8;
   while (pending.length && guard > 0) {
     guard -= 1;
     const node = pending.shift();
-    if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); continue; }
+    if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); taken.add(spot(node)); continue; }
     const anchor = positions[node.parent];
     if (!anchor) { pending.push(node); continue; }
 
@@ -116,8 +123,18 @@ export function layoutTrain(model) {
     const distance = linkDistance(model, node);
     const angle = (Number(node.angle) || 0) * DEG;
     place(node, anchor.x + distance * Math.cos(angle), anchor.y + distance * Math.sin(angle));
+    // A third gear on the same shaft goes past the second, not through it.
+    if (node.link === 'shaft') {
+      while (taken.has(spot(node))) planes[node.id] += node.side === 'below' ? -1 : 1;
+      taken.add(spot(node));
+    }
   }
   for (const node of pending) { planes[node.id] = 0; place(node, 0, 0); }   // be safe
+
+  // Gears can be stacked below the first one as well as above it; the lowest
+  // plane is still called 0, so everything downstream can count from there.
+  const lowest = Math.min(0, ...Object.values(planes));
+  if (lowest) for (const id of Object.keys(planes)) planes[id] -= lowest;
 
   return {
     positions,

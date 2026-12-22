@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planetaryTrain, differentialTrain } from './fixtures.js';
 
 import {
   MODEL_VERSION, LINKS, PRESETS,
@@ -82,7 +83,7 @@ test('torque goes up exactly as speed comes down', () => {
 });
 
 test('a planetary set with the ring held gives 1 + z_ring/z_sun', () => {
-  const r = solveTrain(PRESETS.planetary.build());
+  const r = solveTrain(planetaryTrain());
   assert.equal(r.status, 'unique');
   assert.equal(speed(r, 'p1.ring'), 0);
   assert.ok(close(speed(r, 'p1.carrier'), DEFAULT_RPM / 3.5));
@@ -90,7 +91,7 @@ test('a planetary set with the ring held gives 1 + z_ring/z_sun', () => {
 });
 
 test('the planets spin the way the sun makes them', () => {
-  const r = solveTrain(PRESETS.planetary.build());
+  const r = solveTrain(planetaryTrain());
   const carrier = speed(r, 'p1.carrier');
   const expected = carrier + (DEFAULT_RPM - carrier) * (-24 / 18);
   assert.ok(close(speed(r, 'p1.planet'), expected));
@@ -98,14 +99,14 @@ test('the planets spin the way the sun makes them', () => {
 });
 
 test('a planetary set with nothing held is a differential, and says so', () => {
-  const r = solveTrain(PRESETS.differential.build());
+  const r = solveTrain(differentialTrain());
   assert.equal(r.status, 'underdetermined');
   assert.equal(r.dof, 1);
   assert.ok(r.problems.some((p) => /degree/.test(p.text) && /differential/.test(p.text)));
 });
 
 test('a wholly unconstrained planetary set has two degrees of freedom', () => {
-  const model = PRESETS.differential.build();
+  const model = differentialTrain();
   model.drives = {};
   const r = solveTrain(model);
   assert.equal(r.dof, 2);
@@ -134,7 +135,7 @@ test('the system carries the equation it built, in readable form', () => {
 });
 
 test('a planetary set contributes exactly two equations and four bodies', () => {
-  const model = PRESETS.planetary.build();
+  const model = planetaryTrain();
   const list = bodies(model);
   assert.deepEqual(list.map((b) => b.id), ['p1.sun', 'p1.ring', 'p1.carrier', 'p1.planet']);
   assert.equal(list.find((b) => b.member === 'planet').driveable, false);
@@ -144,7 +145,7 @@ test('a planetary set contributes exactly two equations and four bodies', () => 
 });
 
 test('a gear hung off a planetary set has to say which shaft it is on', () => {
-  let model = PRESETS.planetary.build();
+  let model = planetaryTrain();
   const added = addGear(model, 'p1', 'shaft', { z: 20 });
   model = updateNode(added.model, added.id, { parentMember: 'carrier' });
   assert.equal(parentBodyOf(model, nodeById(model, added.id)), 'p1.carrier');
@@ -370,7 +371,7 @@ test('reparentOptions offers exactly the legal moves', () => {
 });
 
 test('hanging a gear off a planetary set forces a shaft link and a member', () => {
-  const model = PRESETS.planetary.build();
+  const model = planetaryTrain();
   const added = addGear(model, 'p1', 'shaft', { z: 20 });
   const moved = setParent(added.model, added.id, 'p1', 'mesh');
   assert.equal(nodeById(moved, added.id).link, 'shaft', 'a set has no teeth of its own');

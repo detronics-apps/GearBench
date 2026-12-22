@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planetaryTrain, differentialTrain } from './fixtures.js';
 
 import { createTrain, PRESETS, updateNode, addPlanetary, planetarySpec, nodeById } from '../js/train.js';
 import {
@@ -156,7 +157,7 @@ test('a mesh, a shaft and a ring are not mistaken for collisions', () => {
     assert.deepEqual(layoutTrain(pair(20, 40, link)).collisions, [], link);
   }
   assert.deepEqual(layoutTrain(createTrain()).collisions, []);
-  for (const preset of Object.values(PRESETS)) {
+  for (const preset of [...Object.values(PRESETS), { build: planetaryTrain }, { build: differentialTrain }]) {
     assert.deepEqual(layoutTrain(preset.build()).collisions, [], preset.label);
   }
 });
@@ -225,7 +226,7 @@ test('every centre is given relative to that origin', () => {
 
 test('the measured centre distance equals the one the formula demands', () => {
   // The whole point of deriving positions rather than storing them.
-  for (const preset of Object.values(PRESETS)) {
+  for (const preset of [...Object.values(PRESETS), { build: planetaryTrain }, { build: differentialTrain }]) {
     const model = preset.build();
     const rows = coordinateTable(model, layoutTrain(model), originNode(model));
     for (const row of rows) {

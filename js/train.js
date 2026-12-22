@@ -14,13 +14,15 @@
  * said enough yet" rather than quietly inventing a number.
  */
 
-import { gearGeometry, centreDistance, meshProblems } from './gearmath.js';
+import { gearGeometry, centreDistance, meshProblems, DEG } from './gearmath.js';
+import { BORE_TYPES } from './bore.js';
+import { MATERIALS } from './strength.js';
 import { solveLinear } from './linalg.js';
 import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
 } from './planetary.js';
 
-export const MODEL_VERSION = 3;
+export const MODEL_VERSION = 4;
 
 /**
  * The speed a new bench is driven at, in rpm.
@@ -64,6 +66,19 @@ export const LINKS = {
   },
 };
 
+/**
+ * How the teeth run across the face of the gear.
+ *
+ * It only shows from above, which is why the side view alone could never draw
+ * it. Whatever a gear is, everything meshing with it has to be the same.
+ */
+export const TOOTH_CUTS = {
+  spur: { id: 'spur', label: 'Straight', hint: 'Teeth parallel to the shaft. Simple to make, no sideways push, and the noisiest.' },
+  helical: { id: 'helical', label: 'Helical', hint: 'Slanted teeth slide into mesh gradually, so they run quieter and carry more — but they push the shaft sideways.' },
+  double: { id: 'double', label: 'Double helical', hint: 'Two helices, mirrored (a herringbone). The sideways pushes cancel out inside the gear.' },
+};
+export const DEFAULT_HELIX_DEG = 20;
+
 export const PLANET_ATTACH = {
   none: { id: 'none', label: 'Free-standing' },
   sun: { id: 'sun', label: "On the sun's shaft" },
@@ -85,7 +100,7 @@ export const PLANET_ATTACH = {
 export function createTrain() {
   return {
     version: MODEL_VERSION,
-    defaults: { m: 2, alphaDeg: 20 },
+    defaults: { m: 2, alphaDeg: 20, width: 20, material: 'steel' },
     nodes: [
       // 18 teeth, not 12: below about 17 a 20° gear undercuts, and the first
       // screen anyone sees must not open on a complaint.
@@ -95,6 +110,9 @@ export function createTrain() {
     drives: { g1: DEFAULT_RPM },
     grounds: [],
     inputTorque: 5,
+    shafts: {},
+    box: { mode: 'rect', clearance: 8, wall: 6 },
+    fit: { length: 0, height: 0, width: 0 },
     nextId: 3,
   };
 }
@@ -115,18 +133,96 @@ export function subtree(model, id) {
   return out;
 }
 
-/** Every gear-shaped value for a node, with the train defaults filled in. */
+/**
+ * Every gear-shaped value for a node, with the train defaults filled in.
+ *
+ * `mn`, `alphaN` and `xn` are the tooth as the cutter sees it, square across
+ * the slant. `m`, `alphaDeg` and `x` are the same tooth seen from the end of
+ * the shaft, which is the view that decides the diameter and the drawing. On a
+ * straight-cut gear the two are the same numbers; on a helical one the end view
+ * is stretched by 1/cos β, so the gear comes out bigger for the same cutter.
+ */
 export function gearSpec(model, node) {
+  const mn = node.m ?? model.defaults.m;
+  const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
+  const xn = node.x ?? 0;
+  const helix = TOOTH_CUTS[node.helix] ? node.helix : 'spur';
+  const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix };
+  if (helix === 'spur') return { ...base, m: mn, alphaDeg: alphaN, x: xn, betaDeg: 0 };
+
+  const betaDeg = node.betaDeg ?? DEFAULT_HELIX_DEG;
+  const cos = Math.cos(betaDeg * DEG);
   return {
-    m: node.m ?? model.defaults.m,
-    z: node.z,
-    alphaDeg: node.alphaDeg ?? model.defaults.alphaDeg,
-    x: node.x ?? 0,
-    internal: node.link === 'internal',
+    ...base,
+    betaDeg,
+    m: mn / cos,
+    alphaDeg: Math.atan(Math.tan(alphaN * DEG) / cos) / DEG,
+    x: xn * cos,
+    // The tooth is still one cutter-module tall, whatever the slant.
+    haCoef: cos,
+    hfCoef: 1.25 * cos,
   };
 }
 
-export const geometryOf = (model, node) => gearGeometry(gearSpec(model, node));
+export function geometryOf(model, node) {
+  const spec = gearSpec(model, node);
+  const { mn, alphaN, xn, helix, betaDeg } = spec;
+  return { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg };
+}
+
+export const widthOf = (model, node) =>
+  node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
+export const materialIdOf = (model, node) => node.material ?? model.defaults.material ?? 'steel';
+
+/**
+ * Which way the teeth slant: +1 right-hand, −1 left-hand.
+ *
+ * Not a setting, because it is not a choice. Two gears meshing side by side
+ * must slant opposite ways; inside a ring they slant the same way. Two gears on
+ * one shaft are given the *same* hand, which is what a designer does: one is
+ * driven and the other drives, so their sideways pushes oppose.
+ */
+export function handOf(model, node) {
+  let hand = 1;
+  for (let n = node; n?.parent; n = nodeById(model, n.parent)) if (n.link === 'mesh') hand = -hand;
+  return hand;
+}
+
+/** Every gear that has to share a tooth size with this one, itself included. */
+export function meshGroup(model, id, links = ['mesh', 'internal', 'belt']) {
+  const group = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const node of model.nodes) {
+      if (!node.parent || !links.includes(node.link)) continue;
+      if (group.has(node.id) === group.has(node.parent)) continue;
+      group.add(node.id).add(node.parent);
+      grew = true;
+    }
+  }
+  return group;
+}
+
+/** The parts of a tooth that everything meshing with it must share. */
+const SHARED = ['m', 'alphaDeg', 'helix', 'betaDeg'];
+
+/** Change a shared tooth value on a gear and everything it meshes with. */
+export function setGroup(model, id, patch) {
+  const next = copy(model);
+  for (const nodeId of meshGroup(next, id)) {
+    const node = next.nodes.find((n) => n.id === nodeId);
+    if (node.kind !== 'planetary') Object.assign(node, patch);
+  }
+  return next;
+}
+
+/** After a gear is hung on another by its teeth, give it that gear's teeth. */
+function matchParent(model, id) {
+  const node = nodeById(model, id);
+  const parent = node?.parent && nodeById(model, node.parent);
+  if (!parent || node.link === 'shaft' || parent.kind === 'planetary') return model;
+  return setGroup(model, id, Object.fromEntries(SHARED.map((key) => [key, parent[key]])));
+}
 
 /** The planetary tooth counts, with the ring worked out from sun and planet. */
 export function planetarySpec(model, node) {
@@ -477,7 +573,7 @@ export function addGear(model, parentId, link, spec = {}) {
     ...(link === 'belt' ? { distance: spec.distance ?? null } : {}),
     ...(spec.m ? { m: spec.m } : {}),
   });
-  return { model: next, id };
+  return { model: spec.m ? next : matchParent(next, id), id };
 }
 
 export function addPlanetary(model, parentId, attach = 'none', spec = {}) {
@@ -513,6 +609,7 @@ export function removeNode(model, id) {
   for (const key of Object.keys(next.drives || {})) {
     if (doomed.has(key.split('.')[0])) delete next.drives[key];
   }
+  for (const key of doomed) delete next.shafts?.[key];
   return next;
 }
 
@@ -555,7 +652,7 @@ export function setParent(model, id, parentId, link = null) {
     delete node.parentMember;
     node.link = LINKS[link] ? link : (LINKS[node.link] ? node.link : 'mesh');
   }
-  return next;
+  return matchParent(next, id);
 }
 
 export function updateNode(model, id, patch) {
@@ -564,6 +661,36 @@ export function updateNode(model, id, patch) {
   if (!node) return model;
   Object.assign(node, patch);
   if (node.kind === 'planetary') node.zRing = ringTeeth(node.zSun, node.zPlanet);
+  return patch.link ? matchParent(next, id) : next;
+}
+
+/** Settings for one shaft, keyed by the gear it starts from (see gearbox.js). */
+export function updateShaft(model, shaftId, patch) {
+  const next = copy(model);
+  next.shafts = { ...next.shafts, [shaftId]: { ...next.shafts?.[shaftId], ...patch } };
+  return next;
+}
+
+/**
+ * Make everything smaller or bigger by one factor.
+ *
+ * No ratio changes and no tooth count changes: the module does, and every
+ * length goes with it — widths, bores, belts, the clearance and the walls.
+ * Rounded *down*, so something scaled to fit a space still fits it.
+ */
+export function scaleTrain(model, factor) {
+  if (!(factor > 0) || !Number.isFinite(factor)) return model;
+  const next = copy(model);
+  const scale = (host, keys) => {
+    for (const key of keys) if (host?.[key]) host[key] = Math.floor(host[key] * factor * 1000 + 1e-6) / 1000;
+  };
+  scale(next.defaults, ['m', 'width']);
+  scale(next.box, ['clearance', 'wall']);
+  for (const node of next.nodes) {
+    scale(node, ['m', 'width', 'distance']);
+    scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
+  }
+  for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d']);
   return next;
 }
 
@@ -606,6 +733,13 @@ export function toggleGround(model, bodyId) {
 
 /* -------------------------------------------------------------- storage -- */
 
+/** Which sides of the box a shaft can come out of, and how heavy its bearings are. */
+export const SHAFT_EXITS = ['none', 'top', 'bottom', 'both'];
+export const BEARING_SERIES = ['light', 'standard', 'heavy', 'none'];
+
+/** A usable length from an untrusted value, or 0 for "not set". */
+const positive = (value) => (Number(value) > 0 && Number.isFinite(Number(value)) ? Number(value) : 0);
+
 /**
  * Bring an older saved train up to date.
  *
@@ -623,11 +757,21 @@ export function migrateTrain(incoming) {
     defaults: {
       m: Number(incoming.defaults?.m) || base.defaults.m,
       alphaDeg: Number(incoming.defaults?.alphaDeg) || base.defaults.alphaDeg,
+      // Before v4 a gear had no thickness. Ten modules is the usual proportion.
+      width: positive(incoming.defaults?.width) || 10 * (positive(incoming.defaults?.m) || base.defaults.m),
+      material: MATERIALS[incoming.defaults?.material] ? incoming.defaults.material : base.defaults.material,
     },
     nodes: [],
     drives: {},
     grounds: [],
     inputTorque: Number(incoming.inputTorque) || base.inputTorque,
+    shafts: {},
+    box: {
+      mode: incoming.box?.mode === 'wrap' ? 'wrap' : 'rect',
+      clearance: positive(incoming.box?.clearance) || base.box.clearance,
+      wall: positive(incoming.box?.wall) || base.box.wall,
+    },
+    fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
     nextId: Number(incoming.nextId) || 1,
   };
 
@@ -660,6 +804,18 @@ export function migrateTrain(incoming) {
       ...(Number(raw.m) ? { m: Number(raw.m) } : {}),
       ...(Number.isFinite(Number(raw.x)) && Number(raw.x) !== 0 ? { x: Number(raw.x) } : {}),
       ...(Number(raw.distance) ? { distance: Number(raw.distance) } : {}),
+      ...(positive(raw.alphaDeg) ? { alphaDeg: positive(raw.alphaDeg) } : {}),
+      ...(positive(raw.width) ? { width: positive(raw.width) } : {}),
+      ...(MATERIALS[raw.material] ? { material: raw.material } : {}),
+      ...(raw.helix !== 'spur' && TOOTH_CUTS[raw.helix] ? { helix: raw.helix } : {}),
+      ...(positive(raw.betaDeg) ? { betaDeg: Math.min(45, positive(raw.betaDeg)) } : {}),
+      ...(raw.side === 'below' ? { side: 'below' } : {}),
+      ...(BORE_TYPES[raw.fix?.type] ? {
+        fix: {
+          type: raw.fix.type,
+          ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw.fix[key])])),
+        },
+      } : {}),
     });
   }
   if (!model.nodes.length) return createTrain();
@@ -670,6 +826,15 @@ export function migrateTrain(incoming) {
       node.parent = null;
       node.link = null;
     }
+  }
+
+  for (const [id, raw] of Object.entries(incoming.shafts || {})) {
+    if (!raw || !model.nodes.some((n) => n.id === id)) continue;
+    model.shafts[id] = {
+      ...(positive(raw.d) ? { d: positive(raw.d) } : {}),
+      ...(SHAFT_EXITS.includes(raw.exit) ? { exit: raw.exit } : {}),
+      ...(BEARING_SERIES.includes(raw.bearing) ? { bearing: raw.bearing } : {}),
+    };
   }
 
   const known = new Set(bodies(model).map((b) => b.id));
@@ -731,40 +896,6 @@ export const PRESETS = {
       ],
       drives: { g1: DEFAULT_RPM },
       nextId: 3,
-    }),
-  },
-  planetary: {
-    label: 'Planetary set',
-    hint: 'Ring held, sun driven, carrier out: 1 + z_ring/z_sun.',
-    build: () => ({
-      version: MODEL_VERSION,
-      defaults: { m: 2, alphaDeg: 20 },
-      nodes: [{
-        id: 'p1', kind: 'planetary', name: 'Epicyclic',
-        zSun: 24, zPlanet: 18, zRing: 60, planets: 3,
-        parent: null, link: null, attach: 'none', angle: 0,
-      }],
-      drives: { 'p1.sun': DEFAULT_RPM },
-      grounds: ['p1.ring'],
-      inputTorque: 5,
-      nextId: 2,
-    }),
-  },
-  differential: {
-    label: 'Differential',
-    hint: 'Nothing held: two degrees of freedom, like a car axle.',
-    build: () => ({
-      version: MODEL_VERSION,
-      defaults: { m: 2, alphaDeg: 20 },
-      nodes: [{
-        id: 'p1', kind: 'planetary', name: 'Differential',
-        zSun: 30, zPlanet: 15, zRing: 60, planets: 3,
-        parent: null, link: null, attach: 'none', angle: 0,
-      }],
-      drives: { 'p1.carrier': DEFAULT_RPM },
-      grounds: [],
-      inputTorque: 5,
-      nextId: 2,
     }),
   },
 };

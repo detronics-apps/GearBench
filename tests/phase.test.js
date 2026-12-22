@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { planetaryTrain, differentialTrain } from './fixtures.js';
 
 import {
   rpmToRadPerSecond, toothPhase, meshAngle, internalMeshAngle,
@@ -123,7 +124,7 @@ test('every mesh in a laid-out train is genuinely phased', () => {
 });
 
 test('the planets are phased on the sun at every instant', () => {
-  const model = PRESETS.planetary.build();
+  const model = planetaryTrain();
   const layout = layoutTrain(model);
   const { speeds } = solveTrain(model);
   const spec = planetarySpec(model, model.nodes[0]);
@@ -141,7 +142,7 @@ test('the planets are phased on the sun at every instant', () => {
 });
 
 test('the ring is phased on planet one, and turns at the solved speed', () => {
-  const model = PRESETS.differential.build();
+  const model = differentialTrain();
   const layout = layoutTrain(model);
   const { speeds } = solveTrain(model);
   // The differential is underdetermined, so pin the sun down to get one answer.
@@ -166,7 +167,7 @@ test('the ring is phased on planet one, and turns at the solved speed', () => {
 });
 
 test('a planet spins at the speed the solver gives it', () => {
-  const model = PRESETS.planetary.build();
+  const model = planetaryTrain();
   const layout = layoutTrain(model);
   const { speeds } = solveTrain(model);
   const spin = (t) => trainPhases(model, layout, speeds, t).planets.p1[0];
