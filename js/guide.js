@@ -16,6 +16,14 @@ export const SEARCH_ALIASES = {
   planetary: ['epicyclic', 'sun', 'carrier', 'planets', 'hub gear'],
   direction: ['backwards', 'reverse', 'which way', 'clockwise', 'anticlockwise', 'turns the other way'],
   dxf: ['cad', 'cut', 'laser', 'cnc', 'export', 'fusion', 'machine it', '3d print'],
+  stl: ['3d print', 'printer', 'slicer', '3d file', '3mf', 'step file', 'solid'],
+  '3d': ['three d', 'turn it round', 'look inside', 'perspective', 'model'],
+  chain: ['bicycle', 'bike', 'sprocket', 'cog', 'derailleur', 'links', 'motorbike'],
+  oil: ['lubricant', 'grease', 'lubricate', 'maintenance', 'service', 'how often'],
+  'parts list': ['bill of materials', 'bom', 'shopping list', 'what do i buy', 'csv', 'spreadsheet'],
+  'play between teeth': ['backlash', 'clearance', 'jam', 'too tight', 'gap', 'tolerance'],
+  'end stop': ['shoulder', 'collar', 'snap ring', 'circlip', 'steps in the shaft', 'flange'],
+  'things to find': ['achievements', 'hidden', 'explore', 'secrets', 'badges'],
   bore: ['hole', 'shaft hole', 'centre hole', 'mount'],
   keyway: ['key', 'slot', 'grub screw', 'fix to shaft', 'stop it slipping'],
   spline: ['splined', 'many keys', 'sliding gear'],
@@ -27,7 +35,7 @@ export const SEARCH_ALIASES = {
   gearbox: ['box', 'housing', 'enclosure', 'case', 'casing', 'shrink wrap', 'walls'],
   fit: ['too big', 'scale', 'resize', 'make it smaller', 'space', 'maximum size'],
   helical: ['slanted', 'angled teeth', 'herringbone', 'double helical', 'quiet', 'noise'],
-  bearing: ['ball bearing', '608', 'shaft support'],
+  bearing: ['ball bearing', '608', 'shaft support', 'how long does it last'],
   interactive: ['full screen', 'phone', 'touch', 'tap', 'pinch', 'zoom'],
   hold: ['fixed', 'stationary', 'ground', 'bolt it', 'casing'],
 };
@@ -89,11 +97,11 @@ export const HOWTOS = [
   {
     id: 'gearbox', title: 'Turn a gear train into a gearbox', category: 'Gearbox',
     steps: [
-      'Open Gear train. The small drawing beside the gears is the same train from above, with the lid off.',
+      'Open Gear train. The small picture in the corner is the same train from above, with the lid off. Tap it to make it the big one.',
       'Click a shaft in it. Under Shaft, say whether it is the input, an idler that stays inside, or an output.',
       'Pick which side an input or output comes out of: top, bottom or both.',
-      'Set the shaft diameter and the bearing size there too, or leave both to the app.',
-      'Under Gearbox, choose Rectangle or Shrink-wrap for the box around it all. Shrink-wrap can have a flat base to stand on.',
+      'Under Gearbox, choose Rectangle, Shrink-wrap or No box.',
+      'The shaft diameter and the bearings are picked for you. Switch to Advanced to set them yourself, or to give a shrink-wrapped box a flat base.',
     ],
   },
   {
@@ -102,8 +110,8 @@ export const HOWTOS = [
       'Open Gear train and find the Gearbox section.',
       'Type the space you have into Fit in length, height or width. Leave empty the ones that do not matter.',
       'Every gear is resized together, so no ratio changes. The new tooth size is shown underneath.',
-      'Press Use standard module to round down to a size you can buy a cutter for.',
-      'Check the Can take tile. Smaller teeth carry less.',
+      'At Advanced, press Use standard module to round down to a size you can buy a cutter for.',
+      'Check the Can take tile there too. Smaller teeth carry less.',
     ],
   },
   {
@@ -118,8 +126,8 @@ export const HOWTOS = [
   {
     id: 'design-each-gear', title: 'Design each gear of a train in detail', category: 'Gearbox',
     steps: [
-      'Select a gear in the train and press Design this gear.',
-      'It opens in Single gear. Set the shaft hole, a keyway or spline, the width and the material.',
+      'Open Single gear and pick the gear under Working on. At Advanced, Design this gear on the Gear train tab takes you straight there.',
+      'Set the shaft hole, a keyway or spline and the width. Advanced adds the material and the cut of the teeth.',
       'Everything you change goes straight back into the train. Gears that mesh with it follow where they must.',
       'Press Back to the gear train, or pick the next gear from Working on.',
     ],
@@ -131,14 +139,14 @@ export const HOWTOS = [
       'Tap a gear or shaft, then a button above it, to change it. Drag a gear to swing it round.',
       'The + adds to whatever is selected. The red bin at the top takes it away again.',
       'Drag the background to move, pinch to zoom, and press the house to see everything.',
-      'The four squares switch between the gear train, single gear, planetary set and ratio solver.',
+      'The four squares take you to another tab, and the menu beside the cross has everything else.',
     ],
   },
   {
     id: 'planetary-config', title: 'Choose what to hold in a planetary set', category: 'Planetary',
     steps: [
-      'Open Planetary set. The six rows under Configurations are every way of driving it.',
-      'Click a row to set it up — it sets which member is held, which is driven and which is the output.',
+      'Open Planetary set. Under Which member does what, choose what is driven and what is held. The one left over is the output.',
+      'At Advanced, Every way of driving this set has all six side by side. Click a row to set it up.',
       'Ring held, sun driven, carrier out is the common reduction: 1 + z_ring/z_sun.',
       'Hold the carrier instead and the output reverses. Nothing else does.',
     ],
@@ -155,18 +163,93 @@ export const HOWTOS = [
   {
     id: 'cut-a-gear', title: 'Export a gear to cut or print', category: 'Making it',
     steps: [
-      'Open Single gear and set the module and tooth count, or type the pitch diameter you need.',
+      'Open Single gear and set the module and tooth count. At Advanced you can type the pitch diameter you need instead.',
       'Under Bore and fixing, pick Plain, Keyway, Two keyways or Spline. Key sizes default to the DIN standard for that bore.',
       'Watch the banner: it warns if the keyway would break through into the tooth roots.',
-      'Press DXF. It is 1:1 in millimetres, with the profile, bore, pitch circle and centre marks on separate layers.',
+      'Under Export, To cut (DXF) is full size in millimetres, with the profile, bore, pitch circle and centre marks on separate layers.',
+      'To print (STL) is the same gear as a solid, slanted teeth and all.',
     ],
   },
   {
     id: 'whole-train-dxf', title: 'Export the whole train at its real centre distances', category: 'Making it',
     steps: [
       'Open Gear train and build the arrangement you want.',
-      'Check Positions and sizes — that table is where every shaft goes, with the driving gear at 0, 0.',
-      'Under Export press DXF. Every gear comes out at its true centre distance, so the plate can be drilled from it.',
+      'At Advanced, Positions and sizes is the table of where every shaft goes, with the driving gear at 0, 0.',
+      'Under Export press To cut (DXF). Every gear comes out at its true centre distance, so the plate can be drilled from it.',
+    ],
+  },
+  {
+    id: 'see-3d', title: 'See it in 3D, or make the gearbox the big picture', category: 'Getting started',
+    steps: [
+      'The small picture works like the one in a video call. Tap it and the two change places.',
+      'The word at its right edge brings up the third view. There are three: the gears face on, the gearbox from above, and 3D.',
+      'In 3D, drag to turn it and scroll or pinch to zoom. Click a part to select it.',
+      'The arrow puts the small picture away along the bottom edge. Tap the tab that is left to pull it up again.',
+      'At Advanced, View can turn the gearbox walls off, so you see inside.',
+    ],
+  },
+  {
+    id: 'print-3d', title: '3D print a whole gearbox', category: 'Making it',
+    steps: [
+      'At Advanced, open Train defaults and set Play between teeth to about 0.2 mm. Printed teeth come out a little fat.',
+      'Under Gearbox choose Shrink-wrap, and give it a flat base if it has to stand.',
+      'Under Export press Parts to print (STL). You get a zip with one file for every different part, lying flat, with the box in two halves.',
+      'Print one pair of gears first and turn them by hand. If they bind, give them more play.',
+    ],
+  },
+  {
+    id: 'bicycle', title: 'Start from a bicycle and change gear', category: 'Gear train',
+    steps: [
+      'Under Start from, pick Bicycle gears. It has two wheels at the front, three at the back, and one chain.',
+      'Under Chain, press Easier or Faster, or click a row to put the chain on that pair.',
+      'Rows marked with ≈ are nearly the same as another one. Most bicycles have a few.',
+      'Select a wheel and change its teeth to design your own set. Add → Same shaft puts another one beside it.',
+    ],
+  },
+  {
+    id: 'design-shaft', title: 'Design a shaft, with its steps and key slots', category: 'Gearbox',
+    steps: [
+      'Open Shafts and bearings, and under Which shaft pick one from the gear train. Or work on a shaft of its own.',
+      'The drawing shows it from end to end: bearing, gap, end stop, gears, collar, bearing. The numbers match the list under What is on it.',
+      'Choose how the gears are held. Keys, splines and the slots for them are drawn, and cut into the gears as well.',
+      'At Advanced, Stops, collars and ends has the end stop, collar or snap ring, and which bearing is held.',
+      'Press Back to the gear train. The train, the box and the parts list have the shaft as you designed it.',
+    ],
+  },
+  {
+    id: 'upkeep', title: 'Make a maintenance plan', category: 'Gearbox',
+    steps: [
+      'At Advanced, open Oil and upkeep on the Gear train tab.',
+      'Say how many hours a day it runs, how rough the work is, how hot the oil gets and what oil is in it.',
+      'The list says when to change the oil, when to look inside and how long each pair of bearings should last.',
+      'Bearing lives are worked out from the load. The oil times are rules of thumb: at Expert you can put in the ones from your oil maker.',
+      'Under Parts list, Print parts and upkeep puts both on one sheet.',
+    ],
+  },
+  {
+    id: 'parts', title: 'Get a parts list', category: 'Making it',
+    steps: [
+      'At Advanced, open Parts list on the Gear train tab. It counts every gear, shaft, bearing, key, collar, chain and half of the box.',
+      'Parts (CSV) opens in any spreadsheet. Print parts and upkeep makes a sheet for the workshop.',
+      'It is made from the design as it is now, so do this last.',
+    ],
+  },
+  {
+    id: 'assumptions', title: 'Change what the bench assumes', category: 'Getting started',
+    steps: [
+      'Switch to Expert and open What the bench assumes, at the bottom of the Gear train tab.',
+      'Set your own safety margin for the teeth, what a gear bent both ways may carry, and how hard a shaft may be worked.',
+      'Every warning and every size the bench picks for you follows at once. The numbers are saved with the design.',
+      'At Expert each section also ends with a line on how it connects to the rest.',
+    ],
+  },
+  {
+    id: 'explore', title: 'Find what else is in here', category: 'Getting started',
+    steps: [
+      'Open Things to find. Every tile you have not found yet has a hint on it.',
+      'Do the thing, and a card says what you just found. Each one turns up once.',
+      'Under the tiles, What engineers know has fifteen short lessons. Each one does its sum on your own train where it can.',
+      'A lesson that shows an example keeps your train. Put my own train back, under Start from, brings it back.',
     ],
   },
   {
@@ -195,7 +278,7 @@ export const FAQS = [
   },
   {
     q: 'What does the "Can take" number mean?',
-    a: 'The most torque you can put in before the first tooth is overloaded in bending. It uses the Lewis formula with the width, material and tooth size you set. It is a guide, not a rating: it leaves out surface wear, shock and life, which a real design checks to ISO 6336.',
+    a: 'The most torque you can put in before the first tooth is overloaded in bending. It uses the Lewis formula with the width, material and tooth size you set, and lets a gear that is bent both ways carry 70%. It is a guide, not a rating: a real design is checked to ISO 6336. You find it at Advanced.',
   },
   {
     q: 'When should I use helical or double helical teeth?',
@@ -231,7 +314,7 @@ export const FAQS = [
   },
   {
     q: 'How accurate is the DXF?',
-    a: 'The flanks are real involutes and the root fillet is a true tangent arc of 0.38·m — the tip radius of a standard hob, not the trochoid a hob actually cuts. The difference is hundredths of a millimetre at the root. No backlash allowance is applied; add your own.',
+    a: 'The flanks are real involutes and the root fillet is a true tangent arc of 0.38·m — the tip radius of a standard hob, not the trochoid a hob actually cuts. The difference is hundredths of a millimetre at the root. The teeth fit with no gap unless you set Play between teeth, at Advanced.',
   },
   {
     q: 'Does anything I type get uploaded?',
@@ -239,21 +322,42 @@ export const FAQS = [
   },
   {
     q: 'What is the difference between Simple, Advanced and Expert?',
-    a: 'Only how much is on screen. The arithmetic is identical at every level, and switching level never changes a number — hidden fields keep whatever they were set to. Simple is enough to get a right answer, Advanced adds settings, and Expert shows how the app works it out. Interactive is separate: it is the same bench full screen, at whichever level you are on.',
+    a: 'Only how much is on screen. Simple is the shortest way from a starting point to a file you can make, with everything else picked for you. Advanced adds what makes the design better: materials, strength, shaft and bearing sizes, upkeep and the parts list. Expert opens up what the bench assumes, and says how each part pulls on the others. Switching never changes a number: hidden fields keep whatever they were set to. Interactive is separate: it is the same bench full screen, at whichever level you are on.',
+  },
+  {
+    q: 'Why leave play between the teeth?',
+    a: 'Without it they jam. Oil needs room, metal grows as it warms up, and no tooth is ever cut or printed perfectly. About a twentieth of the module is a normal start for metal, and around 0.2 mm for a 3D print. Set it under Train defaults at Advanced; every drawing and file then has it.',
+  },
+  {
+    q: 'How often does the oil need changing?',
+    a: 'It depends mostly on heat. The plan starts from 5000 hours for mineral oil and three times that for synthetic, halves it for every 10 °C above 80 °C, and never goes past what the oil lasts by age. The first change comes early, because new gears shed fine metal. These are rules of thumb, so put in the numbers from your oil maker at Expert.',
+  },
+  {
+    q: 'Can I get a STEP file for my CAD program?',
+    a: 'Not yet. You can have an STL of every part, which is right for printing but awkward to edit, and a full-size DXF. For straight teeth, pull the DXF up to the width of the gear in your CAD program and you have an exact solid.',
   },
 ];
 
 export const FEATURES = [
-  { name: 'The gearbox from above', where: 'Gear train → beside the drawing', what: 'Shows how gears stack along their shafts, which side each shaft leaves by, the bearings, and the slant of helical teeth. Click a shaft to work on it, or press Bigger.' },
+  { name: 'The gearbox from above', where: 'Gear train → the small picture', what: 'Shows how gears stack along their shafts, which side each shaft leaves by, the bearings, and the slant of helical teeth. Tap it to make it the big one, then click a shaft to work on it.' },
+  { name: 'Everything in 3D', where: 'the word on the small picture → 3D', what: 'Turn it with a finger, zoom in, click a part to select it. The box is see-through, so the shafts and keys show.' },
+  { name: 'STL files, ready to print', where: 'Export → Parts to print (STL)', what: 'One file for every different part, in millimetres and lying flat. The box comes in two halves.' },
+  { name: 'A page for shafts and bearings', where: 'Shafts and bearings', what: 'One shaft from end to end: steps, end stop, collar, key slots and how long the bearings last. It works on a shaft of its own or on one out of the train.' },
+  { name: 'Shifting a chain', where: 'Gear train → Start from → Bicycle gears', what: 'Move the chain between the wheels and see every ratio side by side, with the ones that are nearly the same marked.' },
+  { name: 'Upkeep plan', where: 'Gear train → Oil and upkeep, at Advanced', what: 'When to change the oil and look inside, and how long the bearings last, from the hours it runs and how rough the work is.' },
+  { name: 'Parts list', where: 'Gear train → Parts list, at Advanced', what: 'Everything there is to make or buy, counted, as a spreadsheet file or a printed sheet.' },
+  { name: 'Play between teeth', where: 'Gear train → Train defaults, at Advanced', what: 'Thins every tooth a little so they never jam. The drawing, the DXF and the STL all have it.' },
+  { name: 'What the bench assumes', where: 'Gear train, at Expert', what: 'The safety margin and the limits behind every warning, open to your own numbers.' },
+  { name: 'What engineers know', where: 'Things to find → below the tiles', what: 'Fifteen short lessons, such as why the small gear dies first. Most have a button that shows it.' },
   { name: 'Scale to fit', where: 'Gear train → Gearbox → Fit in', what: 'Give the space you have and every gear is resized to suit, without touching a ratio.' },
   { name: 'Hunting tooth, one press', where: 'Gear train → How this works', what: 'When a pair keeps hitting the same teeth, the panel offers the nearest tooth count that shares the wear.' },
-  { name: 'Grid on or off', where: 'Gear train → View', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
+  { name: 'Grid on or off', where: 'Gear train → View, at Advanced', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
   { name: 'Drag a gear round its parent', where: 'Gear train → the drawing', what: 'The distance is fixed by the tooth counts, so dragging only swings the angle. Hold Shift for free rotation instead of a 5° grid.' },
   { name: 'Drive and Hold on every shaft', where: 'Gear train → Gears', what: 'Drive moves the input to that shaft. Hold bolts it to the casing. A planetary set gets one row per member, which is the whole character of the set.' },
-  { name: 'Re-hang a gear on a different parent', where: 'Gear train → Selected → Hangs off', what: 'Re-plumbs the train without rebuilding it. Only legal moves are offered — nothing can hang off itself.' },
-  { name: 'Positions and sizes', where: 'Gear train → Positions and sizes', what: 'Every shaft centre in one frame with the driving gear at 0, 0, plus the centre distance to its parent. This is the table you drill a plate from.' },
-  { name: 'Set the pitch diameter directly', where: 'Single gear → Pitch diameter', what: 'Type the diameter you need and the module follows from the tooth count. That is how you hit a centre distance you have been given.' },
-  { name: 'Keyways and splines', where: 'Single gear → Bore and fixing', what: 'DIN 6885 keys and DIN 5463 splines, defaulting from the bore size. They are real geometry — they turn with the teeth and go out in the DXF.' },
+  { name: 'Re-hang a gear on a different parent', where: 'Gear train → Selected → Hangs off, at Advanced', what: 'Re-plumbs the train without rebuilding it. Only legal moves are offered — nothing can hang off itself.' },
+  { name: 'Positions and sizes', where: 'Gear train → Positions and sizes, at Advanced', what: 'Every shaft centre in one frame with the driving gear at 0, 0, plus the centre distance to its parent. This is the table you drill a plate from.' },
+  { name: 'Set the pitch diameter directly', where: 'Single gear → Pitch diameter, at Advanced', what: 'Type the diameter you need and the module follows from the tooth count. That is how you hit a centre distance you have been given.' },
+  { name: 'Keyways and splines', where: 'Single gear → Bore and fixing', what: 'DIN 6885 keys and DIN 5463 splines, defaulting from the bore size. They are real geometry: they turn with the teeth and go out in the DXF and the STL.' },
   { name: 'The ratio solver loads into the designer', where: 'Ratio solver → Candidates', what: 'Click any candidate row and it becomes a real train you can keep building on.' },
   { name: 'Every tool explains itself', where: 'under the drawing, "How this works"', what: 'The concept in plain language, the formula, and that formula worked through with the numbers currently on screen.' },
   { name: 'Share link carries the whole design', where: 'footer → Share link', what: 'The bench is encoded in the URL fragment. Nothing is uploaded, and the link reopens exactly what you had.' },

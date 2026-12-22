@@ -3,7 +3,7 @@
 ## 2.0.0
 
 **A gearbox, not only gears.** Every train now has shafts, bearings and a box
-around it, seen from above beside the main drawing. Click a shaft to make it the
+around it, seen from above. Click a shaft to make it the
 input, an idler or an output, and to choose which side it comes out of. One
 input can have several outputs. The box is a rectangle or a shrink-wrap. From the
 side, shrink-wrap follows the round of every gear with an even gap and wall and no
@@ -25,11 +25,46 @@ rating.
 **Design one gear of the train on its own.** It opens in Single gear, and its
 bore, keyway or spline, width and material go straight back.
 
-**Interactive.** The drawing full screen, with the controls on top, for the gear
-train, single gear, planetary set and ratio solver. A phone opens in it. Add with
+**Three views that swap like a video call.** The gears face on, the gearbox from
+above, and 3D. Tap the small one to make it big, put it away along the bottom
+edge, or turn it off. Whichever is big is the one that zooms.
+
+**3D, and files to print.** Every gear, shaft, bearing, key and both halves of
+the box are real solids. Turn them with a finger, or save them as STL: one part,
+every different part in a zip, or all of it together.
+
+**Shafts and bearings, a page of its own.** One shaft from end to end: steps, end
+stop, gears, spacers, collar or snap ring, key slots, bearings. Design one by
+itself, or take one out of the train and give it back. It shows how hard the
+shaft is working and how long the bearings last.
+
+**Chain drives, starting from a bicycle.** Two wheels at the front, three at the
+back, one chain, and buttons to shift it. All the ratios side by side, with the
+ones that are nearly the same marked.
+
+**Oil, upkeep and a parts list.** Say how the gearbox is used and it says when to
+change the oil, when to look inside and how long the bearings last. The parts
+list goes to a spreadsheet, and both print on one sheet.
+
+**Things to find.** Sixteen things no label tells you, each with a hint until you
+do it. Under them fifteen lessons in the shape of 11:41: what you would do at
+first, what goes wrong, what engineers do. The sums are done on your own train.
+
+**Play between teeth.** Thins every tooth so they do not jam, in the drawing, the
+DXF and the STL.
+
+**Interactive.** The drawing full screen, with the controls on top, for every tab
+with a drawing. A phone opens in it. Add with
 the +, take away with the red bin.
 
-**The level buttons moved** above the tabs, below the logo. The grid can be
+**Simple, Advanced and Expert have one job each.** Simple is the way from a
+starting point to a file you can make, and nothing else: on the Gear train tab it
+went down to nine controls. Export was hidden there and is now the end of it.
+Advanced is what makes the design better. Expert says how each section connects
+to the rest and opens up what the bench assumes. The buttons moved above the
+tabs, below the logo.
+
+**A stop button** beside the zoom, on every drawing that moves. The grid can be
 turned on and off.
 
 **Changed**

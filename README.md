@@ -2,8 +2,9 @@
 
 **Live: https://detronics-apps.github.io/GearBench/**
 
-Design and simulate interconnected gear systems — trains, compound gearboxes and
-planetary sets — and see what actually changes when you change one gear. One static page.
+Design gears and the gearbox around them: trains, planetary sets and chain drives, with their
+shafts, bearings and box. See what changes when you change one gear, then take the files to cut
+or 3D print. One static page.
 No backend, no build step, no dependencies, no network requests once the page has loaded.
 
 The point is not to generate one gear. It is to make it obvious how gears *interact*: what
@@ -12,14 +13,20 @@ connection or the input speed.
 
 | Tool | What it does |
 |---|---|
-| **Gear train** | Build a train gear by gear. Mesh, ring, shaft and belt links, straight or helical teeth. Beside it, the gearbox from above: shafts, bearings and the box, scaled to fit the space you have. Drag a gear to swing it round its parent; it stays in mesh. Drive, hold or re-hang any shaft from the gear list. Every speed, direction, ratio and torque, live. |
+| **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, straight or helical teeth. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
 | **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. |
-| **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways or straight-sided splines. Exports as SVG, PNG or 1:1 DXF. |
+| **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways or straight-sided splines. Exports as DXF, STL, SVG or PNG. |
+| **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. On its own, or one out of the train. |
+| **Things to find** | Sixteen things this bench does that no label tells you, each with a hint until you find it. Under them, fifteen short lessons on what gearbox designers know, worked out on your own train. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
 | **Ratio solver** | State the ratio you need; get a shortlist of real tooth counts ranked by error and by how much metal you have to cut. One click drops the answer into the train designer. |
 
-**Interactive**, beside Simple, Advanced and Expert, puts any of the four drawings full screen with
-the controls on top of it. A phone opens that way.
+**Simple, Advanced and Expert** change how much is on screen and never a number. Simple is the way
+from a starting point to a file you can make, and nothing else. Advanced adds what makes the design
+better. Expert opens up what the bench assumes and says how each part pulls on the others.
+
+**Interactive**, beside them, puts any drawing full screen with the controls on top of it. A phone
+opens that way.
 
 Every tool carries a **"How this works"** panel explaining the concept in plain language,
 giving the formula, and working that formula through with whatever values are currently on
@@ -32,10 +39,15 @@ screen.
 - **Shaft (compound)** — two gears on one shaft. Same speed, and a step to the next axial
   plane, which is why compound gears that overlap on a flat drawing do not touch in reality.
 - **Belt** — a timing belt, where the centre distance is yours to choose.
+- **Chain** — sprockets for the common chain sizes, a chain that moves between them, its length in
+  whole links and the pull in it.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with
   the Willis equation, including the assembly condition and planet clearance.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
+- **Shafts** — steps, stops, keys and splines; the load on each bearing from where the teeth push;
+  bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
+- **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
 - **Bores** — plain, one or two keyways to DIN 6885, or straight-sided splines to DIN 5463,
   with the wall left between the slot and the tooth roots checked and reported.
 
@@ -53,6 +65,9 @@ linear equation and the whole system is solved at once, so the app can answer ho
 
 ## Export
 
+- **STL** (binary, millimetres) of one part, of every different part in a zip, or of the whole thing
+  put together. Every solid is watertight, and the tests check that no edge is left open.
+- **A parts list** as CSV, and a printed sheet with the parts and the upkeep plan.
 - **SVG / PNG** of the drawing, with every design token resolved so the file stands alone.
 - **DXF** (R12, millimetres) of a single gear or of the whole train at its real centre
   distances — real involute flanks, a tangent root fillet, and profile, bore, pitch circle
@@ -80,7 +95,7 @@ runner with nothing to install:
 npm test
 ```
 
-321 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
+More than 400 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
 its pitch circle and checked against the tooth thickness the formula predicts; the animation
 is checked to turn every gear at exactly the speed the solver worked out; and every mesh is
 checked to be phased tooth-against-space at several instants.
@@ -126,9 +141,22 @@ js/phase.js           tooth phasing, so the animation actually meshes
 js/ratios.js          the ratio search
 js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
 js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat base
-js/strength.js        tooth bending strength, materials, shaft sizing
+js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
 js/hunting.js         which teeth meet which
-js/levels.js          Simple, Advanced, Expert, and the Interactive layout
+js/sprocket.js        chain sizes and sprocket teeth
+js/chain.js           which wheels a chain is on, its length and its pull
+js/shaft.js           one shaft laid out: steps, stops, keys, grooves
+js/loads.js           tooth forces along a shaft, bearing loads and life
+js/service.js         how the gearbox is used: hours, knocks, heat, oil
+js/upkeep.js          the maintenance plan
+js/parts.js           the parts list and its CSV
+js/solid.js           watertight solids, and the STL writer
+js/assembly.js        every part of a gearbox as a solid, in its place
+js/zip.js             a zip file without compression
+js/views.js           which view is big and which is small
+js/lessons.js         what gearbox designers know, with the sums
+js/finds.js           things to find, and what counts as finding them
+js/levels.js          what each level shows, how sections connect, and the Interactive layout
 js/dxf.js             DXF R12 output
 js/guide.js           the help content, and the search that understands plain words
 js/state.js           one state object, localStorage, URL-hash sharing
@@ -194,14 +222,27 @@ Where the figures are indicative rather than authoritative:
 - **The tooth profile is a polygon.** At the export setting the measured pitch-circle tooth
   thickness lands within about 0.05% of the theoretical value; the tests assert better than
   0.2% at every setting.
-- **Tooth strength is bending only**, by the Lewis formula with cautious working stresses. Surface
-  pitting, shock, life and the reversed bending of an idler are not in it. Shaft sizes come from
-  torque alone, and bearings are sizes picked from the shaft, not checked for life.
+- **“Can take” is tooth bending only**, by the Lewis formula with cautious working stresses. A gear
+  bent both ways is allowed 70% of that. Pitting is a separate check, under Oil and upkeep, against
+  indicative limits for each material. The safety margin, the 70% and both shaft limits can be
+  changed at Expert.
+- **Shaft diameters come from torque alone** and are then checked for bending and twisting together.
+  How far a shaft sags is not worked out.
+- **Bearing life** uses the usual formula and typical catalogue ratings for each size. Look up the
+  bearing you buy.
+- **Oil times are rules of thumb.** Mineral oil is taken at 5000 hours, halved for every 10 °C above
+  80 °C, and synthetic at three times that. Published advice agrees on the order of size and not on
+  the number: see [Machinery Lubrication](https://www.machinerylubrication.com/Read/167/oil-analysis),
+  [Machine Design](https://www.machinedesign.com/archive/article/21816904/save-energy-with-fewer-oil-changes)
+  and [Fabrico](https://www.fabrico.io/blog/gearbox-oil-change/), which starts the halving lower, at
+  about 70 °C. The 3% limit on chain wear is from
+  [Wippermann](https://wippermann.com/en/service/maintenance/maintenance-of-roller-chains).
+  The first change at 500 hours and the choice of oil thickness are ordinary practice, without a source here.
 - **Undercut, interference and contact ratio** are the standard first-order checks. They will
   catch a design that cannot work; they are not a substitute for a rating calculation to
   ISO 6336 or AGMA 2001 if the gearbox has to carry a load for a living.
-- **Backlash is not modelled.** Gears are drawn and exported at nominal tooth thickness; a
-  real cut needs allowance taken off, usually via tooth thinning rather than centre distance.
+- **Play between teeth is zero until you set it.** It thins every tooth by half the gap and leaves
+  the shafts where they are. It shows in the drawing, the DXF and the STL.
 
 ## Licence
 

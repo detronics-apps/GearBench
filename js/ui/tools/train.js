@@ -1259,7 +1259,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
     level: 'simple',
     title: 'From gears to a gearbox',
     plain: [
-      'Gears that mesh lie in one flat layer. Gears on the same shaft cannot: they sit side by side along it, each in a layer of its own. You only see that from above, which is what the small drawing is for.',
+      'Gears that mesh lie in one flat layer. Gears on the same shaft cannot: they sit side by side along it, each in a layer of its own. You only see that from above, which is what the Gearbox view is for.',
       'Every shaft needs holding at both ends, so it runs in a bearing in each wall. The input comes in through one wall and the outputs leave through another; an idler stays inside.',
     ],
     formula: 'width of the box = gear widths, one per layer\n                 + the gaps between layers\n                 + the gap and the wall on each side',

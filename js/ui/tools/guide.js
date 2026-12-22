@@ -8,7 +8,7 @@
  */
 
 import { el } from '../dom.js';
-import { section, stat, atLeast, banner } from '../widgets.js';
+import { section, stat, banner } from '../widgets.js';
 import {
   HOWTOS, FAQS, FEATURES, CATEGORIES,
   guideMatches, howtoText, faqText, featureText,
@@ -57,7 +57,7 @@ export function render(ctx) {
       }) : null,
     ]),
     el('p', {
-      class: 'field__hint',
+      class: 'muted',
       text: query
         ? `${found} match${found === 1 ? '' : 'es'} for “${query}”.`
         : 'Search everything at once, or read down the page. Nothing here needs the app open.',
@@ -114,22 +114,24 @@ export function render(ctx) {
 
     section('Where things are', [
       el('dl', { class: 'dims' }, [
-        ['Gear train', 'build a train, drive it, export it'],
+        ['Gear train', 'the gears and the gearbox round them'],
+        ['Single gear', 'one gear and its shaft hole'],
+        ['Shafts and bearings', 'one shaft from end to end'],
         ['Planetary set', 'sun, planets, ring and carrier'],
-        ['Single gear', 'one gear, dimensioned, with a bore'],
         ['Ratio solver', 'work backwards from a ratio'],
+        ['Things to find', 'hints, and what engineers know'],
       ].flatMap(([tab, what]) => [
         el('dt', { text: tab }),
         el('dd', { text: what }),
       ])),
     ], { key: 'guide-map', group: 'guide' }),
 
-    atLeast('advanced') ? section('Accuracy', [
+    section('Accuracy', [
       el('p', {
-        class: 'field__hint',
-        text: 'Involute flanks and a 0.38·m tangent root fillet — not the trochoid a hob cuts, a few hundredths of a millimetre different at the root. No backlash allowance is applied. Spline dimensions are the DIN 5463 medium series, indicative only.',
+        class: 'muted',
+        text: 'The flanks are true involutes. The rounding at the foot of a tooth is an arc, a few hundredths of a millimetre off what a cutter leaves. Teeth fit with no gap until you set some play. Strength, bearing life and oil times are for comparing designs and planning, not for signing one off.',
       }),
-    ], { key: 'guide-accuracy', group: 'guide' }) : null,
+    ], { key: 'guide-accuracy', group: 'guide' }),
   );
 
   // Through the shared helper, so this one closes like every other notification.
@@ -138,8 +140,10 @@ export function render(ctx) {
   explainHost.append(el('details', { class: 'panel explain', open: '' }, [
     el('summary', { class: 'explain__summary', text: 'Simple, Advanced and Expert' }),
     el('div', { class: 'explain__body' }, [
-      el('p', { text: 'The switch at the top of the panel changes how much is on screen, and nothing else. The arithmetic is identical at every level, and moving between them never changes a number — a hidden field keeps whatever it was set to.' }),
-      el('p', { text: 'Simple is enough to get a right answer: teeth, what connects to what, and a speed. Advanced adds the working — positions, centre distances, the view and export controls. Expert exposes the knobs that tune the model itself: profile shift, module overrides and the pressure angle.' }),
+      el('p', { text: 'The buttons above the tabs change how much is on screen, and nothing else. Moving between them never changes a number: a hidden field keeps whatever it was set to.' }),
+      el('p', { text: 'Simple is the shortest way from a starting point to a file you can make: teeth, what connects to what, the box and the export. The bench picks the rest.' }),
+      el('p', { text: 'Advanced is what makes the design better: materials, strength, shaft and bearing sizes, helical teeth, positions, upkeep and the parts list.' }),
+      el('p', { text: 'Expert is for making the bench your own. It opens up profile shift, modules per gear and what the bench assumes, and says at the foot of each section how it connects to the rest.' }),
       el('p', { text: 'Start Simple. The switch is remembered, so a power user finds it once.' }),
     ]),
   ]));

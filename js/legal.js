@@ -100,15 +100,15 @@ export const PRIVACY_DOC = {
  */
 export const QUICK_START = {
   title: 'Detronics Gear Bench',
-  intro: 'Design and simulate interconnected gear trains and planetary gearsets, and export them as SVG or 1:1 DXF. Everything runs in your browser — nothing you draw is uploaded anywhere.',
+  intro: 'Design gears and the gearbox around them, watch them run, and take the files to cut or 3D print. Everything runs in your browser, and nothing you draw is uploaded anywhere.',
   steps: [
     'The app opens on a worked example: one pinion driving one wheel, a 3:1 reduction. Nothing to set up.',
     'Type a speed into the Input tile under the drawing and watch every other shaft follow it.',
     'Under Add, hang another gear on: meshed beside it, inside a ring, on the same shaft, or on a belt. The gearbox around them grows as you go.',
-    'Above the tabs, Simple, Advanced and Expert set how much you see. Interactive puts the drawing full screen, with the controls on top of it.',
-    'When it is right, Export gives you an SVG, a PNG, or a 1:1 DXF at real centre distances. Share link puts the whole design in a URL.',
+    'Tap the small picture to swap it with the big one: the gears, the gearbox from above, or 3D. Above the tabs, Simple, Advanced and Expert set how much you see, and Interactive fills the screen with the drawing.',
+    'When it is right, Export gives you a file to cut (DXF), one to print in 3D (STL) or a picture. Share link puts the whole design in a URL.',
   ],
-  footnote: 'Stuck? The "How to use" tab searches every how-to and question in plain words — try "backwards" or "laser cut".',
+  footnote: 'Stuck? The "How to use" tab searches every how-to and question in plain words: try "backwards" or "laser cut". Curious? "Things to find" has hints for what else is in here.',
 };
 
 export const FOOTER_DOCS = [LICENCE_DOC, PRIVACY_DOC];

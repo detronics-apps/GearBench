@@ -23,15 +23,15 @@ carry a load for a living still needs ISO 6336.
 
 ### Anything you add, you can delete            (2026-12-22)
 **How it surfaced:** the owner's words, about Interactive.
-**Where it shows:** the + and the red bin in all four tools.
+**Where it shows:** the + and the red bin on every tab with something to add.
 
 ## Features that made it
 
 ### Gearbox around the gears            (v2.0.0, 2026-12-22)
-**What it does:** shafts, bearings and a box, drawn from above beside the gears.
+**What it does:** shafts, bearings and a box, drawn from above.
 **Why it is there:** "I want people to be able to not just design the gears meshing with each other, but also end up with like a gearbox."
 **How it was decided:** everything is worked out from the train, so nothing can disagree with it. Bearings are sizes only, as asked. Rectangle or shrink-wrap: "diameters bigger than the gears that kind of shrink wrap… and then we like even it out so that you can kind of like 3D print those gearboxes." The base is solid and the hollow inside does not change.
-**Show it:** Gear train → Compound train → Gearbox → Shrink-wrap → Flat base, then click a shaft.
+**Show it:** Gear train → Compound train → Gearbox → Shrink-wrap → Flat base (Advanced), then tap the small picture and click a shaft.
 
 ### Hunting tooth            (v2.0.0, 2026-12-22)
 **What it does:** shows which teeth one bad tooth hits, for 10:40, 11:41 and your own pair, and offers the nearest better count.
@@ -48,9 +48,50 @@ carry a load for a living still needs ISO 6336.
 
 ### From the train to one gear and back            (v2.0.0, 2026-12-22)
 **What it does:** opens any gear of the train in Single gear for its bore, key or spline, and writes the changes back.
-**Show it:** select a gear → Design this gear on its own → Keyway → Back to the gear train.
+**Show it:** at Advanced, select a gear → Design this gear on its own → Keyway → Back to the gear train.
 
 ### Interactive            (v2.0.0, 2026-12-22)
-**What it does:** the drawing full screen with the controls on it, for all four tools.
+**What it does:** the drawing full screen with the controls on it, for every tab with a drawing.
 **How it was decided:** a sheet is the sidebar's own section, moved over the drawing. Nothing exists only in Interactive, and a new control turns up there by itself.
 **For the skill:** that last point: move the section's own DOM into the sheet rather than building a second set of controls.
+
+### Views that swap            (v2.0.0, 2026-12-23)
+**What it does:** one big picture and one small one, out of three: face on, from above, and 3D. Tap the small one and they change places.
+**Why it is there:** "almost like on a video call on a phone. Where you can see yourself in the big screen and the person you're calling at the bottom… when you click on them it kind of swaps."
+**How it was decided:** whichever is big is the one that zooms, so there is one set of zoom buttons. Put away, the small one is a tab along the bottom edge.
+**Show it:** Gear train → tap the small picture → the 3D on its edge.
+
+### Shafts and bearings            (v2.0.0, 2026-12-23)
+**What it does:** designs one shaft from end to end, by itself or out of the train.
+**Why it is there:** "we can select the shaft and it almost takes that shaft over to the shaft and bearings section where we can design it and then we can come back to the gear train."
+**How it was decided:** the shaft is worked out from what sits on it, so it is right before anybody touches it. Every change goes straight into the train; there is nothing to save.
+**Show it:** Compound train → Shafts and bearings → pick the middle shaft → Gears are held by → Spline.
+
+### Chains and the bicycle            (v2.0.0, 2026-12-23)
+**What it does:** sprockets, a chain that moves between them, and all the ratios at once.
+**Why it is there:** "two gears on the one side and like 3 gears on the other side. And then we can change the belt in the different ratios."
+**Show it:** Bicycle gears → Chain → Faster, and look for the rows marked ≈.
+
+### 3D and STL            (v2.0.0, 2026-12-23)
+**What it does:** every part as a watertight solid, to turn round on screen and to print.
+**Why it is there:** "that's the only way we can illustrate like helical gears and double helical gears."
+**How it was decided:** drawn with the browser's own WebGL, so there is still nothing to install. STEP was left out: it needs true curved surfaces, or a very large library.
+**Show it:** Single gear → Double helical (Advanced) → 3D.
+
+### Upkeep plan and parts list            (v2.0.0, 2026-12-23)
+**What it does:** when to change the oil, when to look inside, how long the bearings last, and everything there is to make or buy.
+**Why it is there:** "calculate maintenance cycles on both the gears as well as the oil to be changed as well as the bearings… and then kind of export a maintenance plan, a parts list."
+**How it was decided:** the app says which numbers are worked out and which are rules of thumb, because they do not deserve the same trust.
+**Show it:** Advanced → Oil and upkeep, then Parts list → Print parts and upkeep.
+
+### Things to find, and what engineers know            (v2.0.0, 2026-12-23)
+**What it does:** sixteen hidden things that say what you found when you find them, and fifteen lessons under them.
+**Why it is there:** "an entire section for like things to find and explore within the app", and "to teach new people coming into the industry and making like students enthusiastic about engineering and gearbox design."
+**How it was decided:** no points and nothing locked. A lesson does its sum on the reader's own train where it can, and an example never costs them that train.
+**Show it:** Things to find → The small gear dies first → Harden my small gear.
+**For the skill:** lessons fit under Things to find. One page for "find it yourself" and "just tell me".
+
+### Three levels with one job each            (v2.0.0, 2026-12-23)
+**What it does:** Simple is start to finish and nothing else, Advanced makes it better, Expert opens the assumptions and says how things connect.
+**How it was decided:** one list in the code says what Simple shows. A section that is not on it is Advanced, and tests hold it to that. Counted on every tab: each level shows at least as much as the one before.
+**For the skill:** a warning at Simple may ask for a setting that level hides. One line under the warnings, with a button to Advanced, covers all of them.
