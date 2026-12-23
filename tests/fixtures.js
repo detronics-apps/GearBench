@@ -1,5 +1,8 @@
 /** Planetary trains for the solver tests. The app has its own tool for these now. */
-import { MODEL_VERSION, DEFAULT_RPM } from '../js/train.js';
+import { MODEL_VERSION, DEFAULT_RPM, PRESETS } from '../js/train.js';
+
+/** Two stages with round holes and nothing cut in them. The example of the same name sits on hex bar. */
+export const plainCompound = () => { const model = PRESETS.compound.build(); return { ...model, nodes: model.nodes.map(({ fix, ...node }) => node) }; };
 
 const set = (node, drives, grounds) => ({
   version: MODEL_VERSION,

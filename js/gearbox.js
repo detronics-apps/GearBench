@@ -138,7 +138,7 @@ export function shaftsOf(model, result = null) {
 
   const together = turnsWith(model);
 
-  return [...groups].map(([id, gears]) => {
+  const drafts = [...groups].map(([id, gears]) => {
     const setting = model.shafts?.[id] || {};
     // Not every gear on it has to turn with it. With none that does it is an axle, and stands still.
     const loose = gears.filter((g) => isLoose(model, g));
@@ -162,7 +162,8 @@ export function shaftsOf(model, result = null) {
     // Its ends have to be turned round for the bearings, so they are always a step down.
     const step = (setting.ends ?? (series === 'press' ? 'straight' : 'stepped')) !== 'straight' || !!hex;
     // An axle is not twisted, only bent, but the harder its gears work the thicker it has to be.
-    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : grip ? torque : twist(gears), step, factorsOf(model).twist, hex);
+    const alone = suggestedShaft(body?.stands ? Math.abs(body.stands) : grip ? torque : twist(gears), step, factorsOf(model).twist, hex);
+    return { gears, alone, finish: (suggested) => {
     // The smallest bearing is 3 mm, and it has to go on over the corners.
     const d = Math.max(hex ? { bar: 4, cut: 5 }[hex] : 0, setting.d || suggested);
     // What a loose gear has to go over: the corners of a hexagon and the teeth of a spline too.
@@ -182,6 +183,8 @@ export function shaftsOf(model, result = null) {
       torque,
       d,
       suggested,
+      // Thicker than it needs to be, because a gear on it is the same as one that works harder.
+      alike: suggested > alone,
       dAuto: !setting.d,
       hex,
       flats: hex ? flatsOf(d, hex) : null,
@@ -192,7 +195,20 @@ export function shaftsOf(model, result = null) {
       still,
       settings: setting,
     };
+    } };
   });
+  // Gears that are the same have the same hole, so their shafts all go by the one that works hardest.
+  const sizes = drafts.map((x) => x.alone);
+  const words = [...new Set(model.nodes.map((n) => n.same).filter(Boolean))]
+    .map((word) => drafts.flatMap((x, i) => (x.gears.some((g) => g.same === word) ? [i] : [])));
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const on of words) {
+      const most = Math.max(...on.map((i) => sizes[i]));
+      for (const i of on) if (sizes[i] < most) { sizes[i] = most; moved = true; }
+    }
+  }
+  return drafts.map((x, i) => x.finish(sizes[i]));
 }
 
 /**

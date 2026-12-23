@@ -121,6 +121,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### Gears that follow one another            (v2.5.0, 2026-12-23)
+**What it does:** makes gears the same and keeps them so, and sets a gear round another as often as it fits, with everything that hangs on it.
+**Why it is there:** "To add these weighted holes, I had to select each of the output gears individually and make changes to them. But perhaps I just want to design one of those sets of the shaft and the gear, all of that, and then the others are just copies of that."
+**How it was decided:** there is no original. Whichever one is changed, the others follow, so nobody has to remember which came first. Copies are ordinary gears, so the speeds, the box, the parts list and the files needed no change. After every edit the train is compared with what it was, in one place, so no tool has to know about copies.
+**Show it:** Start from → 1I3O → click an output → Holes and pins → change the holes.
+
 ### Bush, bearing or slotted hole            (v2.1.0, 2026-12-23)
 **What it does:** chooses what a shaft runs in, and clamps a tensioner in a slot with wing nuts.
 **Why it is there:** "I want to be able to select either bearing or a bush, like a brass bush. Or in the case of a tensioning pulley, like just a slotted hole, and then the shaft just moves within that slot. And then we can even use like a wing nut at the ends to fasten it in position."

@@ -28,11 +28,12 @@ import { seen, onMoment } from './ui/moments.js';
 import { FINDS, newlyFound } from './finds.js';
 import { READING } from './levels.js';
 import { solveTrain, outputOf } from './train.js';
+import { followCopies } from './copies.js';
 import { trainStrength } from './gearbox.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.5.0';
 
 /*
  * Tab order tells the story: build a train, then design a gear for it and the
@@ -311,7 +312,10 @@ function showQuickStart({ firstRun = false } = {}) {
  * there is exactly one place where the state and the screen are reconciled.
  */
 export function update(mutate) {
+  const { train } = state;
   mutate(state);
+  // The one place every edit passes, so no edit has to know that some gears are the same.
+  if (state.train !== train) state.train = followCopies(train, state.train);
   saveSoon();
   render();
 }

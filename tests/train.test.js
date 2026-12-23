@@ -330,7 +330,7 @@ test('no preset opens on an undercut warning', () => {
 test('the ring-drive preset really is an internal mesh, and keeps direction', () => {
   const r = solveTrain(PRESETS.ring.build());
   assert.equal(r.status, 'unique');
-  assert.ok(close(r.speeds.g2, r.speeds.g1 * (18 / 72)), 'n₂ = +n₁·z₁/z₂');
+  assert.ok(close(r.speeds.g2, r.speeds.g1 * (24 / 72)), 'n₂ = +n₁·z₁/z₂');
   assert.ok(r.speeds.g2 > 0 && r.speeds.g1 > 0, 'a ring turns with its pinion');
 });
 

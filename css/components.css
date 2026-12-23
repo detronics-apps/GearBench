@@ -52,6 +52,8 @@
 .section__body { padding: 0 var(--space-4) var(--space-4); }
 
 .muted { color: var(--text-faint); }
+.same { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--accent-strong); background: var(--accent-soft); color: var(--text); }
+.same + .btn-row { margin: var(--space-2) 0 var(--space-3); }
 .value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
 

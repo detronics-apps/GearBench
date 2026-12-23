@@ -21,6 +21,7 @@ import { buildGrips } from '../grips.js';
 import { buildView3d, view3dBlob } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
 import { showBig } from '../../views.js';
+import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
 import {
@@ -254,6 +255,10 @@ export function render(ctx) {
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
       })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
+        .concat(atLeast('advanced') && canRepeat(model, aboutId) && roomAround(model, aboutId) > Math.max(1, ringOf(model, aboutId).length) ? [{
+          label: 'One more of the same', note: `Another ${nameOf(model, aboutId)}, with everything on it, evenly spaced round ${nameOf(model, nodeById(model, aboutId).parent)}. Change one and all of them change.`,
+          run: () => update((draft) => { draft.train = repeatAround(draft.train, aboutId, Math.max(1, ringOf(draft.train, aboutId).length) + 1); }),
+        }] : [])
         .concat(marked ? [{ label: 'Take the mark off', note: 'The painted tooth, and every tooth it has met.', run: () => markTooth(update, null) }]
           : atLeast('advanced') && partnersOf(model, aboutId).length ? [{ label: 'Mark a tooth', note: 'Paints one tooth red, and colours every tooth it meets on the other gear.', run: () => markTooth(update, aboutId) }] : [])
         .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. A pin makes a handle. Pins through it and the gear beside it lock the two together.', run: () => ctx.openSheet?.('holes') }] : [])
@@ -944,6 +949,40 @@ export function onShaftFields(model, node, change) {
   ].filter(Boolean);
 }
 
+/** Whether a gear is the same as others, and a way in and out of that. Asked wherever a gear is changed. */
+export function sameFields(model, id, update, { choose = false } = {}) {
+  const others = copiesOf(model, id).filter((n) => n.id !== id);
+  const go = (fn) => update((draft) => { draft.train = fn(draft.train); });
+  if (others.length) {
+    const names = others.map((n) => nameOf(model, n.id));
+    return [
+      el('p', { class: 'same', text: `One of ${others.length + 1} the same, with ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ` : ''}${names.at(-1)}. What you change here changes ${others.length > 1 ? `all ${others.length + 1}` : 'both'}.` }),
+      buttonRow([button('Make this one different', () => go((m) => makeDifferent(m, id)), { small: true, key: 'same-off', title: 'It stays as it is, but no longer changes with the others' })]),
+    ];
+  }
+  const options = choose ? likenessOptions(model, id) : [];
+  return options.length ? [selectField('Same as', [
+    { value: '', label: 'No other gear' },
+    ...options.map((n) => ({ value: n.id, label: `${nameOf(model, n.id)}, ${n.z} teeth` })),
+  ], '', (like) => { if (like) go((m) => makeSame(m, id, like)); }, {
+    key: 'same-as',
+    info: 'Makes this gear the same as another and keeps it so: teeth, width, material, holes, how it is fixed, and its shaft. Change one after that and the other changes too. Only its name and its place stay its own.',
+  })] : [];
+}
+
+/** How many of this gear there are round the one it meshes with. */
+function aroundField(model, id, update) {
+  if (!canRepeat(model, id)) return null;
+  const most = roomAround(model, id);
+  const count = Math.max(1, ringOf(model, id).length);
+  if (most < 2 && count < 2) return null;
+  return numberField(`How many round ${nameOf(model, nodeById(model, id).parent)}`, count, (many) => update((draft) => { draft.train = repeatAround(draft.train, id, many); }), {
+    min: 1, max: Math.max(most, count), step: 1, integer: true, key: 'around',
+    hint: count > 1 ? `Evenly spaced, until you move one. There is room for ${most}.` : `There is room for ${most}.`,
+    info: 'Every one is a gear with a shaft of its own, and with a copy of everything that hangs on this one. They stay the same: add a second gear to the shaft of one, and all of them get it.',
+  });
+}
+
 function selectedSection(model, node, layout, shaft, result, gear, update) {
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
@@ -953,6 +992,7 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
   // settled when it was added, and where it sits is settled by its handle.
   const more = atLeast('advanced');
   const fields = [
+    ...sameFields(model, node.id, update, { choose: more }),
     more && el('div', { class: 'field' }, [
       el('div', { class: 'field__label', text: 'Name' }),
       el('input', {
@@ -995,6 +1035,7 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
         info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain, and a pulley has grooves that fit one kind of belt. Neither can mesh with a gear.',
       }) : null,
     );
+    if (more) fields.push(aroundField(model, node.id, update));
     if (gear.rows.length > 1) fields.push(el('p', { class: 'muted', text: `Two belts cannot share the same teeth. ${gear.rows.length} run on this one, so it has ${gear.rows.length} rows of teeth side by side${gear.geometry.flange?.edge ? ', with a flange between them' : ''}, made as one part.${more ? ' For two separate wheels, add one on the same shaft and hang the other belt off that.' : ''}` }));
     if (node.belt && more) fields.push(
       ...flangeField(node, patch),
@@ -1130,6 +1171,7 @@ function shaftSection(model, shaft, strength, update) {
   const push = Math.abs(strength.thrust[shaft.id] || 0);
 
   return section(`Shaft — ${shaft.name}`, [
+    ...sameShaftLine(model, shaft),
     isSet || shaft.still || shaft.axle ? null : chipField('It is the', [
       { value: 'input', label: 'Input', title: 'The motor or handle turns this one' },
       { value: 'idler', label: 'Idler', title: 'Passes the drive on and stays inside the box' },
@@ -1166,6 +1208,14 @@ function shaftSection(model, shaft, strength, update) {
     key: 'shaft', group: 'train',
     info: 'Gears on the same shaft share all of this. Click a shaft in the view from above to pick another.',
   });
+}
+
+/** Said on a shaft whose gear is the same as others: how much of the shaft goes along. */
+export function sameShaftLine(model, shaft) {
+  const others = copiesOf(model, shaft.id).filter((n) => n.id !== shaft.id && shaftIdOf(model, n.id) !== shaft.id);
+  if (!others.length) return [];
+  const whole = others.every((n) => shaftsAlike(model, shaft.id, n.id));
+  return [el('p', { class: 'same', text: `${nameOf(model, shaft.id)} is one of ${others.length + 1} the same, so ${whole ? 'the shafts of the others change along with this one' : 'the shafts of the others keep the same thickness as this one'}.` })];
 }
 
 /** What a shaft runs in: balls, brass, or a slot with a nut on each end. Asked wherever the shaft or its wheel is. */
@@ -1211,7 +1261,7 @@ export function shaftSizeFields(shaft, patch) {
     numberField(shaft.hex === 'bar' ? 'Hex bar, across the flats' : 'Shaft diameter', shaft.d, (d) => patch({ d }), {
       min: { bar: 4, cut: 5 }[shaft.hex] ?? 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
       hint: shaft.dAuto
-        ? (shaft.axle ? 'Nothing twists it, so this goes by how hard its gears work. Type your own if you have a shaft already.' : shaft.torque === null ? 'A starting size. Type your own if you have a shaft already.' : `Picked for the ${fmtNum(shaft.torque, 3)} N·m in it. Type your own if you have a shaft already.`)
+        ? (shaft.alike ? 'As thick as the hardest working of the gears that are the same needs. Type your own if you have a shaft already.' : shaft.axle ? 'Nothing twists it, so this goes by how hard its gears work. Type your own if you have a shaft already.' : shaft.torque === null ? 'A starting size. Type your own if you have a shaft already.' : `Picked for the ${fmtNum(shaft.torque, 3)} N·m in it. Type your own if you have a shaft already.`)
         : shaft.axle ? `${shaft.suggested} mm would be enough.` : `${shaft.suggested} mm would carry the torque.`,
       ...(shaft.hex === 'bar' ? { info: `Sold in ${HEX_BARS.slice(0, 12).join(', ')} mm and thicker. Below 10 mm not everybody has it.` } : {}),
     }),

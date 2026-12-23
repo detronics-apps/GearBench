@@ -18,7 +18,7 @@ import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
-import { FILE, shaftSizeFields, runsInFields, onShaftFields } from './train.js';
+import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine } from './train.js';
 import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
@@ -250,6 +250,7 @@ export function render(ctx) {
     ], { key: 'on', group: 'shaft', info: 'The numbers match the drawing. Click any of them, there or here, to see what it is and what it is for.' }),
 
     section('The shaft', [
+      ...sameShaftLine(model, shaft),
       own ? numberField('Torque', model.inputTorque, (inputTorque) => change((m) => ({ ...m, inputTorque })), {
         min: 0, max: 100000, step: 1, unit: 'N·m', key: 'own-torque', hint: 'How hard it is turned. The size follows from this.',
       }) : null,

@@ -69,7 +69,7 @@ export const CONNECTS = {
   'train:gears': 'Drive decides where the speed and the torque come in. The sizes of the shafts, the life of the bearings and the upkeep plan all follow from that.',
   'train:chain': 'The two wheels the chain is on set the ratio. Every other wheel still goes on the parts list, and the chain gets a line of its own in the upkeep plan.',
   'train:belt': 'The pitch of the belt sets how big its pulleys are, and its width how wide, so the box and the shafts follow. The belt gets a line of its own on the parts list.',
-  'train:selected': 'The teeth set the diameter, the diameter sets where the next shaft goes, and that sets the size of the box. Gears that touch share a module and a tooth cut, so changing one changes both.',
+  'train:selected': 'The teeth set the diameter, the diameter sets where the next shaft goes, and that sets the size of the box. Gears that touch share a module and a tooth cut. A gear that is the same as others takes those along.',
   'train:mark': 'Only the picture: nothing in the design or the files changes. Which teeth meet follows from the two tooth counts and from nothing else, not the module, the speed or the angle.',
   'train:holes': 'They are cut into this gear alone, except the holes that lock it to the gear beside it, which both get. Pins take up room beside the gear: the box, the shafts and the gears next to it are checked against them as they go round.',
   'train:shaft': 'The torque picks the diameter and the diameter picks the bearing. The hole and the key slot in every gear on this shaft follow, and so does the parts list.',

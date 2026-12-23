@@ -36,6 +36,20 @@ angle, which is *why* the involute system works the way it does. That makes it
 both a real thing people need and the clearest possible teaching object, because
 the rack is the shape the cutter has.
 
+**Agreed on 2026-12-23.** The owner: "it can disengage; thus we either need to lock the
+travel… It can only rotate from when the rack gear is connected at the top or on one side
+until it is still connected on the opposite side, and then it needs to change direction."
+So:
+
+- You choose the travel, and the rack is as long as that needs, with a few teeth to spare
+  at each end. Or you choose the teeth and see the travel.
+- It goes back and forth. The gear slows down at each end and turns back, and everything
+  joined to it does too, the motor included.
+- The numbers are travel, mm per turn, turns before it has to go back, and seconds per stroke.
+- It says what a real one needs: a motor that can go both ways and something at each end to
+  stop it. With two racks in a train the shorter travel counts, and it says which.
+- It gets an example of its own.
+
 What it has to do:
 
 - **In a train**, a rack meshes with a pinion and converts rotation to travel.
@@ -118,50 +132,12 @@ formula, the numbers filled in and where it comes from, and what each term means
 
 ---
 
-## Copies that follow one gear
+## Copies that together drive one gear further on
 
-*Asked for on 2026-12-23, about One in, three out: "to add these weight holes, I had to
-select each of the output gears individually and make changes to them. But perhaps I just
-want to design one of those sets, of the shaft and the gear, all of that, and then the
-others are just copies of that. So kind of creating that link that these gears are just a
-copy of this one." The same for planetary gears.*
-
-**The idea:** design one, say how many, and the rest follow. Like a circular pattern in
-CAD, except that every copy is a real gear with a speed and a shaft of its own.
-
-**Where:** select a gear that hangs on another, then *Repeat around Input*: how many,
-evenly spaced or a chosen angle apart. In Interactive it is one of the choices under +.
-
-- **A copy is the whole set:** the gear, its shaft, the other gears on that shaft and
-  whatever hangs on those.
-- **Same in all of them:** teeth, width, material, shaft hole and how it is fixed, holes
-  and pins, the shaft and what it runs in.
-- **Each its own:** its name and its place. Evenly spaced until one is dragged.
-- **Change any of them and all of them change,** so nobody has to remember which was the
-  first. The sheet says so at the top: *One of 3 the same. What you change here changes
-  all three.* Selecting one shows the others with a dashed line round them.
-- **Two ways out and one way in:** *Make this one different* lets a copy go. Deleting one
-  spaces the rest again, and deleting the first makes the next one the first. *Same as…*
-  links gears that are there already.
-
-**How:** one field on the copy, `same: 'g2'`, and one step after every change that writes
-the shared settings to all of the set, the way `setGroup` in `js/train.js` already does for
-the module. The copies stay ordinary gears in the model, so the speeds, the layout, the
-box, the 3D and the files need no change. The parts list already counts equal parts
-together and gives one file to print three times.
-
-**How many fit:** the tips may not touch, which `neighbourClearance` in `js/planetary.js`
-works out already. Round one gear any number that fits will also mesh. It gets stricter
-when the copies touch a second gear in common, such as a ring: then the teeth have to come
-out even, which is `assemblyCondition`. In Gear train a gear hangs on one other gear only,
-so copies that together drive one gear further on have to wait.
-
-**Planetary sets** draw one planet several times already. What is missing is a way to open
-that planet: holes to save weight, its shaft hole and the bush in it. It should be the same
-sheet, with the same line at the top.
-
-In steps, each useful by itself: *Same as…* for gears that are there already, which alone
-would have saved the work above · *Repeat around* · opening the planet.
+Copies shipped in 2.5.0 (js/copies.js). Three gears round one input, each driving the
+same output on the far side, still cannot be made: in a train a gear hangs on one other
+gear only. The teeth then also have to come out even, which `assemblyCondition` in
+js/planetary.js works out.
 
 ---
 
@@ -264,14 +240,10 @@ harder to draw. Worm gears need step 2 as well, so they become possible after it
 
 ## Smaller, already noted
 
-- **Every example its own trick.** Asked for on 2026-12-23: the examples are there to show
-  "the variety of different features we have in the app… So each example should have
-  specific features that's only used in that example." Done: Idler (free on a shaft that
-  stands still, V groove), 1I3O (holes, shrink-wrap, flat base), Clock hands (two speeds on
-  one shaft), Hunting pair (marked tooth), Bicycle (chain), 3D printer belt
-  (two belts, a double pulley). Still plain:
-  Compound train and Ring drive. Free to show: pins locking two gears, a hexagonal shaft, a
-  handle, a spline, a tensioner.
+- **Every example its own trick.** Asked for on 2026-12-23: "each example should have
+  specific features that's only used in that example." All of them do since 2.5.0. A new
+  example needs a trick of its own too. Free to show: pins locking two gears, a spline,
+  a tensioner.
 - **A sprocket for two chains.** A pulley gets a row of teeth for every belt on it
   (`rowsOf` in js/train.js). A sprocket does not, and says so. It needs the hub between
   the rows in js/solid.js, and a rule for what shifting means when there are two chains.

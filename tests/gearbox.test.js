@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planetaryTrain } from './fixtures.js';
+import { planetaryTrain, plainCompound } from './fixtures.js';
 import {
   createTrain, PRESETS, addGear, updateNode, updateShaft, solveTrain, scaleTrain, setGroup,
   migrateTrain, geometryOf, nodeById, handOf, setDrive,
@@ -164,7 +164,11 @@ test('a ring is held from its closed side and its pinion from the open one', () 
 
 test('no preset opens on a gearbox problem', () => {
   for (const preset of Object.values(PRESETS)) {
-    for (const model of [preset.build(), wrap(preset.build())]) assert.deepEqual(boxOf(model).problems, [], preset.label);
+    for (const model of [preset.build(), wrap(preset.build())]) {
+      // The handle of the ring drive needs the open air, and says so if you put a box round it.
+      const boxed = preset === PRESETS.ring && model.box.mode === 'wrap';
+      assert.equal(boxOf(model).problems.length, boxed ? 1 : 0, `${preset.label}: ${JSON.stringify(boxOf(model).problems)}`);
+    }
   }
 });
 
@@ -322,7 +326,7 @@ test('a gear taken out of the train and put back is the same train', () => {
 });
 
 test('each gear keeps its own fixing, and shares only what it must', () => {
-  let model = PRESETS.compound.build();
+  let model = plainCompound();
   model = applyGearSettings(model, 'g2', { boreType: 'keyway', bore: 16 });
   model = applyGearSettings(model, 'g3', { boreType: 'spline' });
   assert.equal(gearSettings(model, 'g2').boreType, 'keyway');

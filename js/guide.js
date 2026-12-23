@@ -37,6 +37,7 @@ export const SEARCH_ALIASES = {
   'stands still': ['stationary shaft', 'fixed shaft', 'axle', 'no bearings', 'press fit', 'bolted shaft'],
   spline: ['splined', 'many keys', 'sliding gear'],
   hexagon: ['hex', 'hexagonal', 'six sided', 'hex bar', 'hex shaft', 'allen'],
+  same: ['copy', 'copies', 'duplicate', 'identical', 'pattern', 'repeat', 'circular pattern', 'link gears', 'evenly spaced'],
   holes: ['cutout', 'cut out', 'lighter', 'weight', 'lightening', 'spokes', 'save material', 'drill'],
   pin: ['handle', 'crank', 'peg', 'cam follower', 'knob'],
   dowel: ['steel pin', 'rod', 'filament', 'lock gears together', 'stacked gears', 'join two gears', 'bolt together', 'pins between gears'],
@@ -193,6 +194,15 @@ export const HOWTOS = [
       'Handle puts one thick pin near the edge. Pin puts a thin one, for a lever or a rod to follow. Inside a closed box there is no room for a handle.',
       'Change the size, the number and the distance from the middle. Each field says how big it can get and what is in the way.',
       'Take the holes off or Take the pin off removes that one again.',
+    ],
+  },
+  {
+    id: 'same-gears', title: 'Design one gear and let the others follow', category: 'Gear train',
+    steps: [
+      'At Advanced, select a gear and choose another under Same as. It takes over the teeth, the width, the material, the holes and pins, and the shaft.',
+      'From then on they are one design. Change either and the other changes too. Pick one and the others get a dashed line round them.',
+      'For gears spaced evenly round another, set How many round. Each gets a shaft of its own, and a copy of everything that hangs on the first.',
+      'Make this one different lets one go its own way again. It stays as it is until you change it.',
     ],
   },
   {

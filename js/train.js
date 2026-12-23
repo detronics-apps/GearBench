@@ -484,7 +484,7 @@ export function setChain(model, id, chain) {
  * A chain needs a sprocket at each end and teeth cannot run on one, so after any
  * edit, and on anything loaded, this puts right whatever does not go together.
  */
-function settleChains(model) {
+export function settleChains(model) {
   for (const node of model.nodes) {
     if (node.kind !== 'gear') continue;
     const parent = nodeById(model, node.parent);
@@ -552,13 +552,27 @@ export function meshGroup(model, id, links = ['mesh', 'internal', 'belt', 'tensi
   return group;
 }
 
-/** The parts of a tooth that everything meshing with it must share. */
-const SHARED = ['m', 'alphaDeg', 'helix', 'betaDeg', 'groove', 'grooveW'];
+/** Everything whose teeth follow these: what they mesh with, and every gear that is the same as one of those (js/copies.js). */
+function toothGroup(model, id) {
+  const group = new Set();
+  const add = (start) => {
+    for (const n of [...meshGroup(model, start)].filter((x) => !group.has(x))) {
+      group.add(n);
+      const { same } = nodeById(model, n);
+      if (same) for (const other of model.nodes) if (other.same === same && !group.has(other.id)) add(other.id);
+    }
+  };
+  add(id);
+  return group;
+}
 
-/** Change a shared tooth value on a gear and everything it meshes with. */
+/** The parts of a tooth that everything meshing with it must share. */
+export const SHARED = ['m', 'alphaDeg', 'helix', 'betaDeg', 'groove', 'grooveW'];
+
+/** Change a shared tooth value on a gear and everything that has to have the same teeth. */
 export function setGroup(model, id, patch) {
   const next = copy(model);
-  for (const nodeId of meshGroup(next, id)) {
+  for (const nodeId of toothGroup(next, id)) {
     const node = next.nodes.find((n) => n.id === nodeId);
     if (node.kind !== 'planetary') Object.assign(node, patch);
   }
@@ -1330,6 +1344,7 @@ export function migrateTrain(incoming) {
       ...(raw.locked === true ? { locked: true } : {}),
       ...(ownId(raw.over) ? { over: raw.over } : {}),
       ...(raw.loose === true ? { loose: true } : {}),
+      ...(ownId(raw.same) ? { same: raw.same, ...(raw.around === true ? { around: true } : {}) } : {}),
       ...(inTable(CHAINS, raw.chain) ? { chain: raw.chain } : {}),
       ...(inTable(BELTS, raw.belt) ? { belt: raw.belt } : {}),
       ...(positive(raw.beltW) ? { beltW: positive(raw.beltW) } : {}),
@@ -1427,7 +1442,7 @@ export const PRESETS = {
   },
   compound: {
     label: 'Compound train',
-    hint: 'Two stages on one countershaft. The reductions multiply.',
+    hint: 'Two stages, and the reductions multiply. Every gear has a hexagonal hole and sits on hex bar, so nothing slips and there is no key to cut.',
     build: () => ({
       ...createTrain(),
       nodes: [
@@ -1435,7 +1450,7 @@ export const PRESETS = {
         { id: 'g2', kind: 'gear', name: 'Counter A', z: 54, parent: 'g1', link: 'mesh', angle: 0 },
         { id: 'g3', kind: 'gear', name: 'Counter B', z: 18, parent: 'g2', link: 'shaft', angle: 0 },
         { id: 'g4', kind: 'gear', name: 'Output', z: 54, parent: 'g3', link: 'mesh', angle: -50 },
-      ],
+      ].map((node) => ({ ...node, fix: { type: 'hex', slotWidth: 0, slotDepth: 0, count: 0, major: 0 } })),
       drives: { g1: DEFAULT_RPM },
       nextId: 5,
     }),
@@ -1457,27 +1472,28 @@ export const PRESETS = {
   },
   ring: {
     label: 'Ring drive',
-    hint: 'A pinion inside a ring gear: same direction, and quieter than an external pair.',
+    hint: 'A pinion inside a ring gear: it turns the same way, and quieter than two gears side by side. The pin on the pinion is a handle to turn it by, so there is no box round it.',
     build: () => ({
       ...createTrain(),
       nodes: [
-        { id: 'g1', kind: 'gear', name: 'Pinion', z: 18, parent: null, link: null, angle: 0 },
+        { id: 'g1', kind: 'gear', name: 'Pinion', z: 24, parent: null, link: null, angle: 0, features: [{ kind: 'pin', d: 6, r: 17.7, count: 1, start: 0, side: 'bottom', height: 32 }] },
         { id: 'g2', kind: 'gear', name: 'Ring', z: 72, parent: 'g1', link: 'internal', angle: 0 },
       ],
+      box: { ...createTrain().box, mode: 'none' },
       drives: { g1: DEFAULT_RPM },
       nextId: 3,
     }),
   },
   threeOut: {
     label: 'One in, three out', short: '1I3O',
-    hint: 'One shaft in from one side, three out of the other, all at the same speed. With holes to save weight, in a box that stands flat.',
+    hint: 'One shaft in from one side, three out of the other, all at the same speed. The three are the same gear: change one and all of them change. With holes to save weight, in a box that stands flat.',
     build: () => ({
       ...createTrain(),
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
         // A third of a turn apart, which leaves room between them. The holes are the ones "Holes to save weight" gives.
         ...[['g2', 'Output A', 90], ['g3', 'Output B', -30], ['g4', 'Output C', -150]].map(([id, name, angle]) => ({
-          id, kind: 'gear', name, z: 54, parent: 'g1', link: 'mesh', angle, features: [{ kind: 'hole', d: 33, r: 29.6, count: 4, start: 0 }],
+          id, kind: 'gear', name, z: 54, parent: 'g1', link: 'mesh', angle, same: 's1', around: true, features: [{ kind: 'hole', d: 33, r: 29.6, count: 4, start: 0 }],
         })),
       ],
       box: { ...createTrain().box, mode: 'wrap', base: 10 },

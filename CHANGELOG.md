@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.0
+
+**Design one gear and let the others follow.** At Advanced, *Same as* makes a gear the
+same as another and keeps it so: teeth, width, material, holes and pins, how it is fixed,
+and its shaft. Whichever of them you change, the others change with it. Pick one and the
+others get a dashed line round them. Only the name and the place stay their own. *Make
+this one different* lets one go.
+
+**Set a gear round another.** *How many round …* gives you two, three or as many as there
+is room for, evenly spaced, each with a shaft of its own. Put a second gear on the shaft
+of one and all of them get it, with whatever hangs on that. Take one away and the rest
+close up. In Interactive it is *One more of the same*, under +.
+
+**Gears that are the same get the same hole.** Their shafts are all as thick as the one
+that works hardest needs, or the parts would not be the same.
+
+**Every example shows something of its own now.** The three outputs of 1I3O are one gear,
+so new holes in one are new holes in all three. The Compound train sits on hex bar. The
+Ring drive has a handle on its pinion and no box, so you can get at it.
+
 ## 2.4.0
 
 **A pulley with two belts has two rows of teeth.** Two belts cannot run on the same

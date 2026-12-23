@@ -20,7 +20,7 @@
 
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
-import { geometryOf, planetarySpec, chainEnds } from '../train.js';
+import { geometryOf, planetarySpec, chainEnds, nodeById } from '../train.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
@@ -79,6 +79,7 @@ export function gearGroup(geometry, {
   fill = 'var(--plane-0)',
   stroke = 'var(--border-strong)',
   strokeWidth = 1,
+  alike = 0,
   steps = 10,
   showPitch = true,
   showBore = true,
@@ -90,6 +91,14 @@ export function gearGroup(geometry, {
 } = {}) {
   const group = svg('g', { class: 'gear' });
   const { path } = outlineFor(geometry, steps);
+
+  // The same gear as the one that is picked: a dashed line round it, `alike` away from its teeth.
+  if (alike) {
+    group.appendChild(svg('circle', {
+      r: (geometry.internal ? rimRadius(geometry) : geometry.reach ?? geometry.ra) + alike, fill: 'none', stroke: 'var(--accent-strong)',
+      'stroke-width': alike / 2, 'stroke-dasharray': `${alike * 2} ${alike * 1.4}`, class: 'alike',
+    }));
+  }
 
   // The flanges stand out behind the teeth, faintly, so the teeth can be seen.
   if (geometry.reach > geometry.ra) {
@@ -412,6 +421,7 @@ export function buildTrainScene(model, layout, result, {
 
   const drives = model.drives || {};
   const grounds = new Set(model.grounds || []);
+  const chosen = nodeById(model, selectedId);
   const parts = [];
 
   // Lower planes first, so a compound stack reads as a stack. A set of sprockets
@@ -441,6 +451,7 @@ export function buildTrainScene(model, layout, result, {
       fill: planeFill(layout.planes[node.id] ?? 0),
       stroke: look.stroke,
       strokeWidth: look.width / scale,
+      alike: node.same && node.id !== selectedId && node.same === chosen?.same ? 3 / scale : 0,
       halo: (layout.planes[node.id] ?? 0) > 0,
       steps, showPitch,
       boreProfile: box && !geometry.internal

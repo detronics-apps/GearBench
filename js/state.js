@@ -16,6 +16,7 @@
  */
 
 import { createTrain, createShaft, migrateTrain, featuresFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
+import { followCopies } from './copies.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { partnersOf } from './hunting.js';
 import { BORE_TYPES, HEX_PLAY } from './bore.js';
@@ -142,11 +143,14 @@ export const state = defaults();
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 
+/** A train from outside, with every gear that says it is the same as another made so. */
+const openTrain = (incoming) => followCopies(null, migrateTrain(incoming));
+
 /** Bring any incoming state — old, partial or hostile — up to the current shape. */
 export function migrate(incoming) {
   const base = defaults();
   if (!incoming || typeof incoming !== 'object') return base;
-  const train = migrateTrain(incoming.train);
+  const train = openTrain(incoming.train);
 
   return {
     version: STATE_VERSION,
@@ -256,7 +260,7 @@ function otherTools(incoming, base) {
 function keptFrom(kept, base) {
   if (!kept?.train) return null;
   return {
-    train: migrateTrain(kept.train), selectedId: String(kept.selectedId ?? 'g1').slice(0, 40),
+    train: openTrain(kept.train), selectedId: String(kept.selectedId ?? 'g1').slice(0, 40),
     ...(['link', 'file'].includes(kept.from) ? { from: kept.from, ...otherTools(kept, base) } : {}),
   };
 }
@@ -265,6 +269,8 @@ function keptFrom(kept, base) {
 function loneShaft(incoming) {
   if (!incoming || typeof incoming !== 'object') return createShaft();
   const model = migrateTrain(incoming);
+  // Copies are followed in the train only.
+  for (const node of model.nodes) delete node.same;
   const alone = model.nodes.every((n, i) => n.kind === 'gear' && (i === 0 ? !n.parent : n.link === 'shaft'));
   return alone && model.nodes.length ? model : createShaft();
 }

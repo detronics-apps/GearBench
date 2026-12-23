@@ -16,7 +16,7 @@ import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
-import { helicalPanel, playField, grooveFields, FILE } from './train.js';
+import { helicalPanel, playField, grooveFields, sameFields, FILE } from './train.js';
 import { TOOTH_CUTS, isWheel, isLoose, geometryOf, nodeById, updateNode, solveTrain, handOf, materialIdOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts } from '../../gearbox.js';
@@ -205,6 +205,7 @@ export function render(ctx) {
     ], { key: 'which', group: 'gear' }),
 
     section(node ? node.name || node.id : 'The gear', [
+      ...(node ? sameFields(state.train, node.id, update) : []),
       numberField('Module', g.m, (m) => patch({ m }), {
         min: 0.1, max: 50, step: 0.25, unit: 'mm',
         info: 'Tooth size, in millimetres of pitch diameter per tooth. Everything scales with it and no ratio changes.',

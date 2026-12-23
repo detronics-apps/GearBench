@@ -13,7 +13,7 @@
 
 import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { handOf, chainEnds, rowOf } from '../train.js';
+import { handOf, chainEnds, rowOf, nodeById } from '../train.js';
 import { DEG, grooveOf } from '../gearmath.js';
 import { flangeSteps, rowsIn, beltWidthOf } from '../pulley.js';
 import { nutOutline } from '../shaft.js';
@@ -59,6 +59,8 @@ export function buildTopView(model, layout, box, {
   const turning = [];
   const going = [];
   const names = [];
+  // Gears that are the same as one on the shaft that is picked get its outline, dashed.
+  const chosen = (box.shafts.find((s) => s.id === selectedShaft)?.gearIds ?? []).map((id) => nodeById(model, id).same).filter(Boolean);
   // Highest last, because from above the highest is the nearest.
   for (const shaft of [...box.shafts].sort((a, b) => a.y - b.y)) {
     const selected = shaft.id === selectedShaft;
@@ -90,9 +92,10 @@ export function buildTopView(model, layout, box, {
       const look = strokeFor({
         selected, driven: shaft.role === 'input', grounded: (model.grounds || []).includes(id),
       });
+      const alike = !selected && chosen.includes(gear.node.same);
       const body = {
         x: px(gear.x0), y: pz(gear.z0), width: gear.r * 2 * scale, height: gear.width * scale,
-        fill: planeFill(layout.planes[id] ?? 0), stroke: look.stroke, 'stroke-width': look.width,
+        fill: planeFill(layout.planes[id] ?? 0), stroke: alike ? 'var(--accent-strong)' : look.stroke, 'stroke-width': alike ? 2 : look.width, 'stroke-dasharray': alike ? '6 4' : null,
       };
       // A ring is hollow: its rim is drawn, and what runs inside shows through.
       if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });

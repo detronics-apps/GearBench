@@ -253,8 +253,8 @@ test('an internal mesh subtracts the radii instead of adding them', () => {
   const rows = coordinateTable(model, layoutTrain(model), originNode(model));
   const ring = rows.find((r) => r.link === 'internal');
   assert.ok(ring, 'the preset has a ring');
-  // pinion 18, ring 72, module 2: (72 − 18)/2 × 2 = 54 mm
-  assert.ok(close(ring.centreDistance, 54), `got ${ring.centreDistance}`);
+  // pinion 24, ring 72, module 2: (72 − 24)/2 × 2 = 48 mm
+  assert.ok(close(ring.centreDistance, 48), `got ${ring.centreDistance}`);
 });
 
 test('the origin falls back to the root when nothing is driven', () => {

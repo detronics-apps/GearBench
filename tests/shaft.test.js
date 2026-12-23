@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { plainCompound } from './fixtures.js';
 import { PRESETS, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
 import { gearboxOf } from '../js/gearbox.js';
@@ -51,7 +52,7 @@ test('nothing on a shaft is inside anything else on it', () => {
 });
 
 test('the gears sit where the gearbox put them, against the end stop', () => {
-  const box = boxOf(PRESETS.compound.build());
+  const box = boxOf(plainCompound());
   const { design, gearIds } = box.shafts.find((s) => s.id === 'g2');
   const gears = design.parts.filter((p) => p.kind === 'gear');
   assert.deepEqual(gears.map((g) => g.id).sort(), [...gearIds].sort());
@@ -91,7 +92,7 @@ test('splines run out to the free side, and everything after them clears them', 
 
 test('a plain gear cannot follow a splined one onto the shaft, and it says so', () => {
   const fix = { type: 'spline', slotWidth: 0, slotDepth: 0, count: 0, major: 0 };
-  const model = updateNode(updateShaft(PRESETS.compound.build(), 'g2', { d: 16 }), 'g3', { fix });
+  const model = updateNode(updateShaft(plainCompound(), 'g2', { d: 16 }), 'g3', { fix });
   assert.ok(boxOf(model).shafts.find((s) => s.id === 'g2').design.problems.some((p) => p.text.includes('same fixing')));
   assert.ok(!boxOf(updateNode(model, 'g2', { fix })).shafts.find((s) => s.id === 'g2').design.problems.some((p) => p.text.includes('same fixing')));
 });
@@ -246,7 +247,7 @@ test('a hexagon gives at its corners, and one odd gear out is pointed out', () =
   near(hexTorque(10, 10, 'steel'), (100 * 10 * 100) / 6000);
   const weak = boxOf(hexed({ ...PRESETS.simple.build(), inputTorque: 30, defaults: { ...PRESETS.simple.build().defaults, material: 'pla' } }, { d: 10 }));
   assert.ok(weak.problems.some((p) => /wear the hole in .* round/.test(p.text)));
-  const mixed = boxOf(hexed(PRESETS.compound.build(), {}, ['g3'])).shafts.find((s) => s.id === 'g2');
+  const mixed = boxOf(hexed(plainCompound(), {}, ['g3'])).shafts.find((s) => s.id === 'g2');
   assert.ok(mixed.design.problems.some((p) => /same hole/.test(p.text)));
 });
 

@@ -57,6 +57,9 @@ screen.
   lever, and holes for loose pins (dowel pins, rod or filament) that lock two gears on one shaft
   together, with what they can pass on.
 
+Gears can be **the same gear, made more than once**: change one and the others follow, or set one round
+another as many times as fits, each with a copy of everything that hangs on it.
+
 The **Positions and sizes** panel gives every shaft centre in one frame with the driving gear
 at the origin, plus the centre distance between each gear and the one it hangs off — the
 numbers a build actually needs.
@@ -145,6 +148,7 @@ js/linalg.js          Gaussian elimination with rank and nullspace
 js/train.js           the train model, its equations and the solver (DEFAULT_RPM lives here)
 js/planetary.js       Willis, assembly conditions, torque split
 js/bore.js            bores, keyways, splines and hexagons; DIN 6885 and DIN 5463
+js/copies.js          gears that are the same gear, made more than once, and set round another
 js/hunting.js         which teeth meet which, and following one marked tooth
 js/holes.js           holes and pins in the side of a gear: what fits, what they weigh and can pass on
 js/layout.js          where every gear sits, axial planes, collisions
