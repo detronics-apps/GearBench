@@ -92,6 +92,55 @@ driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
 
 ---
 
+## Holes and pins in the side of a gear
+
+*Asked for on 2026-12-23: "All of it is just like adding a circle to the side of
+the gear and patterning it around the center. Or choice then cut out of the
+gear."*
+
+**Where:** Single gear, and under Selected for a gear, pulley or sprocket in the
+train. A few round holes to save weight could be offered at Simple; the rest is
+Advanced.
+
+One tool, four uses: a circle on the side of the gear, so far from the middle,
+repeated evenly round it, and either **cut out** or **standing up**.
+
+- **Cutouts** to save weight.
+- **Pins and matching holes** that lock stacked gears together, so they turn as
+  one without a key each.
+- **A handle** to turn the gear by hand: one pin near the rim.
+- **A pin for a follower** that rides on it as the gear turns.
+
+What it has to do:
+
+- **Model:** a list on the gear, because one gear may want both a handle and
+  cutouts: `{ kind: 'hole' | 'pin', d, r, count, start, side, height }`. Every
+  entry can be removed again.
+- **Limits:** a hole needs metal left to the tooth roots, to the shaft hole and
+  its key slot, and to its neighbours. Offer the biggest that fits and say what
+  stops it, in the way `boreProblems` does.
+- **Drawing and files:** the outline in the gears view and the DXF, the pin's
+  height in the view from above, and both in the 3D and the STL. `Skin.face` in
+  `js/solid.js` already takes holes, but the end faces of a gear are stitched
+  together in rings and would have to use it.
+- **Room:** a pin sticks out, so it can hit the gear in the next plane, the wall
+  or a belt. It has to count in the width of the gear and in the box.
+- **Locked together:** pressing one button on two stacked gears puts pins on one
+  and holes in the other, with some play for printing. Each pin then carries
+  `F = T / (count · r)`, which is worth checking.
+- **Weight:** show grams before and after, or a cutout is only decoration. The
+  volume of a solid is known already; the materials need a density.
+- **Strength:** "Can take" is tooth bending only and will not notice a rim that
+  has become too thin. Warn when it is.
+- **Follower, as a second step:** in a straight slot the pin gives `x = r·cos θ`,
+  a stroke of twice its distance from the middle. That is motion in a line, the
+  same new kind of output a rack needs, so do it after racks.
+
+Holes and pins first: they are only geometry. Then locking together. The
+follower last.
+
+---
+
 ## Smaller, already noted
 
 - **Dismiss-all** for the notifications group, once a screen regularly raises
