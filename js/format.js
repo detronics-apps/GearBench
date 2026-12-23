@@ -14,7 +14,8 @@ export function sig(value, digits = 4) {
   const d = Math.max(1, Math.min(15, Math.trunc(digits)));
   const mag = Math.ceil(Math.log10(Math.abs(x)));
   const factor = 10 ** (d - mag);
-  return Math.round(x * factor) / factor;
+  // 10 ** -4 is a digit off in some engines, so tidy what that leaves behind.
+  return Number((Math.round(x * factor) / factor).toPrecision(d));
 }
 
 /**
