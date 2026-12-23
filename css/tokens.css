@@ -8,7 +8,8 @@
  * toggle wins in both directions.
  */
 
-:root {
+/* Paper is always light. */
+:root, .paper {
   color-scheme: light;
 
   --bg: #e9eaec;

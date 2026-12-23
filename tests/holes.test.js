@@ -188,6 +188,15 @@ const dowelsFor = (model, id = 'g3') => {
 };
 const holesIn = (box, id) => box.gears.find((g) => g.id === id).features;
 
+test('pins that join nothing are not on the parts list, whatever length was set', () => {
+  const lock = { kind: 'dowel', stock: 'rod', d: 3, r: 11.5, count: 3, start: 0, into: 'g1', length: 28 };
+  const model = stacked([lock]);
+  const box = boxOf(model);
+  assert.ok(box.dowels[0].idle && !box.dowels[0].length);
+  assert.ok(!partsList(model, box).some((row) => row.kind === 'dowel'));
+  assert.ok(partsList(stacked([{ ...lock, into: 'g2' }]), boxOf(stacked([{ ...lock, into: 'g2' }]))).some((row) => row.kind === 'dowel'));
+});
+
 test('loose pins belong to neither gear: both get the same holes, and nothing else', () => {
   const lock = dowelsFor(stacked([]));
   assert.ok(lock && lock.stock === 'dowel' && PIN_STOCK.dowel.sizes.includes(lock.d));

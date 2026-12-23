@@ -693,7 +693,7 @@ function addSides(gears, shafts) {
     const other = besideOnShaft(gears, shafts, gear.id).find((b) => b.gear.id === f.into)?.gear;
     const pair = { ...f, nr, owner: gear.id, shaftId: shaftOf(shafts, gear.id)?.id };
     // Moved apart, or gone: there is nothing to join, so there are no holes either.
-    if (!other) { dowels.push({ ...pair, idle: true }); return; }
+    if (!other) { dowels.push({ ...pair, length: null, idle: true }); return; }
     const [first, last] = gear.z0 < other.z0 ? [gear, other] : [other, gear];
     const gap = last.z0 - first.z1;
     const long = last.z1 - first.z0;

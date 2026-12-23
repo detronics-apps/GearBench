@@ -1,0 +1,406 @@
+/**
+ * What goes in a report, chapter by chapter. Pure: words, tables, and the names
+ * of the drawings that belong there. js/ui/report.js puts it on paper.
+ *
+ * A chapter is `{ id, title, level, blocks }`: level 1 is in the index, level 2
+ * is under it. A block is one of
+ *   { kind: 'head', text }            { kind: 'text', text }
+ *   { kind: 'facts', rows: [[label, value, where it comes from]], small }
+ *   { kind: 'grid', columns, rows }   as for a table on screen
+ *   { kind: 'steps', lines }          { kind: 'notes', notes: [{ level, text }] }
+ *   { kind: 'draw', what, id }        gears, box, solid, gear, shaft or forces
+ */
+
+import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, TOOTH_CUTS } from './train.js';
+import { boreSpecOf } from './gearbox.js';
+import { partById, partName, outputBody } from './stages.js';
+import { gearPart, shaftPart } from './assembly.js';
+import { shaftLoads, assumedLoads, shaftDuty } from './loads.js';
+import { coordinateTable, originNode } from './layout.js';
+import { resolveBore } from './bore.js';
+import { labelOf, gramsOf, stockOf } from './holes.js';
+import { materialOf, factorsOf } from './strength.js';
+import { dimensionRows, grooveOf } from './gearmath.js';
+import { stepRows } from './shaft.js';
+import { barOf } from './parts.js';
+import { howOften } from './upkeep.js';
+import { BELTS } from './pulley.js';
+import { CHAINS } from './sprocket.js';
+import { fmtNum, fmtRatio, fmtHours, fmtDirection } from './format.js';
+
+/** All of it, one gear with its shaft, or just the gear. */
+export const SCOPES = { all: 'Everything', pair: 'A gear and its shaft', gear: 'One gear' };
+
+const mm = (value) => fmtNum(Math.round(value * 100) / 100, 6);
+const head = (text) => ({ kind: 'head', text });
+const text = (words) => ({ kind: 'text', text: words });
+const draw = (what, id = null) => ({ kind: 'draw', what, id });
+const facts = (rows) => ({ kind: 'facts', rows: rows.filter(Boolean) });
+const steps = (lines) => ({ kind: 'steps', lines: lines.filter(Boolean) });
+const grid = (columns, rows) => ({ kind: 'grid', rows, columns: columns.map(([key, label, num]) => ({ key, label, num: !!num })) });
+const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+/* ------------------------------------------------------------ what there is -- */
+
+/** Every different gear there is to make, each with all the ones that are like it. */
+export function gearSheets({ model, box }) {
+  const sheets = new Map();
+  const add = (sheet, id, name) => {
+    const { key } = gearPart(sheet.geometry, { width: sheet.width, hand: sheet.hand, bore: sheet.bore, features: sheet.features });
+    const at = `${key} ${sheet.material} ${sheet.member ?? ''}`;
+    if (!sheets.has(at)) sheets.set(at, { id, ids: [], names: [], ...sheet });
+    sheets.get(at).ids.push(id);
+    sheets.get(at).names.push(name);
+  };
+  for (const gear of box.gears) {
+    const { node, geometry, member } = gear;
+    const shaft = box.shafts.find((s) => s.gearIds.includes(gear.id)) ?? null;
+    const material = materialIdOf(model, node);
+    const long = gear.tube ? gear.tube.z1 - gear.tube.z0 : gear.width;
+    if (gear.within) {
+      const whole = [...sheets.values()].find((s) => s.ids.includes(gear.within));
+      whole?.ids.push(gear.id);
+      whole?.names.push(node.name || gear.id);
+      if (whole) whole.long = true;
+      continue;
+    }
+    if (member === 'carrier') {
+      const { build, set } = gear;
+      add({
+        geometry, width: long, hand: 1, material, member, shaft, build,
+        bore: shaft ? boreSpecOf(node, shaft) : { type: 'plain', diameter: gear.hole },
+        features: [{ kind: 'hole', d: build.pin.d, r: build.arm, count: build.planets, start: 90 }],
+      }, gear.id, node.name || gear.id);
+      const planet = partById(model, `${set}.planet`);
+      add({
+        geometry: geometryOf(model, planet), width: build.width, hand: 1, material, member: 'planet', shaft: null, build,
+        bore: { type: 'plain', diameter: build.pin.hole }, features: [],
+      }, planet.id, planet.name);
+      continue;
+    }
+    add({
+      geometry, width: long, hand: handOf(model, node), material, member, shaft, features: gear.features,
+      bore: geometry.internal ? null : boreSpecOf(node, shaft),
+    }, gear.id, node.name || gear.id);
+  }
+  return [...sheets.values()];
+}
+
+/** Every different shaft, the same way. */
+export function shaftSheets({ box }) {
+  const sheets = new Map();
+  for (const shaft of box.shafts) {
+    const at = JSON.stringify([shaftPart(shaft).key, shaft.bearing, shaft.design.parts.map((p) => [p.kind, p.z0, p.z1, p.D])]);
+    if (!sheets.has(at)) sheets.set(at, { shaft, ids: [], names: [] });
+    sheets.get(at).ids.push(shaft.id);
+    sheets.get(at).names.push(shaft.name);
+  }
+  return [...sheets.values()];
+}
+
+/** A shaft at work. One that is designed on its own does not know what pushes on it, so that is assumed. */
+export function atWork({ model, result, box, own = false }, shaft) {
+  const loads = own ? assumedLoads(model, box, shaft) : shaftLoads(model, box, result)[shaft.id];
+  return { loads, duty: shaftDuty(shaft, loads) };
+}
+
+/* -------------------------------------------------------------- one gear -- */
+
+function holeOf(spec) {
+  if (!spec) return null;
+  const b = resolveBore(spec);
+  if (b.type === 'hex') return `hexagon, ${mm(b.flats)} mm across the flats`;
+  if (b.type === 'spline') return `spline: ${b.count} slots ${mm(b.slotWidth)} mm wide, Ø${mm(b.diameter)} inside, Ø${mm(b.majorDiameter)} outside`;
+  return `Ø${mm(b.diameter)} mm${b.count ? `, with ${b.count > 1 ? 'two slots' : 'a slot'} ${mm(b.slotWidth)} mm wide and ${mm(b.slotDepth)} mm deep for ${b.count > 1 ? 'keys' : 'a key'}` : ''}`;
+}
+
+const featureLine = (f) => `${labelOf(f)}${f.count > 1 || f.r ? `, ${mm(f.r)} mm from the middle` : ''}${f.kind === 'pin' && f.side ? `, on the ${f.side === 'top' ? 'top' : 'bottom'} side` : ''}`;
+
+function gearBlocks(work, sheet) {
+  const { model, result, strength, layout } = work;
+  const { geometry: g, width, hand, member } = sheet;
+  const wheel = g.sprocket || g.pulley;
+  const material = materialOf(sheet.material).label;
+  const node = partById(model, sheet.ids[0]);
+  const cut = TOOTH_CUTS[g.helix]?.label.toLowerCase();
+  const groove = !wheel && !g.disc && grooveOf(g, width);
+  const what = member === 'carrier' ? [
+    ['Plate', `Ø${mm(g.d)} × ${mm(width)} mm`],
+    ['Holes for the pins', `${sheet.build.planets} × Ø${mm(sheet.build.pin.d)} mm, evenly spaced, ${mm(sheet.build.arm)} mm from the middle`],
+    ['Pins', `${sheet.build.planets} × Ø${mm(sheet.build.pin.d)} × ${mm(sheet.build.pin.length)} mm steel rod, pressed in flush with the back`],
+  ] : g.sprocket ? [
+    ['Teeth', g.z], ['For chain', CHAINS[node.chain]?.label], ['Pitch diameter', `${mm(g.d)} mm`], ['Over the teeth', `${mm(g.da)} mm`], ['Between the teeth', `${mm(g.df)} mm`], ['Thickness', `${mm(width)} mm`],
+  ] : g.smooth ? [['Smooth roller', `Ø${mm(g.d)} mm`], ['Width', `${mm(width)} mm`]] : g.pulley ? [
+    ['Teeth', `${g.z}${g.rows ? `, in ${g.rows.length} rows` : ''}`], ['For belt', BELTS[node.belt]?.label], ['Pitch diameter', `${mm(g.d)} mm`], ['Over the teeth', `${mm(g.da)} mm`], ['Width, with flanges', `${mm(width)} mm`],
+  ] : [
+    ['Teeth', `${g.z}${g.internal ? ', on the inside' : ''}`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
+    ['Teeth are', g.betaDeg ? `${cut}, ${fmtNum(g.betaDeg, 4)}°${g.helix === 'helical' ? `, ${hand > 0 ? 'right' : 'left'}-hand` : ''}` : 'straight'],
+    g.xn ? ['Profile shift', fmtNum(g.xn, 3)] : null,
+    groove ? ['Groove between the halves', `${mm(groove.width)} mm, ${groove.shape === 'vee' ? 'V-shaped' : 'square'}`] : null,
+    ['Width', `${mm(width)} mm`],
+  ];
+  const rows = sheet.ids.map((id) => {
+    const at = layout.positions[id.split('.')[0]];
+    const body = result.bodies.find((b) => b.id === id);
+    const s = strength.gears[id];
+    return {
+      name: partName(model, id), x: member === 'planet' || !at ? '—' : mm(at.x - origin(work).x), y: member === 'planet' || !at ? '—' : mm(at.y - origin(work).y),
+      rpm: Number.isFinite(result.speeds[id]) ? fmtNum(result.speeds[id], 4) : '—', torque: body && Number.isFinite(body.torque) ? fmtNum(Math.abs(body.torque), 3) : s ? fmtNum(s.load, 3) : '—',
+      push: s ? fmtNum(s.forces.tangential, 3) : '—', use: s ? `${Math.round(s.use * 100)}%` : '—',
+    };
+  });
+  const near = neighbours(work, sheet.ids[0]);
+  return [
+    sheet.names.length > 1 ? text(`${sheet.long ? 'One long ring for' : `Make ${sheet.names.length} of these, all the same:`} ${list(sheet.names)}.`) : null,
+    member === 'planet' && sheet.build.planets > 1 ? text(`There are ${sheet.build.planets} in ${sheet.names.length > 1 ? 'each set' : 'the set'}.`) : null,
+    draw('gear', sheet.ids[0]),
+    facts([
+      ...what.filter(Boolean).map(([label, value]) => [label, String(value)]),
+      sheet.bore ? ['Hole in the middle', holeOf(sheet.bore)] : null,
+      isLoose(model, node) ? ['On its shaft', 'It turns freely'] : null,
+      ...(member === 'carrier' ? [] : sheet.features).map((f) => [f.kind === 'pin' ? 'Pin in its side' : 'Holes in its side', featureLine(f)]),
+      ['Material', material],
+      wheel || g.internal || g.disc ? null : ['Weight, about', `${fmtNum(gramsOf(g, { width, bore: sheet.bore, features: sheet.features, material: sheet.material }), 2)} g`],
+    ]),
+    model.nodes.length > 1 || member ? head('In the gearbox') : null,
+    model.nodes.length > 1 || member ? grid([['name', 'Gear'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ...(rows.some((r) => r.use !== '—') ? [['push', 'Push on the teeth, N', 1], ['use', 'Of what it takes', 1]] : [])], rows) : null,
+    near.length ? grid([['name', `${partName(model, sheet.ids[0])} turns with`], ['z', 'Teeth', 1], ['a', 'Shafts apart, mm', 1]], near) : null,
+    wheel || g.disc ? null : head('Every dimension, in mm'),
+    wheel || g.disc ? null : { ...facts(dimensionRows(g, g.mn).map((row) => [row.name, fmtNum(row.value, 5), row.from])), small: true },
+  ].filter(Boolean);
+}
+
+/** Where the drawings are measured from: the gear that is driven. */
+const origin = ({ model, layout }) => layout.positions[originNode(model)] ?? { x: 0, y: 0 };
+
+/** The gears this one touches, or shares a chain or belt with, and how far away they are. */
+function neighbours({ model, layout }, id) {
+  if (id.includes('.')) return [];
+  return model.nodes.filter((n) => ['mesh', 'internal', 'belt', 'chain'].includes(n.link) && (n.id === id || n.parent === id)).map((n) => {
+    const other = nodeById(model, n.id === id ? n.parent : n.id);
+    const [a, b] = [layout.positions[id], layout.positions[other.id]];
+    return { name: other.name || other.id, z: other.kind === 'planetary' ? `${planetarySpec(model, other).zSun}/${planetarySpec(model, other).zRing}` : other.z, a: a && b ? mm(Math.hypot(a.x - b.x, a.y - b.y)) : '—' };
+  });
+}
+
+/* ------------------------------------------------------------- one shaft -- */
+
+function runsIn(shaft) {
+  const b = shaft.bearing;
+  if (!b) return shaft.floats ? 'Nothing. The planets hold it in the middle' : shaft.fast ? 'Nothing. It is fixed in the wall' : 'Nothing';
+  if (b.kind === 'slot') return 'A slot in each wall, clamped with a nut at each end';
+  if (b.kind === 'bolt') return 'The walls, with a nut at each end';
+  if (b.kind === 'press') return 'The walls, pressed in';
+  return `${b.kind === 'bush' ? 'Brass bushes' : 'Ball bearings'} ${mm(b.d)} × ${mm(b.D)} × ${mm(b.B)} mm`;
+}
+
+function shaftBlocks(work, { shaft, names }) {
+  const { model } = work;
+  const { design } = shaft;
+  const { loads, duty } = atWork(work, shaft);
+  const nameOf = (id) => partName(model, id);
+  const rows = stepRows(design, nameOf);
+  const pushed = loads.length && duty.bearings.length && duty.bearings.some((b) => b.radial > 1e-6);
+  const limit = factorsOf(model).bend;
+  return [
+    names.length > 1 ? text(`Make ${names.length} of these, all the same: ${list(names)}.`) : null,
+    draw('shaft', shaft.id),
+    facts([
+      ['Length', `${mm(design.length)} mm`], ['Cut from', barOf(shaft)],
+      ['Runs in', runsIn(shaft)],
+      ['Turns at', shaft.still ? 'It stands still' : Number.isFinite(shaft.rpm) ? `${fmtNum(shaft.rpm, 4)} rpm` : 'Not known yet'],
+      ['Carries', shaft.torque === null ? 'Not known yet' : `${fmtNum(shaft.torque, 3)} N·m`],
+      ['Works at', `${Math.round((duty.worst.stress / limit) * 100)}% of what the steel takes`],
+      pushed && shaft.bearing.C ? ['Bearings last', duty.hours === Infinity ? 'Longer than the rest' : fmtHours(duty.hours)] : null,
+    ]),
+    head('Every step, from the top end'),
+    grid([['what', 'Step'], ['d', 'Ø mm', 1], ['l', 'Long, mm', 1]], rows.steps),
+    rows.cuts.length ? grid([['what', 'Cut into it'], ['size', 'mm', 1], ['at', 'Starts at, mm', 1]], rows.cuts) : null,
+    head('Putting it together'),
+    steps(design.order),
+    pushed ? head('What pushes on it') : null,
+    pushed ? draw('forces', shaft.id) : null,
+  ].filter(Boolean);
+}
+
+/* ------------------------------------------------------- the whole gearbox -- */
+
+function gearboxBlocks(work) {
+  const { model, box, layout, chains, belts, problems } = work;
+  const from = origin(work);
+  const open = problems.filter((p) => p.level !== 'info');
+  return [
+    draw('gears'),
+    draw('box'),
+    facts([
+      [`${box.open ? 'Over everything' : 'Outside'} (L × H × W)`, `${mm(box.size.length)} × ${mm(box.size.height)} × ${mm(box.size.width)} mm`],
+      box.open ? null : ['Walls', `${mm(box.wall)} mm`],
+      ['Gap beside the gears', `${mm(box.clearance)} mm`],
+      ['Turned with', `${fmtNum(model.inputTorque, 3)} N·m`],
+    ]),
+    head('Shafts, and where they go'),
+    grid([['name', 'Shaft'], ['role', 'It is the'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ['hole', 'Hole in the wall, mm', 1]], box.shafts.map((s) => ({
+      name: s.name, role: s.role, x: mm(s.x - from.x), y: mm(s.y - from.y),
+      rpm: s.still ? 'still' : Number.isFinite(s.rpm) ? fmtNum(s.rpm, 4) : '—', torque: s.torque === null ? '—' : fmtNum(s.torque, 3),
+      hole: s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
+    }))),
+    text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.`),
+    model.nodes.length > 1 ? head('How the gears hang together') : null,
+    model.nodes.length > 1 ? grid([['name', 'Gear'], ['z', 'Teeth', 1], ['on', 'Turned by'], ['a', 'Shafts apart, mm', 1]], coordinateTable(model, layout, originNode(model)).map((row) => {
+      const node = nodeById(model, row.id);
+      const spec = node.kind === 'planetary' ? planetarySpec(model, node) : null;
+      return { name: row.name, z: spec ? `${spec.zSun}/${spec.zPlanet}/${spec.zRing}` : node.z, on: row.parentName ?? 'the input', a: row.centreDistance > 1e-6 ? mm(row.centreDistance) : '—' };
+    })) : null,
+    chains.length + belts.length ? head('Chains and belts') : null,
+    chains.length + belts.length ? grid([['what', 'From and to'], ['size', 'Size'], ['long', 'Length'], ['pull', 'Pull, N', 1]], [
+      ...chains.map((c) => ({ what: `${c.front.name} to ${c.rear.name}`, size: c.size.label, long: `${c.links} links`, pull: c.pull ? fmtNum(c.pull, 3) : '—' })),
+      ...belts.map((b) => ({ what: `${b.front.name} to ${b.rear.name}`, size: b.node.belt ? BELTS[b.node.belt].label : 'Toothed belt', long: `${b.teeth} teeth, ${mm(b.length)} mm`, pull: b.pull ? fmtNum(b.pull, 3) : '—' })),
+    ]) : null,
+    open.length ? head('What to look at before you build it') : null,
+    open.length ? { kind: 'notes', notes: open } : null,
+  ].filter(Boolean);
+}
+
+/** The order to put all of it together in. What goes on each shaft is on that shaft's own page. */
+export function buildSteps({ model, box, chains, belts, upkeep, result }) {
+  const sets = model.nodes.filter((n) => n.kind === 'planetary');
+  const held = sets.flatMap((s) => ['sun', 'carrier', 'ring'].map((m) => `${s.id}.${m}`)).filter((id) => (model.grounds ?? []).includes(id));
+  const pins = box.dowels.filter((d) => d.length);
+  const slots = box.shafts.filter((s) => s.slot);
+  const { oil } = upkeep;
+  const turns = Math.ceil(Math.abs(outputBody(model, result)?.ratio ?? 0));
+  return [
+    'Get everything on the parts list together. Take the sharp edges off what you made, and blow the chips and dust out.',
+    ...pins.map((p) => `Lock ${partName(model, p.owner)} to ${partName(model, p.other)} with ${p.count > 1 ? `${p.count} pins` : 'a pin'} Ø${mm(p.d)} × ${mm(p.length)} mm (${stockOf(p).label.toLowerCase()}) as they go on their shaft.`),
+    box.shafts.length > 1 ? 'Put every shaft together by itself first, as on its own page.' : 'Put the shaft together, as on its own page.',
+    belts.length ? 'Put each belt round its pulleys now. It has no joint, so it has to go in together with their shafts.' : null,
+    box.open ? 'Put the shafts in the frame that holds them, at the places in the table of shafts.' : 'Lay the box down on its closed side, with the open side up.',
+    held.length ? `Fix ${list(held.map((id) => partName(model, id)))} to the box so that ${held.length > 1 ? 'they cannot' : 'it cannot'} turn. This design does not say how: screws, a press fit or a printed key all do.` : null,
+    box.open ? null : box.shafts.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time. Turn them until the teeth drop in between each other. Never force one.' : 'Lower the shaft in with its bearings.',
+    sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
+    chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
+    slots.length ? `Slide ${list(slots.map((s) => s.name))} along until the chain or belt gives a little when you press on it, and no more. Then do up the nuts.` : null,
+    oil?.fill ? `Pour in the oil: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep.` : oil ? `Put ${oil.viscosity ? 'oil' : 'grease'} on all the teeth.` : null,
+    box.open ? null : 'Put the lid on and press it down evenly, so that every bearing goes into its hole straight. The design has no screw holes yet: use clamps, glue, or drill your own where there is room.',
+    turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
+    'Then let it run without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.',
+  ].filter(Boolean);
+}
+
+function upkeepBlocks({ upkeep }) {
+  const { oil, wear, rows, year } = upkeep;
+  return [
+    oil ? facts([
+      oil.viscosity ? ['Oil', `ISO VG ${oil.viscosity}`] : null,
+      oil.fill ? ['Fill to', `${fmtNum(oil.fill.depth, 3)} mm deep`] : null,
+      oil.fill ? ['That is about', `${fmtNum(oil.fill.litres, 2)} litres`] : null,
+    ]) : null,
+    grid([['what', 'What'], ['when', 'When'], ['why', 'Why']], rows.map((row) => ({ what: row.what, when: howOften(row), why: row.why }))),
+    ...wear.map((w) => text(`${w.small.name} and ${w.big.name}: ${w.text}`)),
+    text(`Counted over ${fmtNum(year, 3)} running hours a year. Bearing lives are worked out. The oil times are rules of thumb: check them with whoever sells you the oil.`),
+  ].filter((b) => b && b.rows?.length !== 0);
+}
+
+/* ---------------------------------------------------------------- the lot -- */
+
+/**
+ * @param {object} work from js/bench.js, and `own: true` for a shaft on its own
+ * @param {{scope?: string, id?: string}} options
+ */
+export function reportOf(work, { scope = 'all', id = null } = {}) {
+  const { model, box, result, strength, parts, problems } = work;
+  const gears = gearSheets(work);
+  const shafts = shaftSheets(work);
+  const gearPage = (sheet) => ({ id: `gear-${sheet.ids[0]}`, title: sheet.long ? sheet.names.join(' + ') : sheet.names[0], also: sheet.long ? 0 : sheet.names.length - 1, level: 2, sheet, blocks: gearBlocks(work, sheet) });
+  const shaftPage = (sheet) => ({ id: `shaft-${sheet.shaft.id}`, title: `Shaft ${sheet.names[0]}`, also: sheet.names.length - 1, level: 2, shaft: sheet.shaft, blocks: shaftBlocks(work, sheet) });
+
+  if (scope !== 'all') {
+    const own = gears.find((s) => s.ids.includes(id)) ?? gears.find((s) => s.ids[0]?.startsWith(`${id}.`)) ?? gears[0];
+    const on = scope === 'pair' ? shafts.find((s) => s.shaft.gearIds.some((g) => g === id) || s.shaft.gearIds.some((g) => own.ids.includes(g))) : null;
+    return { title: own.names[0], front: null, chapters: [gearPage(own), on && shaftPage(on)].filter(Boolean).map((c) => ({ ...c, level: 1 })) };
+  }
+
+  const output = outputBody(model, result);
+  const input = result.bodies.find((b) => b.id === result.referenceId);
+  const open = problems.filter((p) => p.level !== 'info').length;
+  const partRows = (make) => parts.filter((p) => !!p.make === make);
+  const partGrid = (rows) => grid([['nr', 'Nr', 1], ['count', 'Count', 1], ['name', 'Part'], ['size', 'Size'], ['material', 'Material']], rows);
+  return {
+    title: 'Gearbox',
+    front: {
+      facts: [
+        input ? ['In', `${fmtNum(input.rpm, 4)} rpm`] : null,
+        output && Number.isFinite(output.rpm) ? ['Out', `${fmtNum(Math.abs(output.rpm), 4)} rpm, ${fmtDirection(output.rpm)}`] : null,
+        output?.ratio ? ['Ratio', fmtRatio(output.ratio)] : null,
+        output?.torque ? ['Turning force out', `${fmtNum(Math.abs(output.torque), 4)} N·m from ${fmtNum(model.inputTorque, 3)} N·m in`] : null,
+        strength.maxInputTorque ? ['Can take', `${fmtNum(strength.maxInputTorque, 3)} N·m in`] : null,
+        [box.open ? 'Over everything' : 'Outside', `${Math.round(box.size.length)} × ${Math.round(box.size.height)} × ${Math.round(box.size.width)} mm`],
+        ['Shafts', String(box.shafts.length)],
+        ['To look at first', open ? `${open} ${open === 1 ? 'thing' : 'things'}, on the page about the gearbox` : 'Nothing'],
+      ].filter(Boolean),
+    },
+    chapters: [
+      { id: 'gearbox', title: 'The gearbox', level: 1, blocks: gearboxBlocks(work) },
+      ...gears.map(gearPage),
+      ...shafts.map(shaftPage),
+      { id: 'build', title: 'Putting it together', level: 1, blocks: [steps(buildSteps(work))] },
+      {
+        id: 'parts', title: 'Parts list', level: 1, blocks: [
+          head('To make'), partGrid(partRows(true)),
+          ...(partRows(false).length ? [head('To buy'), partGrid(partRows(false))] : []),
+          text('Sizes in millimetres. Parts that are the same share a line.'),
+        ],
+      },
+      { id: 'upkeep', title: 'Oil and upkeep', level: 1, blocks: upkeepBlocks(work) },
+    ],
+  };
+}
+
+/* -------------------------------------------------------------- appendix -- */
+
+/** The same explanation for several gears is printed once, with the sums of all of them under it. */
+export function mergeExplained(items) {
+  const byTitle = new Map();
+  for (const { about, spec } of items) {
+    if (!spec || spec.screen) continue;
+    if (!byTitle.has(spec.title)) byTitle.set(spec.title, { ...spec, worked: [] });
+    const { worked } = byTitle.get(spec.title);
+    if (spec.worked && !worked.some((w) => w.text === spec.worked)) worked.push({ about, text: spec.worked });
+  }
+  return [...byTitle.values()];
+}
+
+export const SYMBOLS = Object.freeze([
+  ['z', 'number of teeth', ''], ['m', 'module: pitch diameter for every tooth', 'mm'], ['α', 'pressure angle: how steeply the teeth push', '°'], ['β', 'slant of the teeth', '°'],
+  ['x', 'profile shift: how far out the cutter was held, in modules', ''], ['d', 'pitch diameter, the circle that rolls', 'mm'], ['d_a, d_f', 'over the tips, and at the roots', 'mm'],
+  ['d_b', 'base circle, where the curve of the tooth starts', 'mm'], ['p', 'pitch: from one tooth to the next, along the circle', 'mm'], ['a', 'distance between two shafts', 'mm'],
+  ['b', 'width of the teeth', 'mm'], ['i', 'ratio: speed in ÷ speed out', ''], ['n', 'speed', 'rpm'], ['v', 'speed of the rim, or of rubbing', 'm/s'], ['T', 'torque: turning force', 'N·m'],
+  ['P', 'power; in bearing life, the load on the bearing', 'W, N'], ['F', 'force', 'N'], ['M', 'bending in a shaft', 'N·m'], ['σ', 'stress: force on every square millimetre', 'MPa'],
+  ['Y', 'how strong the shape of a tooth is', ''], ['K_v', 'allowance for speed', ''], ['Z_E, Z_H', 'how much the materials and the tooth shape matter when two teeth press together', ''],
+  ['C', 'load a bearing is rated for', 'N'], ['L₁₀', 'what nine bearings out of ten reach', 'million turns'],
+].map(([sign, means, unit]) => ({ sign, means, unit })));
+
+/** Only what js/ really follows. README.md, under Accuracy, says how closely. */
+export const SOURCES = Object.freeze([
+  ['Shape of the teeth', 'ISO 53 basic rack, module sizes from ISO 54'],
+  ['Teeth bending', 'the Lewis equation, with 6.1 / (6.1 + v) for speed after Barth'],
+  ['Teeth pitting', 'Hertz, in the form ISO 6336 uses, without most of its factors'],
+  ['Planetary sets', 'the Willis equation'],
+  ['Keys and splines', 'DIN 6885 and DIN 5463'],
+  ['Pins', 'DIN 6325 sizes'],
+  ['Shafts', 'bending and twisting added up as equivalent stress (von Mises)'],
+  ['Bearing life', 'ISO 281, the basic L₁₀ life'],
+  ['Chains', 'ISO 606 sizes'],
+].map(([what, from]) => ({ what, from })));
+
+/** The judgements in it, as they stand for this train. */
+export function assumptionsOf(model) {
+  const f = factorsOf(model);
+  return [
+    ['Safety margin on the teeth', fmtNum(f.margin, 3)],
+    ['A gear bent both ways may carry', `${fmtNum(f.idler, 3)} × the rest`],
+    ['Shafts are sized for a twist of', `${fmtNum(f.twist, 3)} MPa`],
+    ['Bending and twisting together up to', `${fmtNum(f.bend, 3)} MPa`],
+    ['Lost to friction', 'nothing: a real pair loses 1 to 2%'],
+  ];
+}

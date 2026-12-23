@@ -1,0 +1,101 @@
+/* The report: pages of paper on screen, and the same pages in the PDF.
+   Sizes are in mm and pt because this is paper. Colours are the light tokens,
+   whatever the theme: see .paper in css/tokens.css. */
+.report {
+  position: fixed; inset: 0; z-index: 340; overflow: auto; overscroll-behavior: contain;
+  background: var(--bg); color: var(--text);
+}
+.report__bar {
+  position: sticky; top: 0; left: 0; z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4); background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.report__choices { flex: 1 1 420px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-4); }
+.report__choices .field { margin: 0; }
+.report__choices .field--toggle { min-height: 36px; align-items: center; }
+.report__do { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+.report__hint { flex: 1 0 100%; margin: 0; font-size: 11px; color: var(--text-faint); }
+.report__pages { width: 210mm; margin: 0 auto; padding: 6mm 0; }
+@media (max-width: 640px) {
+  /* The bar scrolls away, so that there is room to read. Save and close stay at hand. */
+  .report__bar { position: static; }
+  .report__do {
+    position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 2; padding: var(--space-2);
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md);
+  }
+  .report__pages { padding-bottom: 60mm; }
+}
+
+.paper {
+  display: flex; flex-direction: column;
+  width: 210mm; height: 296mm; padding: 11mm 16mm 9mm 20mm; margin: 0 auto 6mm; overflow: hidden;
+  background: #fff; color: var(--text); box-shadow: var(--shadow-md);
+  font: 400 9.5pt/1.45 var(--font);
+}
+.paper__head, .paper__foot { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 8mm; font-size: 8pt; color: var(--text-faint); }
+.paper__head { padding-bottom: 2mm; border-bottom: 1px solid var(--border); }
+.paper__foot { padding-top: 2mm; border-top: 1px solid var(--border); }
+.paper__body { flex: 1 1 0; min-height: 0; margin: 5mm 0 3mm; display: flow-root; }
+.paper--front .paper__head { visibility: hidden; }
+
+.paper h1 { margin: 0 0 4mm; font-size: 17pt; line-height: 1.2; }
+.paper h2 { margin: 5mm 0 2mm; font-size: 11.5pt; line-height: 1.3; }
+.paper h3 { margin: 3mm 0 1mm; font-size: 9.5pt; }
+.paper p { margin: 0 0 2.5mm; max-width: none; }
+.paper__small { font-size: 8pt; color: var(--text-dim); }
+.paper__logo { display: block; height: 11mm; width: auto; margin: 4mm 0 22mm; border-radius: 2mm; }
+.paper .paper__title { font-size: 28pt; margin-bottom: 8mm; overflow-wrap: anywhere; }
+
+.paper__draw { margin: 0 0 4mm; text-align: center; }
+.paper__draw svg, .paper__draw img { display: block; width: 100%; height: auto; margin: 0 auto; }
+.paper__draw--solid img { max-height: 112mm; width: auto; max-width: 100%; }
+.paper__draw--gears svg { max-height: 77mm; }
+.paper__draw--box svg { max-height: 63mm; }
+.paper__draw--gear svg { max-height: 58mm; }
+.paper__draw--shaft svg { max-height: 77mm; }
+.paper__draw--forces svg { max-height: 106mm; }
+
+.paper__facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 8mm; margin: 0 0 4mm; }
+.paper__facts > div { display: flex; justify-content: space-between; gap: 4mm; padding: 1.1mm 0; border-bottom: 1px solid var(--border); }
+.paper__facts dt { flex: 0 0 auto; max-width: 45%; color: var(--text-dim); }
+.paper__facts dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.paper__facts small { font-size: 8pt; color: var(--text-faint); }
+.paper__facts.is-small { font-size: 8.5pt; }
+.paper__facts.is-small > div { padding: 0.65mm 0; }
+.paper__facts.is-small dt { max-width: none; }
+
+.paper__grid { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 8.5pt; }
+.paper__grid th { padding: 1mm 1.5mm; text-align: left; vertical-align: bottom; font-weight: 600; color: var(--text-dim); border-bottom: 1.5px solid var(--border-strong); }
+.paper__grid td { padding: 0.65mm 1.5mm; vertical-align: top; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.paper__grid .num { text-align: right; font-variant-numeric: tabular-nums; }
+.paper__grid td.num { white-space: nowrap; }
+
+.paper__steps { margin: 0 0 4mm; padding-left: 7mm; }
+.paper__steps li { margin-bottom: 1.6mm; padding-left: 1mm; }
+.paper__notes { margin: 0 0 4mm; padding-left: 5mm; }
+.paper__notes li { margin-bottom: 1.6mm; }
+
+.paper__sums { margin: 0 0 3mm; padding: 2mm 3mm; border-left: 1mm solid var(--border); font: 400 7.6pt/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.paper__formula .paper__sums { border-left-color: var(--accent); background: var(--panel-2); font-size: 8.2pt; }
+.paper .wear-row { justify-content: center; margin: 0 0 3mm; }
+.paper .wear { flex: 0 0 38mm; }
+
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc__row { display: flex; align-items: baseline; gap: 2mm; padding: 0.9mm 0; }
+.toc__row--1 { font-weight: 600; margin-top: 1.4mm; }
+.toc__row--2 { padding-left: 7mm; }
+.toc__row a { color: inherit; text-decoration: none; }
+.toc__dots { flex: 1 1 auto; border-bottom: 1px dotted var(--border-strong); }
+.toc__nr { font-variant-numeric: tabular-nums; }
+
+@page report { size: A4 portrait; margin: 0; }
+
+@media print {
+  html[data-print="report"], html[data-print="report"] body { position: static; height: auto; min-height: 0; overflow: visible; background: #fff; }
+  html[data-print="report"] body > *:not(.report) { display: none !important; }
+  .report { position: static; overflow: visible; background: none; }
+  .report__bar { display: none; }
+  .report__pages { zoom: 1 !important; width: auto; margin: 0; padding: 0; }
+  .paper { page: report; margin: 0; box-shadow: none; break-after: page; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .paper:last-child { break-after: auto; }
+}

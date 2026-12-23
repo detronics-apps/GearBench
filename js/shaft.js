@@ -315,6 +315,23 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
 const mm = (value) => `${Number(value.toFixed(1))} mm`;
 
+export const STEP_NAME = {
+  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', wall: 'Part in the wall', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
+};
+
+/** Every step from the top end down, and everything cut into them. Sizes in mm, as text. */
+export function stepRows(design, nameOf = (id) => id) {
+  const v = (value) => String(Number(value.toFixed(1)));
+  return {
+    steps: design.steps.map((s) => ({ what: STEP_NAME[s.kind], d: s.hex ? `${v(s.hex.flats)} flats` : v(s.d), l: v(s.z1 - s.z0) })),
+    cuts: design.cuts.filter((c) => c.kind !== 'thread').map((c) => ({
+      what: c.kind === 'key' ? `Key slot, ${c.for === 'end' ? 'end' : nameOf(c.for)}` : 'Ring groove',
+      size: c.kind === 'key' ? `${v(c.width)} × ${v(c.depth)} deep × ${v(c.z1 - c.z0)}` : `Ø${v(c.d)} × ${v(c.z1 - c.z0)}`,
+      at: v(c.z0 - design.z0),
+    })),
+  };
+}
+
 /** What a part is called on a parts list or beside a number on the drawing. */
 export function partLabel(part) {
   const size = (v) => Number(v.toFixed(1));

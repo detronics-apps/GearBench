@@ -77,8 +77,8 @@ const COLOURS = {
 };
 /** Seen through, and never in the way of picking what is behind. */
 const CLEAR = { box: 0.14, ghost: 0.35 };
-function rgb(token) {
-  const hex = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+function rgb(token, from = document.documentElement) {
+  const hex = getComputedStyle(from).getPropertyValue(token).trim();
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
@@ -98,7 +98,7 @@ export function buildView3d(parts, { room, of, bounds, selected = null, onPick =
 
   const wanted = new Set(parts.map((p) => p.key));
   for (const [key, mesh] of meshes) if (!wanted.has(key)) { gl.deleteBuffer(mesh.buffer); meshes.delete(key); }
-  const colours = Object.fromEntries(Object.entries(COLOURS).map(([kind, token]) => [kind, rgb(token)]));
+  const colours = Object.fromEntries(Object.entries(COLOURS).map(([kind, token]) => [kind, rgb(token, room.on)]));
   scene = { parts, size, middle, colours, chosen: rgb('--accent'), selected, onPick, room, phases: null };
 
   const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -119,6 +119,13 @@ export function buildView3d(parts, { room, of, bounds, selected = null, onPick =
       home: () => { eye = null; eye = { of, yaw: -0.55, pitch: 0.42, zoom: 1, dx: 0, dy: 0 }; paint(); },
     },
   };
+}
+
+/** A still picture for paper, seen from where you left it. It borrows the canvas, so draw the page again afterwards. */
+export function picture3d(parts, { of, bounds }) {
+  const paper = document.querySelector('.paper');
+  const { node } = buildView3d(parts, { room: { width: 720, height: 460, small: false, on: paper ?? undefined }, of, bounds });
+  return node === canvas ? { url: canvas.toDataURL('image/png'), width: 720, height: 460 } : null;
 }
 
 /** The whole picture as a PNG, on a clear background. */

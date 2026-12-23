@@ -12,6 +12,27 @@
  * where they are radians, and `alphaDeg` where they are degrees).
  */
 
+/** Every dimension of a gear with where it comes from, in mm. `m` is the module of the cutter. */
+export function dimensionRows(geometry, m) {
+  const slanted = !!geometry.betaDeg;
+  return [
+    ['Module', slanted ? 'of the cutter, m' : 'm', m],
+    ['Pitch diameter', slanted ? 'd = m·z / cos β' : 'd = m·z', geometry.d],
+    ['Base diameter', 'd_b = d·cos α', geometry.db],
+    ['Tip diameter', geometry.internal ? 'd_a = d − 2m' : 'd_a = d + 2m', geometry.da],
+    ['Root diameter', geometry.internal ? 'd_f = d + 2.5m' : 'd_f = d − 2.5m', geometry.df],
+    ['Addendum', 'h_a = m', geometry.addendum],
+    ['Dedendum', 'h_f = 1.25m', geometry.dedendum],
+    ['Whole depth', 'h = h_a + h_f', geometry.wholeDepth],
+    ['Tip clearance', 'c = 0.25m', geometry.clearance],
+    ['Circular pitch', slanted ? 'p = π·m / cos β' : 'p = π·m', geometry.circularPitch],
+    ['Base pitch', 'p_b = p·cos α', geometry.basePitch],
+    ['Tooth thickness', 's, on the pitch circle', geometry.toothThickness],
+    ['Space width', 'e = p − s', geometry.spaceWidth],
+    ['Tip thickness', 's_a, on the tip circle', geometry.tipThickness],
+  ].map(([name, from, value]) => ({ name, from, value }));
+}
+
 export const DEG = Math.PI / 180;
 
 /** Standard full-depth ISO 53 basic rack. */

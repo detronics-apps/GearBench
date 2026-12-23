@@ -121,6 +121,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### A report as a PDF            (v2.7.0, 2026-12-23)
+**What it does:** puts a gear, a gear and its shaft, or the whole gearbox on A4 pages, with an index, the order to build it in, the parts list and every sum at the back.
+**Why it is there:** "want to be able to export a PDF. Either per gear or per gear and shaft. Or then the entire gearbox… a full sequence of then each gear's spec, each shaft spec, assembly instructions, part list, all of that in a nice clean format with an index at the beginning. And even the calculations and explanation at the end in appendix."
+**How it was decided:** the browser makes the PDF, so there is no library and the drawings stay sharp. A browser cannot tell an index which page something landed on, so the app fills the pages itself and shows them first. The drawings, numbers and explanations are the same ones as on screen, so paper and screen cannot disagree. Parts that are the same get one page, with how many to make on it.
+**Show it:** Start from → 1I3O → Export → Report (PDF).
+
 ### Planetary stages, and a shaft on the carrier            (v2.6.0, 2026-12-23)
 **What it does:** puts planetary sets in a row, the carrier of one turning the sun of the next, and gives the sun, the carrier and the ring each a shaft of their own.
 **Why it is there:** "for planetary gears. To be able to make stages. Where one sun gear connects to the previous planetary gear set's carrier… and to be able to add an output shaft to the carrier."

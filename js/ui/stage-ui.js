@@ -383,7 +383,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     }
   }, true);
   document.addEventListener('keydown', (event) => {
-    if (!on || event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+    if (!on || event.key !== 'Escape' || document.querySelector('.modal-backdrop, .report')) return;
     const menuNode = node.querySelector('details.corner[open]');
     if (menuNode) menuNode.open = false;
     else if (open) openSheet(null);

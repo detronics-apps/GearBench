@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.7.0
+
+**A report as a PDF.** *Report (PDF)*, under Export, puts the whole gearbox on paper: a
+front page with a picture and the main numbers, an index with page numbers, the gearbox
+from the front and from above, a page for every gear and every shaft, how to put it all
+together, the parts list split into what to make and what to buy, and the oil and upkeep.
+Gears or shafts that are the same share a page, which says how many to make.
+
+**With the sums at the back.** Every explanation in the app is there with its formula and
+the numbers of your gears and shafts filled in, followed by what each letter means, where
+the formulas come from and what was assumed. Leave them out if you only want the pages for
+the workshop.
+
+**Or just one gear, or a gear and its shaft.** Choose it at the top of the report. The
+buttons on Single gear and on Shafts and bearings start there. You see the pages first,
+and give them a name. Your browser makes the PDF: choose *Save as PDF* as the printer.
+
+**Fixed:** pins that no longer joined two gears stayed on the parts list if you had set
+their length yourself, as "Counter B to undefined".
+
 ## 2.6.0
 
 **Planetary sets in stages.** Put a second set on the first: the carrier of one turns the

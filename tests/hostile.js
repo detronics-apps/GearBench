@@ -1,16 +1,14 @@
 import { migrate, defaults } from '../js/state.js';
-import { solveTrain, PRESETS, updateNode, updateShaft, addGear } from '../js/train.js';
-import { layoutTrain } from '../js/layout.js';
+import { PRESETS, updateNode, updateShaft, addGear } from '../js/train.js';
 import { beltDrive, chainDrive } from './drives.js';
-import { gearboxOf, trainStrength, sideFacts, boreSpecOf, shaftOf, setCuts } from '../js/gearbox.js';
+import { workOut as benchWork } from '../js/bench.js';
+import { reportOf } from '../js/report.js';
+import { sideFacts, boreSpecOf, shaftOf, setCuts } from '../js/gearbox.js';
 import { addStage, setFix } from '../js/stages.js';
-import { upkeepOf } from '../js/upkeep.js';
 import { planetaryModel } from '../js/ui/tools/planetary.js';
 import { planetaryTrain } from './fixtures.js';
 import { suggestHoles, suggestHandle, suggestDowels, gramsOf } from '../js/holes.js';
-import { chainReport, beltReport } from '../js/chain.js';
 import { shaftLoads, shaftStatics, beamOf } from '../js/loads.js';
-import { partsList } from '../js/parts.js';
 import { trainEntities } from '../js/dxf.js';
 import { assemblyOf, printList } from '../js/assembly.js';
 import { addTensioner } from '../js/loop.js';
@@ -19,17 +17,13 @@ import { addTensioner } from '../js/loop.js';
 export function workOut(incoming, { solids = false } = {}) {
   const state = migrate(incoming);
   for (const model of [state.train, state.shaft, planetaryModel(state.planetary)]) {
-    const layout = layoutTrain(model);
-    const result = solveTrain(model);
-    const box = gearboxOf(model, layout, result);
-    trainStrength(model, result, layout);
-    for (const node of model.nodes) {
-      if (node.link !== 'belt' && node.link !== 'chain') continue;
-      (node.link === 'chain' ? chainReport : beltReport)(model, node, layout, result);
-    }
+    const work = benchWork(model);
+    const { layout, result, box } = work;
+    // What is printed is read by somebody at a lathe: no holes in it, whatever went in.
+    const hole = JSON.stringify(reportOf(work), (key, v) => (key === 'sheet' || key === 'shaft' ? undefined : v)).match(/.{60}(NaN|undefined|Infinity).{20}/);
+    if (hole) throw new Error(`the report says ${hole[1]}`);
     const loads = shaftLoads(model, box, result);
     for (const shaft of box.shafts) { shaftStatics(shaft, loads[shaft.id]); beamOf(shaft, loads[shaft.id]); }
-    partsList(model, box);
     for (const gear of box.gears) {
       const side = sideFacts(box, gear.id);
       if (!side) continue;
@@ -39,7 +33,6 @@ export function workOut(incoming, { solids = false } = {}) {
       gramsOf(gear.geometry, { width: gear.width, bore: boreSpecOf(gear.node, shaftOf(box.shafts, gear.id)), features: gear.features, material: gear.node.material });
     }
     trainEntities(model, layout, { steps: 4, featuresFor: (n) => box.gears.find((g) => g.id === n.id)?.features, setFor: (id) => setCuts(model, box, id) });
-    if (model.nodes.some((n) => n.kind === 'planetary')) upkeepOf(model, box, result, []);
     const parts = assemblyOf(model, layout, box);
     if (solids) for (const part of printList(parts)) part.build(true);
   }

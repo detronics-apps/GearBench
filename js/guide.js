@@ -20,6 +20,7 @@ export const SEARCH_ALIASES = {
   '3d': ['three d', 'turn it round', 'look inside', 'perspective', 'model'],
   chain: ['bicycle', 'bike', 'sprocket', 'cog', 'derailleur', 'links', 'motorbike'],
   oil: ['lubricant', 'grease', 'lubricate', 'maintenance', 'service', 'how often'],
+  pdf: ['report', 'document', 'save as pdf', 'print everything', 'datasheet', 'drawing pack', 'assembly instructions', 'on paper'],
   'parts list': ['bill of materials', 'bom', 'shopping list', 'what do i buy', 'csv', 'spreadsheet'],
   belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt', 'double pulley', 'two belts'],
   bush: ['brass', 'bronze', 'bushing', 'sleeve', 'plain bearing', 'no ball bearing', 'sliding bearing'],
@@ -394,6 +395,16 @@ export const HOWTOS = [
     ],
   },
   {
+    id: 'report', title: 'Put the whole design in a PDF', category: 'Making it',
+    steps: [
+      'Under Export press Report (PDF). The pages open as they will come out.',
+      'Choose what goes in it: everything, a gear and its shaft, or one gear. Give it a name if you like.',
+      'Leave out the explanations and sums if you only want the pages for the workshop.',
+      'Press Save as PDF, or print. In the window that opens, choose Save as PDF as the printer.',
+      'If the pages come out cut in odd places, set the paper to A4 and the margins to none in that same window.',
+    ],
+  },
+  {
     id: 'parts', title: 'Get a parts list', category: 'Making it',
     steps: [
       'At Advanced, open Parts list on the Gear train tab. It counts every gear, shaft, bearing, key, collar, chain and half of the box.',
@@ -540,6 +551,7 @@ export const FEATURES = [
   { name: 'A page for shafts and bearings', where: 'Shafts and bearings', what: 'One shaft from end to end: steps, end stop, collar, key slots and how long the bearings last. It works on a shaft of its own or on one out of the train.' },
   { name: 'Shifting a chain', where: 'Gear train → Start from → Bicycle gears', what: 'Move the chain between the wheels and see every ratio side by side, with the ones that are nearly the same marked.' },
   { name: 'Upkeep plan', where: 'Gear train → Oil and upkeep, at Advanced', what: 'When to change the oil and look inside, and how long the bearings last, from the hours it runs and how rough the work is.' },
+  { name: 'A report as a PDF', where: 'Export → Report (PDF)', what: 'One gear, a gear and its shaft, or the whole gearbox on A4: an index, a page for every gear and shaft, how to put it together, the parts list, and every sum at the back.' },
   { name: 'Parts list', where: 'Gear train → Parts list, at Advanced', what: 'Everything there is to make or buy, counted, as a spreadsheet file or a printed sheet.' },
   { name: 'Play between teeth', where: 'Gear train → Train defaults, at Advanced', what: 'Thins every tooth a little so they never jam. The drawing, the DXF and the STL all have it.' },
   { name: 'What the bench assumes', where: 'Gear train, at Expert', what: 'The safety margin and the limits behind every warning, open to your own numbers.' },

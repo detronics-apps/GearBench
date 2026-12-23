@@ -305,15 +305,15 @@ export function strokeFor({ selected, driven, grounded }) {
  * paints on screen. See references/pitfalls.md #4.
  */
 export function renderSingleGear(geometry, {
-  width = 520, showCircles = true, caption = '', boreProfile = null, features = [], showGrid = false, small = false,
+  width = 520, wide: atLeast = 0, showCircles = true, caption = '', boreProfile = null, features = [], showGrid = false, small = false,
 } = {}) {
-  const reach = geometry.internal ? rimRadius(geometry) : geometry.ra;
+  const reach = geometry.internal ? rimRadius(geometry) : Math.max(geometry.ra, geometry.reach ?? 0);
   const margin = small ? 8 : 24;
   const captionRoom = caption ? 24 : 0;
   const scale = Math.max(0.3, Math.min(7, (width - margin * 2) / (reach * 2)));
   const size = reach * 2 * scale + margin * 2;
   // A small gear is narrower than the sentence under it.
-  const wide = Math.max(size, caption.length * 6.4 + 16);
+  const wide = Math.max(size, atLeast, caption.length * 6.4 + 16);
 
   const root = svg('svg', {
     viewBox: `${((size - wide) / 2).toFixed(1)} 0 ${wide.toFixed(1)} ${(size + captionRoom).toFixed(1)}`,

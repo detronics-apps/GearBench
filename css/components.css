@@ -4,7 +4,7 @@
 /* App-level tokens, composed from the palette in css/tokens.css rather than
    restated as hex. Gears are tinted by which axial plane they sit in, so a
    compound stack reads as a stack instead of as a pile of overlapping discs. */
-:root {
+:root, .paper {
   --plane-0: var(--panel-2);
   --plane-1: var(--panel-3);
   --plane-2: var(--accent-soft);

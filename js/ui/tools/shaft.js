@@ -24,22 +24,20 @@ import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, chi
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { gearboxOf, shaftGroups, applyGearSettings, boreSpecOf } from '../../gearbox.js';
-import { partLabel, partKey, partNote, PART_NAME } from '../../shaft.js';
+import { partLabel, partKey, partNote, PART_NAME, STEP_NAME, stepRows } from '../../shaft.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
 import { bushProblems, BUSH } from '../../loads.js';
 import { showBig, pickViews } from '../../views.js';
 import { factorsOf, materialOf } from '../../strength.js';
 import { BORE_TYPES } from '../../bore.js';
 import { explainStack } from '../explain.js';
+import { openReport } from '../report.js';
 import { fmtNum, fmtHours } from '../../format.js';
 import { downloadSvg, downloadPng, downloadShaftDxf, downloadStl } from '../export.js';
 
 export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft', views: true };
 
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
-const STEP_NAME = {
-  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', wall: 'Part in the wall', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
-};
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
@@ -303,14 +301,10 @@ export function render(ctx) {
     section('Every step', [
       table([
         { key: 'what', label: 'From the top' }, { key: 'd', label: 'Ø mm', num: true }, { key: 'l', label: 'Long, mm', num: true },
-      ], design.steps.map((s) => ({ what: STEP_NAME[s.kind], d: s.hex ? `${mm(s.hex.flats)} flats` : mm(s.d), l: mm(lengthOf(s)) }))),
+      ], stepRows(design).steps),
       design.cuts.length ? table([
         { key: 'what', label: 'Cut into it' }, { key: 'size', label: 'mm', num: true }, { key: 'at', label: 'Starts at', num: true },
-      ], design.cuts.filter((c) => c.kind !== 'thread').map((c) => ({
-        what: c.kind === 'key' ? `Key slot, ${c.for === 'end' ? 'end' : nameOf(c.for)}` : 'Ring groove',
-        size: c.kind === 'key' ? `${mm(c.width)} × ${mm(c.depth)} deep × ${mm(lengthOf(c))}` : `Ø${mm(c.d)} × ${mm(lengthOf(c))}`,
-        at: mm(c.z0 - design.z0),
-      }))) : null,
+      ], stepRows(design, nameOf).cuts) : null,
     ], { key: 'steps', group: 'shaft', info: 'Measured from the top end of the shaft.' }),
 
     section('Loads', [
@@ -346,6 +340,7 @@ export function render(ctx) {
       buttonRow([
         button('To make (DXF)', () => downloadShaftDxf(design), { small: true, primary: true, title: 'The bare shaft at full size, for any drawing or machining program' }),
         button('To print (STL)', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
+        button('Report (PDF)', () => openReport(model, { id: gearId, own, scopes: own ? ['pair', 'gear'] : ['pair', 'gear', 'all'], name: `Shaft ${shaft.name}`, after: () => update(() => {}) }), { small: true, key: 'report', title: 'This shaft and a gear on it on paper, with every size and the sums behind them' }),
         button('Picture (PNG)', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
         atLeast('advanced') ? button('Forces (PNG)', () => downloadPng(buildForceView(shaft, beam, { ...FILE, nameOf }).node, 'shaft-forces'), { small: true }) : null,
         atLeast('advanced') ? button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }) : null,
@@ -356,7 +351,7 @@ export function render(ctx) {
 
   /* -- teaching -------------------------------------------------------- */
 
-  explainHost.append(...explainStack(panels({ shaft, design, duty, own, limit, beam, nameOf })));
+  explainHost.append(...explainStack(shaftPanels({ shaft, design, duty, own, limit, beam, nameOf })));
 
   const fixed = fixing !== 'plain';
   return {
@@ -423,7 +418,8 @@ function beamPanel(beam, nameOf) {
   };
 }
 
-function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
+/** Every explanation of one shaft. The report prints them too. */
+export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const { steps } = design;
   const seat = steps.find((s) => ['seat', 'spline', 'hex'].includes(s.kind));
   const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} ${s.hex ? ' ' : 'Ø'}${mm(s.hex?.flats ?? s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
@@ -470,7 +466,7 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
       ],
       formula: 'squeeze p = load / (shaft Ø × length of the bush)\nrubbing speed v = π × Ø × rpm / 60 000\nheat goes with p × v',
       worked: rub ? `Here${rub.name ? `, in ${rub.name}` : ''}: p = ${fmtNum(rub.p, 3)} MPa (up to ${BUSH.p})\nv = ${fmtNum(rub.v, 3)} m/s (up to ${BUSH.v})\np × v = ${fmtNum(rub.pv, 3)} (up to ${BUSH.pv})\n\nIt works at ${Math.round(rub.use * 100)}% of what it can take.`
-        : shaft.still ? 'This shaft stands still, so it has neither. The gears on it run on bushes.' : 'This shaft runs in ball bearings. Choose Brass bushes under Runs in, and the sum for them appears here.',
+        : shaft.still ? 'This shaft stands still, so it has neither. The gears on it run on bushes.' : 'This shaft runs in ball bearings, so there is no bush to work out.',
     },
     shaft.still ? null : {
       level: 'simple',

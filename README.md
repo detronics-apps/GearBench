@@ -77,6 +77,9 @@ linear equation and the whole system is solved at once, so the app can answer ho
 
 - **STL** (binary, millimetres) of one part, of every different part in a zip, or of the whole thing
   put together. Every solid is watertight, and the tests check that no edge is left open.
+- **A report** on A4 pages of one gear, a gear and its shaft, or the whole gearbox: an index, a page
+  for every different gear and shaft, the order to build it in, what to make and what to buy, and an
+  appendix with every formula and its numbers. The browser's *Save as PDF* makes the file.
 - **A parts list** as CSV, and a printed sheet with the parts and the upkeep plan.
 - **SVG / PNG** of the drawing, with every design token resolved so the file stands alone.
 - **DXF** (R12, millimetres) of a single gear or of the whole train at its real centre
@@ -139,6 +142,7 @@ css/components.css    buttons, fields, tables, banners, panels
 css/patterns.css      layout rules that exist because something broke without them
 css/interactive.css   the full-screen layout
 css/print.css         the printable sheet
+css/report.css        the pages of the report, on screen and in print
 
 js/units.js           engineering notation: 1500, 1.5k, 1k5
 js/format.js          display formatting — nothing reaches prose unrounded
@@ -159,7 +163,6 @@ js/ratios.js          the ratio search
 js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
 js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat base
 js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
-js/hunting.js         which teeth meet which
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
@@ -168,6 +171,8 @@ js/shaft.js           one shaft laid out: steps, stops, keys, grooves
 js/loads.js           tooth forces along a shaft, bearing loads and life
 js/service.js         how the gearbox is used: hours, knocks, heat, oil
 js/upkeep.js          the maintenance plan
+js/bench.js           a whole train worked out: the one answer that the screen and the report share
+js/report.js          what goes on which page of the report
 js/parts.js           the parts list and its CSV
 js/solid.js           watertight solids, and the STL writer
 js/assembly.js        every part of a gearbox as a solid, in its place

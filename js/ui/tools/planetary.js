@@ -25,6 +25,7 @@ import { addStage, carrierProblems, partName } from '../../stages.js';
 import { MAX_STAGES } from '../../state.js';
 import { FILE, stlButtons } from './train.js';
 import { explainStack } from '../explain.js';
+import { openReport } from '../report.js';
 import { MODEL_VERSION, solveTrain, migrateTrain } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
@@ -238,6 +239,7 @@ export function render(ctx) {
         button('To cut (DXF)', () => downloadTrainDxf(model, layout, {
           phases: trainPhases(model, layout, result.speeds, 0), name: 'planetary', bore: 4, setFor: (id) => setCuts(model, box, id),
         }), { small: true, title: 'Every gear in its place, full size in millimetres' }),
+        button('Report (PDF)', () => openReport(model, { name: 'Planetary gearbox', after: () => update(() => {}) }), { small: true, key: 'report', title: 'Every gear and shaft on a page of its own, with the parts list and how to put it together' }),
         button('Picture (PNG)', () => downloadPng(draw(FILE).node, 'planetary'), { small: true }),
         atLeast('advanced') ? button('SVG', () => downloadSvg(draw(FILE).node, 'planetary'), { small: true }) : null,
         button('Open in the train designer', () => update((draft) => {
