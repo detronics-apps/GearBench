@@ -32,7 +32,7 @@ import { trainStrength } from './gearbox.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.3.1';
 
 /*
  * Tab order tells the story: build a train, then design a gear for it and the
@@ -393,6 +393,8 @@ export function render() {
       showLabels: state.view.showLabels,
       showGrid: state.view.showGrid,
     },
+    // Stretch the time so far, so that gears at a new speed go on from where they are.
+    retime: (factor) => { clock.seconds *= factor; },
     // Move the picture on by so many seconds, playing or not.
     skip: (seconds) => { clock.seconds += seconds; current?.frame?.(clock.seconds); },
     openSheet: canvas ? dom.stageUi.openSheet : null,

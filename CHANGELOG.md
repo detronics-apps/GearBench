@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1
+
+**Corrected: changing the speed made the gears jump.** They now go on from where they
+are. With a marked tooth the jump spoiled the count: after a change of speed the red
+tooth met some teeth twice before it had met them all, on any pair. Left running at one
+speed it was right.
+
+**The Idler example shows more.** The middle gear turns freely on a shaft that stands
+still, so that shaft has no bearings, and the groove in the teeth is a V of 5 mm.
+
 ## 2.3.0
 
 **Mark a tooth.** Paint one tooth red and watch: every tooth it touches on the other

@@ -1375,6 +1375,7 @@ export function outputOf(result, selectedId = null) {
 }
 
 /** A worked example per link type, for the teaching panel and the presets. */
+// Each one shows something the others do not, so that somebody sees it and wonders how it was done.
 export const PRESETS = {
   simple: {
     label: 'Simple train',
@@ -1385,14 +1386,14 @@ export const PRESETS = {
   },
   idler: {
     label: 'Idler',
-    hint: 'The middle gear changes the direction and nothing else. Double helical teeth, with a slot round the middle.',
+    hint: 'The middle gear changes the direction and nothing else. It turns freely on a shaft that stands still. Double helical teeth, with a V-shaped groove round the middle.',
     build: () => ({
       ...createTrain(),
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
         { id: 'g2', kind: 'gear', name: 'Idler', z: 30, parent: 'g1', link: 'mesh', angle: 0 },
         { id: 'g3', kind: 'gear', name: 'Output', z: 54, parent: 'g2', link: 'mesh', angle: 0 },
-      ].map((node) => ({ ...node, helix: 'double', groove: 'square' })),
+      ].map((node) => ({ ...node, helix: 'double', groove: 'vee', grooveW: 5, ...(node.id === 'g2' ? { loose: true } : {}) })),
       nextId: 4,
     }),
   },

@@ -223,7 +223,7 @@ test('a shaft that nothing is fixed to is pressed or bolted into the wall, witho
     for (const part of printList(assemblyOf(model, layoutTrain(model), box))) closed(part.build(true), part.name);
   }
   // Fix the gear again, and the bearings come back by themselves.
-  assert.equal(of(updateShaft(PRESETS.idler.build(), 'g2', { bearing: 'press' })).shaft.bearingSeries, 'standard');
+  assert.equal(of(updateShaft(loosen(PRESETS.idler.build(), 'g2', false), 'g2', { bearing: 'press' })).shaft.bearingSeries, 'standard');
 });
 
 test('what cannot turn freely does not, whatever the file says', () => {

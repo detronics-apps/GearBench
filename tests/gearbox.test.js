@@ -33,7 +33,7 @@ test('a second branch makes a second output, on the side away from the input', (
 });
 
 test('a role can be overridden, and an idler sent outside becomes an output', () => {
-  const model = updateShaft(PRESETS.idler.build(), 'g2', { exit: 'both' });
+  const model = updateShaft(updateNode(PRESETS.idler.build(), 'g2', { loose: undefined }), 'g2', { exit: 'both' });
   assert.equal(role(model).g2, 'output/both');
   assert.equal(role(updateShaft(createTrain(), 'g2', { exit: 'none' })).g2, 'idler/none');
 });

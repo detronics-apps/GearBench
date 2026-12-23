@@ -139,3 +139,25 @@ test('the mark is kept with the view, and only on a gear that can have one', () 
   assert.equal(keep('g1', PRESETS.printer.build()), null);
   for (const preset of Object.values(PRESETS)) if (preset.mark) assert.ok(partnersOf(preset.build(), preset.mark).length);
 });
+
+test('a new speed or a wheel that is swung round does not make it meet a tooth twice too early', () => {
+  for (const z2 of [40, 41]) for (const id of ['g1', 'g2']) {
+    let model = pair(11, z2);
+    const other = id === 'g1' ? 'g2' : 'g1';
+    let wear = null;
+    let t = 0;
+    let turned = 0;
+    // What the page does: at a new speed the clock is stretched so the gears stay where they are.
+    const speed = (rpm) => { const was = solveTrain(model).speeds.g1; model = setDrive(model, 'g1', rpm); t *= was / rpm; };
+    const change = { 700: () => speed(60), 1500: () => { model = updateNode(model, 'g2', { angle: 75 }); }, 1900: () => speed(7), 2600: () => speed(90), 4000: () => { model = updateNode(model, 'g2', { angle: -100 }); } };
+    for (let i = 0; i < 9000; i += 1) {
+      change[i]?.();
+      const b = bench(model);
+      wear = b.follow(t, id, wear);
+      turned = Math.max(...wear.hits[other]);
+      assert.ok(turned - Math.min(...wear.hits[other]) <= 1, `11:${z2}, marked ${id}: ${wear.hits[other].join(' ')}`);
+      t += 1 / 60;
+    }
+    assert.ok(turned >= 1 && Math.min(...wear.hits[other]) >= 1, 'and it did get round them all');
+  }
+});

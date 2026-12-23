@@ -264,6 +264,13 @@ harder to draw. Worm gears need step 2 as well, so they become possible after it
 
 ## Smaller, already noted
 
+- **Every example its own trick.** Asked for on 2026-12-23: the examples are there to show
+  "the variety of different features we have in the app… So each example should have
+  specific features that's only used in that example." Done: Idler (free on a shaft that
+  stands still, V groove), 1I3O (holes, shrink-wrap, flat base), Clock hands (two speeds on
+  one shaft), Hunting pair (marked tooth), Bicycle (chain), 3D printer belt. Still plain:
+  Compound train and Ring drive. Free to show: pins locking two gears, a hexagonal shaft, a
+  handle, a spline, a tensioner.
 - **Dismiss-all** for the notifications group, once a screen regularly raises
   enough that closing them one at a time annoys.
 - **Ring gears get no root fillet.** The flank reaches the root by itself and

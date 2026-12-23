@@ -67,7 +67,10 @@ export function followMark(model, layout, phases, speeds, id, was = null) {
     const there = layout.positions[p.id];
     const theta = Math.atan2(there.y - here.y, there.x - here.x);
     // Where they touch, seen from each centre. In a ring both look the same way: from the ring to the pinion.
-    const from = p.ring && p.ring !== id ? theta + Math.PI : theta;
+    const last = wear.last[p.id];
+    let from = p.ring && p.ring !== id ? theta + Math.PI : theta;
+    // Swung past the back, the direction starts again at the other end. That is not a turn of the gear.
+    if (last) from += TAU * Math.round((last.from - from) / TAU);
     const seen = p.ring ? from : theta + Math.PI;
     const turns = (phases.angles[id] - from) / TAU;
     // The tooth sits in a gap, and pushes the one ahead of it, or is pushed by the one behind.
@@ -78,20 +81,20 @@ export function followMark(model, layout, phases, speeds, id, was = null) {
       const tooth = Math.floor(((seen - angle) * p.z) / TAU) + ahead;
       wear.hits[p.id][((tooth % p.z) + p.z) % p.z] += 1;
     };
-    // A new speed or a gear that was moved puts every angle somewhere else, so pick up the count from there.
-    const how = [speeds[id], theta.toFixed(6)].join();
+    // The page keeps the gears where they are when the speed changes (`retime` in js/main.js). If they
+    // did jump, as with two inputs, those turns never happened: pick up the count from there.
+    const rpm = speeds[id];
     const now = Math.floor(turns);
-    const last = wear.last[p.id];
-    if (last?.how === how) {
+    if (last && (last.rpm === rpm || Math.abs(turns - last.turns) < 0.01)) {
       if (way > 0) for (let n = last.now + 1; n <= now; n += 1) hit(n);
       else for (let n = last.now; n > now; n -= 1) hit(n);
-      wear.last[p.id] = { how, now: way > 0 ? Math.max(now, last.now) : Math.min(now, last.now) };
+      wear.last[p.id] = { rpm, turns, from, now: way > 0 ? Math.max(now, last.now) : Math.min(now, last.now) };
     } else {
       // It may be between the teeth as you mark it. That one counts too, once.
       const near = Math.round(turns);
       const touching = !last && Math.abs(turns - near) < 0.5 / z;
       if (touching) hit(near);
-      wear.last[p.id] = { how, now: touching ? near - (way > 0 ? 0 : 1) : now };
+      wear.last[p.id] = { rpm, turns, from, now: touching ? near - (way > 0 ? 0 : 1) : now };
     }
   }
   return wear;

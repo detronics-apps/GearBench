@@ -63,6 +63,12 @@ export function render(ctx) {
   const layout = layoutTrain(model);
   const result = solveTrain(model);
   const turning = bodies(model);
+  // Every angle is a speed times the time, so without this a new speed makes all the gears jump.
+  const rpm = result.speeds[model.nodes.find((n) => !n.parent)?.id];
+  if (rpm) {
+    if (pace && pace !== rpm) ctx.retime(pace / rpm);
+    pace = rpm;
+  }
   const box = gearboxOf(model, layout, result);
   const strength = trainStrength(model, result);
   const chains = model.nodes.filter((n) => n.link === 'chain').map((n) => chainReport(model, n, layout, result));
@@ -263,6 +269,9 @@ export function render(ctx) {
     },
   };
 }
+
+/** How fast the first gear turned the last time this was drawn. */
+let pace = 0;
 
 /** What the marked tooth has hit so far. It outlives a redraw, so changing something else does not wipe it. */
 let wear = null;

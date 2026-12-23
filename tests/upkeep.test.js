@@ -75,7 +75,7 @@ test('every preset has a plan and a list with nothing missing in it, and starts 
     const count = (kind) => parts.filter((p) => p.kind === kind).reduce((n, p) => n + p.count, 0);
     assert.equal(count('gear'), preset.build().nodes.length, id);
     assert.equal(count('shaft'), box.shafts.length, id);
-    assert.equal(count('bearing'), box.shafts.reduce((n, s) => n + s.bearings.length, 0), id);
+    assert.equal(count('bearing'), box.shafts.filter((s) => !s.still).reduce((n, s) => n + s.bearings.length, 0), id);
     assert.equal(count('box'), box.open ? 0 : 1, id);
   }
   const bike = plan(PRESETS.bicycle.build());
