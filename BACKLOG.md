@@ -209,7 +209,8 @@ by itself:
 3. **The box round the corner:** every wall with a bearing in it stands square to
    its own shaft. For a rectangle that is one more wall; shrink-wrap follows a
    flat outline now and needs a new idea.
-4. **Any angle.** The sums do not change, only the walls.
+4. **Other angles.** The sums do not change, only the walls. Stop where a cone
+   angle reaches 90°: past that the big gear turns inside out, like a ring.
 
 What it has to do:
 
