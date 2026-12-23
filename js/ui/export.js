@@ -6,7 +6,7 @@
 
 import { download, toast } from './dom.js';
 import { standaloneSvg } from './patterns.js';
-import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities } from '../dxf.js';
+import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities, sheetEntities } from '../dxf.js';
 import { gearOutline, rimRadius } from '../involute.js';
 import { stlBinary, placed, onBed } from '../solid.js';
 import { printList, poseOf } from '../assembly.js';
@@ -90,16 +90,26 @@ export function downloadBlob(blob, name) {
 
 const stlBlob = (bytes) => { note('export'); return new Blob([bytes], { type: 'model/stl' }); };
 
+/** As it goes on the print bed. Most parts stand on it as they are, or upside down. */
+const lying = (part) => onBed(part.bed?.() ?? part.build(true), part.flip);
+
+/** Something thin to cut out, full size. */
+export function downloadSheetDxf(shapes, name) {
+  download(new Blob([dxfDocument(sheetEntities(shapes))], { type: 'application/dxf' }), dxfFilename([name]));
+  toast('DXF saved');
+  note('export');
+}
+
 /** One part, standing on the bed. */
 export function downloadStl(part, name) {
-  downloadBlob(stlBlob(stlBinary(onBed(part.build(true), part.flip), part.name)), `${safeName(name)}.stl`);
+  downloadBlob(stlBlob(stlBinary(lying(part), part.name)), `${safeName(name)}.stl`);
 }
 
 /** Every different part once, in one zip. How many of each is in its file name. */
 export function downloadParts(parts, name) {
   const files = printList(parts).map((part, i) => ({
     name: `${String(i + 1).padStart(2, '0')}-${safeName(part.name).toLowerCase()}${part.count > 1 ? `-x${part.count}` : ''}.stl`,
-    bytes: stlBinary(onBed(part.build(true), part.flip), part.name),
+    bytes: stlBinary(lying(part), part.name),
   }));
   if (!files.length) { toast('Nothing to export yet'); return; }
   note('export');

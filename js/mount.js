@@ -11,6 +11,7 @@
 
 import { addOn } from './wrap.js';
 import { intoRack, crossed } from './rack.js';
+import { splitOf, splitProblems, sealOf } from './split.js';
 
 /**
  * Metric screws: the hole one goes through (ISO 273, medium), the hole its thread is cut
@@ -34,7 +35,7 @@ export const rimOf = ({ d }) => Math.max(1.2, 0.4 * d);
 /** The shortest screw that is at least this long, or null. */
 export const screwOver = (length) => LENGTHS.find((l) => l >= length - 1e-9) ?? null;
 /** How far apart screws may be before a lid bows between them. A rule of thumb, for a box that only has to stay shut. */
-const APART = 20;
+export const APART = 20;
 
 const TAU = Math.PI * 2;
 const round = (r, x, y, sides = 32) => Array.from({ length: sides }, (_, i) => ({ x: x + r * Math.cos((TAU * i) / sides), y: y + r * Math.sin((TAU * i) / sides) }));
@@ -192,24 +193,29 @@ function screwsRound(loop, asked, { floor, stands, lift, wall, thick, keepOff })
  * @returns {{screws:object|null, feet:object|null, tray:Array, lid:Array}} the feet are on the
  *          tray only, because the lid has to come off when it is bolted down
  */
-export function mountOf(loop, { screws: asked, feet: wanted, floor, stands = false, z0, z1, wall, racks = [] }) {
+export function mountOf(loop, { screws: lidded, feet: wanted, split: opens = null, inner = null, shafts = [], fixings = [], rings = [], quads = [], floor, stands = false, z0, z1, wall, racks = [] }) {
   const bare = clean(loop);
-  const from = z0 + wall;
+  const split = opens ? splitOf(bare, inner, { asked: opens, shafts, fixings, rings, quads, floor: stands || wanted ? floor : null, foot: wanted ? 1.5 * Math.max(wall, screwOf(wanted.d).d) : 0, z0, z1, wall }) : null;
+  const halves = split && !split.no;
+  // Halves have no lid to screw down, and the feet are as long as all of it.
+  const asked = halves ? null : lidded;
+  const from = halves ? z0 : z0 + wall;
   const size = asked && screwOf(asked.d);
-  // How far an ear sticks out.
-  const proud = size ? Math.max(0, size.hole + 2 * rimOf(size) - wall) : 0;
-  const feet = wanted && floor !== null ? feetOn(bare, wanted, { floor, wall, proud, z0: from, z1 }) : null;
+  // How far an ear sticks out, or the flange round a split.
+  const proud = halves ? split.wide : size ? Math.max(0, size.hole + 2 * rimOf(size) - wall) : 0;
+  const feet = wanted && floor !== null ? feetOn(halves ? split.outline : bare, wanted, { floor, wall, proud, z0: from, z1 }) : null;
   const keepOff = (x, y, r) => racks.some(({ place }) => intoRack(place, { x, y, r }) > 0);
   const screws = asked ? screwsRound(bare, asked, { floor, stands: stands || !!feet, lift: feet?.top ?? 0, wall, thick: z1 - from, keepOff }) : null;
+  if (halves) return { screws: null, feet, split, tray: feet?.outline ?? split.outline, lid: feet?.outline ?? split.outline, shallow: !!wanted && floor !== null && !feet };
   const [tray, lid] = [feet?.outline ?? bare, bare].map((outline) => (screws?.ears ?? []).reduce((so, ear) => addOn(so, ear) ?? so, outline));
-  return { screws, feet, tray, lid, shallow: floor !== null && !!wanted && !feet };
+  return { screws, feet, split, tray, lid, shallow: floor !== null && !!wanted && !feet };
 }
 
 const mm = (v) => Number(v.toFixed(1));
 
 /** What is wrong with them, and what to do about it. */
-export function mountProblems({ screws, feet, shallow }, asked, racks) {
-  const out = [];
+export function mountProblems({ screws, feet, split, shallow }, asked, racks) {
+  const out = splitProblems(split);
   if (shallow) out.push({ level: 'warn', text: `The box is not deep enough for feet with M${asked.d} bolts, so there are none. Use smaller ones under Screws and feet.` });
   if (screws && screws.grip < 1.2 * screws.d) out.push({ level: 'warn', text: `The box is not deep enough for M${screws.d} screws to hold in. Use smaller ones under Screws and feet.` });
   if (screws && screws.gap > screws.most * 1.4) out.push({ level: 'warn', text: `Two screws of the lid are ${mm(screws.gap)} mm apart, and the lid can bow up between them. About ${screws.most} mm is as far as M${screws.d} should go.` });
@@ -220,9 +226,10 @@ export function mountProblems({ screws, feet, shallow }, asked, racks) {
   return out;
 }
 
-/** Screws and feet from a file or a link: only sizes there are. */
+/** Screws, feet and the split from a file or a link: only sizes there are. */
 export function mountFrom(box, { within }) {
   const own = (raw, most, count) => (raw && typeof raw === 'object' ? { d: screwOf(within(raw.d, 2, 10, 4)).d, count: Math.round(within(raw.count, 0, most, count)) } : null);
   const [screws, feet] = [own(box?.screws, MOST_SCREWS, 0), own(box?.feet, MOST_FEET, 2)];
-  return { ...(screws ? { screws } : {}), ...(feet ? { feet: { ...feet, count: Math.max(1, feet.count) } } : {}) };
+  const split = box?.split && typeof box.split === 'object' ? { d: screwOf(within(box.split.d, 2, 10, 5)).d, seal: sealOf(within(box.split.seal, 0, 1, 0)).t } : null;
+  return { ...(screws ? { screws } : {}), ...(split ? { split } : {}), ...(feet ? { feet: { ...feet, count: Math.max(1, feet.count) } } : {}) };
 }

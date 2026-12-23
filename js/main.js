@@ -34,7 +34,7 @@ import { trainStrength } from './gearbox.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
-export const APP_VERSION = '2.11.0';
+export const APP_VERSION = '2.12.0';
 
 /*
  * Tab order tells the story: build a train, then design a gear for it and the

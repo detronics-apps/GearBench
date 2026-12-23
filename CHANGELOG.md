@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.12.0
+
+**A box that opens between the shafts.** Under *Screws and feet*, at Advanced, *It opens* now has
+two answers: with a lid, or between the shafts. Then the box is two halves with an edge all round,
+and a finished shaft can be laid in with its gears and bearings on. One bolt sits beside every
+shaft, where the bearing pushes the halves apart, and two pins put the halves back in the same place.
+
+**And what goes between them.** Nothing or a paste, or a gasket of 0.3, 0.5 or 1 mm. Its thickness
+is taken off the halves, so the holes for the bearings are round once it is in. *Gasket (DXF)*,
+under Export, is its shape with every hole in it.
+
+**It says when it cannot be done.** All the shafts have to be in one line, seen from the front. If
+they are not, the box keeps its lid, the app says which one is out of line, and *Put the shafts in
+line* turns the gears for you if there is room. It also says which screws of a motor nobody can
+reach once the box is shut.
+
+The bolts, nuts, pins and gasket are in 3D, on the parts list and in the report, with the steps to
+put it all together. The *Idler* example has a box like this.
+
 ## 2.11.0
 
 **Take teeth out of a gear.** Any of them: click one away on the gear, drag over more, or write

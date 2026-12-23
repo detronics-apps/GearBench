@@ -153,6 +153,15 @@ export const shaftEntities = (design) => [
 export const dxfFilename = (parts) =>
   `${parts.filter(Boolean).join('-').replace(/[^\w.-]+/g, '_')}.dxf`;
 
+/** Flat shapes with holes in them, such as a gasket. Round holes go out as circles. */
+export const sheetEntities = (shapes) => shapes.flatMap(({ loop, holes, round }) => [
+  ...[loop, ...holes].map((l) => polyline(l, { layer: DXF_LAYERS.box.name })),
+  ...round.map((l) => {
+    const [x, y] = ['x', 'y'].map((k) => l.reduce((sum, p) => sum + p[k], 0) / l.length);
+    return circle(x, y, Math.hypot(l[0].x - x, l[0].y - y), { layer: DXF_LAYERS.bore.name });
+  }),
+]);
+
 /* ------------------------------------------------------------- a train -- */
 
 /**
@@ -166,7 +175,7 @@ export const dxfFilename = (parts) =>
  * Each gear is put on its own layer so a cutter can take one at a time.
  */
 export function trainEntities(model, layout, {
-  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, setFor = null, enclosure = [], drills = [],
+  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, setFor = null, enclosure = [], drills = [], split = null,
 } = {}) {
   const entities = [];
   const at = (nodeId) => layout.positions[nodeId];
@@ -176,6 +185,7 @@ export function trainEntities(model, layout, {
   const row = { x: layout.bounds.minX, y: Math.min(layout.bounds.minY, ...enclosure.flat().map((p) => p.y)) - 10 };
   const beside = (r) => { const spot = { x: row.x + r, y: row.y - r }; row.x += 2 * r + 10; return spot; };
   for (const loop of enclosure) entities.push(polyline(loop, { layer: DXF_LAYERS.box.name }));
+  if (split) entities.push(line(split.from.x, split.from.y, split.to.x, split.to.y));
   for (const { x, y, r } of drills) entities.push(circle(x, y, r, { layer: DXF_LAYERS.bore.name }));
 
   for (const node of model.nodes) {

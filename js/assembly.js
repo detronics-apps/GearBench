@@ -14,7 +14,8 @@ import { rimRadius } from './involute.js';
 import { partLabel, partKey } from './shaft.js';
 import { bandsOf } from './loop.js';
 import { spotsOf } from './holes.js';
-import { gearSolid, rackSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
+import { gearSolid, rackSolid, shaftSolid, tube, block, circleLoop, keySolid, bandSolid, housingSolids } from './solid.js';
+import { boxHalves } from './box-halves.js';
 
 const HOLE = { steps: 48 };
 const mm = (v) => Math.round(v * 1e4) / 1e4;
@@ -155,11 +156,13 @@ export function assemblyOf(model, layout, box) {
   if (!box.open) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
-    const make = () => { made ??= housingSolids(box); return made; };
+    const { split } = box;
+    const make = () => { made ??= split ? boxHalves(box) : housingSolids(box); return made; };
     const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings, box.mount, box.fixings]);
-    for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
-      parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
+    for (const [piece, name] of split ? [['lower', split.names[0]], ['upper', split.names[1]]] : [['tray', 'Box'], ['lid', 'Lid']]) {
+      parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], ...(split ? { bed: () => make().bed[piece]() } : {}), x: 0, y: 0, z: 0 });
     }
+    if (split) parts.push(...splitParts(split, key, make));
     const { screws } = box.mount ?? {};
     // A cap head is as high as its thread is thick.
     if (screws?.length) parts.push({
@@ -178,6 +181,25 @@ function bolts(name, spots, { screw, side, head, length }) {
     kind: 'dowel', name, print: false, z: down ? head - screw.d : head - length, key: `bolts ${JSON.stringify([spots, screw.d, length, side])}`,
     build: () => spots.flatMap((at) => [...tube(...cap, screw.head / 2, 0, at), ...tube(...thread, screw.d / 2, 0, at)]),
   };
+}
+
+/** What holds the two halves of a box together, and what goes between them. */
+function splitParts(split, key, make) {
+  const { d, head, washer, high, line, length, bolts: spots, pins, pin, seal } = split;
+  // Made standing up, and then laid down square to the split.
+  const laid = (t, { u, z }) => { const out = []; for (let i = 0; i < t.length; i += 3) { const p = line.at(u + t[i], t[i + 2]); out.push(p.x, p.y, z - t[i + 1]); } return out; };
+  const nut = 0.8 * d;
+  const bolt = () => [
+    ...tube(high, high + 0.2 * d, washer / 2, 0), ...tube(high + 0.2 * d, high + 1.2 * d, head / 2, 0), ...tube(-high - 0.2 * d, -high, washer / 2, 0),
+    ...block(circleLoop(0.54 * head, 6), -high - 0.2 * d - nut, -high - 0.2 * d), ...tube(high + 0.2 * d - (length ?? 2 * high + 2 * d), -high - 0.2 * d - nut, d / 2, 0),
+  ];
+  const own = { print: false, ofBox: true, x: 0, y: 0, z: 0 };
+  return [
+    { ...own, kind: 'dowel', name: 'Bolts of the box', key: `split bolts ${key}`, build: () => { const one = bolt(); return spots.flatMap((at) => laid(one, at)); } },
+    pins.length && pin ? { ...own, kind: 'dowel', name: 'Pins of the box', key: `split pins ${key}`, build: () => pins.flatMap((at) => laid(tube(-pin / 2, pin / 2, d / 2, 0), at)) } : null,
+    // Only the thick soft one can come out of a printer. The others are cut, out of the DXF.
+    seal > 0 ? { ...own, kind: 'belt', name: 'Gasket', print: seal >= 1, key: `gasket ${key}`, build: () => make().laid(make().gasket), bed: () => make().gasket } : null,
+  ].filter(Boolean);
 }
 
 /** The carrier of a planetary set: a plate with a pin for every planet, and the planets that turn on them. */
@@ -204,7 +226,8 @@ function carrierParts(model, box, gear, at) {
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
   const ends = [...box.shafts.map((s) => s.design), ...box.shafts.flatMap((s) => s.design.parts.filter((p) => p.kind === 'motor')), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
-  return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0 - (box.mount?.screws?.d ?? 0), ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
+  const all = [...ends, ...(box.split?.pads ?? [])];
+  return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0 - (box.mount?.screws?.d ?? 0), ...all.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...all.map((d) => d.z1)) };
 }
 
 /** What has to be made, each shape once, with how many of it. */

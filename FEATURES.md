@@ -121,6 +121,13 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### A box that opens between the shafts            (v2.12.0, 2026-12-23)
+**What it does:** the box is two halves that meet in the middle of all the shafts, with bolts and nuts, two pins, and a gasket if you want one.
+**Why it is there:** "perhaps a split between all the shafts through the gearbox. Of like an interface between the lid of the gearbox and the base. And like a mounting pattern and say a gasket or something that goes in between."
+**How it was decided:** bearings push the halves apart right where they are, so there is a bolt beside every shaft first, one at every corner, and more only where they would be too far apart. The two pins are not at the same place on both sides, so the halves only go together one way. The gasket keeps the halves apart, so its thickness comes off them, and the holes for the bearings are round when it is in. The split is one flat plane. If the shafts are not in line the box keeps its lid, says which shaft is out of line, and offers to put them in line if there is room.
+**What it says out loud:** the screws of a motor go in from the inside, and nobody can reach those in the second half once the box is shut. The same goes for the ring of a planetary set. And there is no hole to pour oil in yet.
+**Show it:** Start from → Idler → 3D. Double helical gears cannot slide into each other from the end, so this is how a real box for them opens.
+
 ### Missing teeth            (v2.11.0, 2026-12-23)
 **What it does:** any tooth of a gear can be taken out, and the app works out what the gear next to it then does: go in steps, go there and back, or jam.
 **Why it is there:** "I just wanted you to add the capability of removing teeth so that I can alter those 3 examples." And: "we can have an input from a constant motor spinning in one direction to a gear set that alternates direction going left and right, which we can then connect to a rack gear."

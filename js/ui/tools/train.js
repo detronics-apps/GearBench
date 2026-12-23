@@ -32,6 +32,8 @@ import { teethSection } from '../teeth-panel.js';
 import { motorSection, motorShafts, setMotor, addMotor, ringHoleFields } from '../motor-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
+import { SEALS, sealOf, inLine } from '../../split.js';
+import { boxHalves } from '../../box-halves.js';
 import { explainStack } from '../explain.js';
 import {
   LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
@@ -64,7 +66,7 @@ import { isLoop, loopFor, slideTo, tightRun, addTensioner } from '../../loop.js'
 import { centreDistance, contactRatio, grooveOf } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
 import { fmtNum, fmtRatio, fmtDirection, fmtHours, reduceRatio } from '../../format.js';
-import { downloadSvg, downloadPng, downloadTrainDxf, downloadParts, downloadAssembly, downloadBlob } from '../export.js';
+import { downloadSvg, downloadPng, downloadTrainDxf, downloadSheetDxf, downloadParts, downloadAssembly, downloadBlob } from '../export.js';
 
 export const meta = { id: 'train', label: 'Gear train', short: 'Train', views: true };
 
@@ -271,11 +273,13 @@ export function render(ctx) {
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
       adds: (boxPicked && !box.open && atLeast('advanced') ? [
-        model.box.screws ? { label: 'Take the screws out', note: 'Then the lid needs clamps or glue.', run: () => setMount(update, { screws: null }) }
+        model.box.split ? { label: 'Give it a lid again', note: 'It comes off at the end of the shafts, and the bolts and pins go.', run: () => setMount(update, { split: null }) }
+          : { label: 'Open it between the shafts', note: 'Two halves with bolts all round, so that a finished shaft can be laid in.', run: () => setMount(update, { split: splitFor(box) }) },
+        box.split ? null : model.box.screws ? { label: 'Take the screws out', note: 'Then the lid needs clamps or glue.', run: () => setMount(update, { screws: null }) }
           : { label: 'Screws in the lid', note: 'All round, in the wall, with a thicker place where the wall is thin.', run: () => setMount(update, { screws: screwsFor(box) }) },
         model.box.feet ? { label: 'Take the feet off', note: 'The box itself stays as it is.', run: () => setMount(update, { feet: null }) }
           : { label: 'Feet to bolt it down', note: 'A strip on both sides of a flat bottom, with holes in it.', run: () => setMount(update, { feet: feetFor(box) }) },
-      ] : []).concat(forMotor && atLeast('advanced') && (!boxPicked || !box.open) ? [forMotor.motor
+      ].filter(Boolean) : []).concat(forMotor && atLeast('advanced') && (!boxPicked || !box.open) ? [forMotor.motor
         ? { label: 'Take the motor off', note: 'Then its shaft comes out of the box, for a handle or a coupling.', run: () => setMotor(update, forMotor.id, null) }
         : { label: 'A motor on the wall', note: 'Screwed to the outside, with its own shaft straight into the gear. No bearings needed.', run: () => { addMotor(update, box, forMotor); ctx.openSheet?.('motor'); } }] : []).concat(Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
@@ -1338,14 +1342,15 @@ export function shaftSizeFields(shaft, patch) {
   ];
 }
 
-/** Change the screws or the feet of the box. Feet need a flat bottom, so a round one gets that. */
+/** Change the screws or the feet of the box, or how it opens. Feet need a flat bottom, so a round one gets that. */
 const setMount = (update, values) => update((draft) => {
   const box = { ...draft.train.box, ...values };
-  for (const key of ['screws', 'feet']) if (!box[key]) delete box[key];
+  for (const key of ['screws', 'feet', 'split']) if (!box[key]) delete box[key];
   if (box.feet && box.mode === 'wrap' && box.base === null) box.base = 10;
   draft.train = { ...draft.train, box };
 });
 const screwsFor = (box) => ({ d: suggestScrew(box.size), count: 0 });
+const splitFor = (box) => ({ d: suggestScrew(box.size, 4), seal: 0 });
 const feetFor = (box) => ({ d: suggestScrew(box.size, 4), count: 2 });
 
 /** What closes the gearbox, and what holds it down. */
@@ -1355,7 +1360,19 @@ function mountSection(model, box, update) {
   const { screws, feet } = box.mount ?? {};
   const size = (label, key, start, options) => selectField(label, [{ value: 0, label: 'None' }, ...SCREWS.map(({ d }) => ({ value: d, label: `M${d}` }))], asked[key]?.d ?? 0,
     (value) => setMount(update, { [key]: Number(value) ? { ...start, ...asked[key], d: Number(value) } : null }), { key: `mount-${key}`, ...options });
+  const { split } = box;
+  // Two halves need the shafts in one line. If turning the gears that way gives no new mistakes, offer it.
+  const wrong = (work) => work.problems.filter((p) => p.level === 'error').length;
+  const straight = asked.split && !split && box.mount?.split?.off ? inLine(model) : null;
+  const fits = straight && (() => { const work = workOut(straight); return work.box.split && wrong(work) <= wrong(workOut(model)); })();
   const facts = [
+    ...(split ? [
+      ['Bolts, with nuts', `${split.bolts.length} × M${split.d}${split.length ? ` × ${split.length} mm` : ''}`],
+      ['Holes for them', `Ø${split.hole} mm`],
+      ['Furthest apart', `${mm0(split.gap)} mm`],
+      ['Pins, to line them up', `${split.pins.length} × Ø${split.d}${split.pin ? ` × ${split.pin} mm` : ''}`],
+      ['Edge on each half', `${mm0(split.thick)} mm thick, ${mm0(split.wide)} mm wide`],
+    ] : []),
     ...(screws ? [
       ['Screws for the lid', `${screws.spots.length} × M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}`],
       ['Holes in the lid', `Ø${screws.hole} mm`],
@@ -1370,16 +1387,30 @@ function mountSection(model, box, update) {
     ].filter(Boolean) : []),
   ];
   return section('Screws and feet', [
-    size('Screws in the lid', 'screws', screwsFor(box), {
+    chipField('It opens', [
+      { value: 'lid', label: 'With a lid', title: 'At the end of the shafts. The simplest to make' },
+      { value: 'split', label: 'Between the shafts', title: 'Two halves that meet in the middle of all the shafts' },
+    ], asked.split ? 'split' : 'lid', (value) => setMount(update, { split: value === 'split' ? splitFor(box) : null }), {
+      info: 'A lid comes off at the end of the shafts, so everything goes in from that one side. Two halves meet in the middle of the shafts, so you can put each shaft together on the table, with its gears and bearings, and lay it in. That needs all the shafts in one straight line, seen from the front.',
+    }),
+    asked.split && !split && el('p', { class: 'field__hint', text: box.mount.split.no }),
+    fits && buttonRow([button('Put the shafts in line', () => update((draft) => { draft.train = inLine(draft.train); }), { small: true, primary: true, key: 'mount-in-line', title: 'Turns every gear to straight beside the one that turns it. No ratio changes' })]),
+    split && selectField('Bolts round the edge', SCREWS.map(({ d }) => ({ value: d, label: `M${d}` })), asked.split.d, (d) => setMount(update, { split: { ...asked.split, d: Number(d) } }), {
+      key: 'mount-split', info: 'One beside every shaft, where its bearing pushes the halves apart, one at every corner, and more in between where they would be too far apart. The two pins are as thick as the bolts.',
+    }),
+    split && selectField('Between the halves', SEALS.map(({ t, label }) => ({ value: t, label })), sealOf(asked.split.seal).t, (seal) => setMount(update, { split: { ...asked.split, seal: Number(seal) } }), {
+      key: 'mount-seal', hint: sealOf(asked.split.seal).hint, info: 'Its thickness is taken off the halves, so the holes for the bearings are round once it is in. Its shape, with all the holes, is under Export.',
+    }),
+    !split && size('Screws in the lid', 'screws', screwsFor(box), {
       info: 'They go into the wall all round. Where the wall is too thin for them, it gets a thicker place there.',
       hint: asked.screws ? 'In a printed box they cut their own thread. In metal, cut it first with a tap.' : 'Without them you need clamps or glue to keep the lid on.',
     }),
-    asked.screws && numberField('How many', asked.screws.count || '', (count) => setMount(update, { screws: { ...asked.screws, count: count || 0 } }), {
+    !split && asked.screws && numberField('How many', asked.screws.count || '', (count) => setMount(update, { screws: { ...asked.screws, count: count || 0 } }), {
       min: 0, max: MOST_SCREWS, step: 1, integer: true, optional: true, key: 'mount-count',
       hint: `Leave it empty for one every ${screws?.most ?? 0} mm or less, and at every corner.`,
     }),
     size('Feet to bolt it down', 'feet', feetFor(box), {
-      info: 'A strip along both sides of a flat bottom, with holes in it. They belong to the box and not to the lid, so you can open it while it is bolted down.',
+      info: `A strip along both sides of a flat bottom, with holes in it. They belong to the ${split ? 'bottom half' : 'box and not to the lid'}, so you can open it while it is bolted down.`,
       hint: !asked.feet && box.mode === 'wrap' && box.base === null ? 'It gets a flat base with them.' : null,
     }),
     asked.feet && numberField('Bolts on each side', asked.feet.count, (count) => setMount(update, { feet: { ...asked.feet, count } }), { min: 1, max: MOST_FEET, step: 1, integer: true, key: 'mount-feet-count' }),
@@ -1684,9 +1715,11 @@ function exportSection(drawn, model, layout, result, box) {
         featuresFor: (node) => box.gears.find((g) => g.id === node.id)?.features,
         setFor: (id) => setCuts(model, box, id),
         enclosure: [...box.side.outer, ...box.side.inner],
+        split: box.split,
         // Also those for a motor and a ring, on whichever side they are.
         drills: [...box.drills, ...box.fixings, ...box.shafts.filter((s) => s.motor && !box.open).map((s) => ({ x: s.x, y: s.y, r: s.motor.hole / 2 }))],
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
+      box.split?.seal ? button('Gasket (DXF)', () => downloadSheetDxf(boxHalves(box).sheet, 'gasket'), { small: true, title: 'What goes between the two halves, flat and full size, with all its holes' }) : null,
       button('Report (PDF)', drawn.report, { small: true, key: 'report', title: 'Every gear and shaft on a page of its own, with the parts list and how to put it together' }),
       button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
       atLeast('advanced') ? button('SVG', () => downloadSvg(drawn.gears(), 'gear-train'), { small: true }) : null,

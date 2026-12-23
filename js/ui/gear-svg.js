@@ -437,6 +437,15 @@ export function buildTrainScene(model, layout, result, {
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
   if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked, box.drills));
+  // Where it opens, and the flange in front of it.
+  if (box?.split && showBox) {
+    const { from, to, pads } = box.split;
+    const line = { fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1 };
+    root.appendChild(svg('g', { class: 'split', 'pointer-events': 'none' }, [
+      ...pads.filter((p) => p.side === 'top').map((p) => svg('path', { ...line, d: `${p.rect.map(({ x, y }, i) => `${i ? 'L' : 'M'}${px(x).toFixed(2)} ${py(y).toFixed(2)}`).join('')}Z` })),
+      svg('path', { ...line, 'stroke-width': 1.5, d: `M${px(from.x).toFixed(2)} ${py(from.y).toFixed(2)}L${px(to.x).toFixed(2)} ${py(to.y).toFixed(2)}` }),
+    ]));
+  }
   root.append(belts, stack, chains, overlay);
   // What is behind the wall is dashed: a motor, its big hole and its screws.
   for (const { x, y, motor, id } of showBox ? box?.shafts.filter((s) => s.motor) ?? [] : []) {

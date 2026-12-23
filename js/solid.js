@@ -23,7 +23,7 @@ const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
 
 /** Collects triangles, leaving out any that have shrunk to a line between two of their corners. */
-class Skin {
+export class Skin {
   constructor() { this.out = []; }
   tri(a, b, c) {
     if (!same(a, b) && !same(b, c) && !same(c, a)) this.out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
@@ -111,7 +111,7 @@ const area = (loop) => loop.reduce((sum, p, i) => {
 }, 0);
 
 /** Anticlockwise, with no point twice in a row. */
-function tidy(points) {
+export function tidy(points) {
   const out = points.filter((p, i) => {
     const q = points[(i + 1) % points.length];
     return Math.hypot(p.x - q.x, p.y - q.y) > 1e-5;
@@ -456,6 +456,24 @@ export function bandSolid(points, a, b, { thick, width }) {
   return skin.out;
 }
 
+/** The holes in an end wall for the bearings and shafts, and for whatever else goes through it. */
+export function seatsOf(box, side, inner = tidy(box.side.inner[0])) {
+  const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }))
+    .concat((box.fixings ?? []).filter((h) => h.side === side));
+  // A slot is a hole in many places at once.
+  const places = (h) => (h.slot ? Array.from({ length: 9 }, (_, i) => ({ x: h.x + h.slot.dx * h.slot.travel * (i / 8 - 0.5), y: h.y + h.slot.dy * h.slot.travel * (i / 8 - 0.5) })) : [h]);
+  const apart = (a, b) => Math.min(...places(a).flatMap((p) => places(b).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
+  // A bearing that does not fit is reported elsewhere; its hole may not cut
+  // through the wall or into the next one, or this is no longer a solid.
+  return all.map((h) => {
+    const edge = Math.min(...places(h).flatMap((at) => inner.map((p, i) => toSegment(at, p, inner[(i + 1) % inner.length]))));
+    const next = Math.min(Infinity, ...all.filter((o) => o !== h).map((o) => (apart(o, h) * h.r) / (h.r + o.r)));
+    return { ...h, r: Math.min(h.r, edge - 0.3, next - 0.3) };
+  }).filter((h) => h.r > 0.3).map((h) => (!h.slot ? circleLoop(h.r, 48, h.x, h.y)
+    : slotOutline({ z0: -h.slot.travel / 2 - h.r, z1: h.slot.travel / 2 + h.r, width: h.r * 2 }, 24)
+      .map(({ x, y }) => ({ x: h.x + x * h.slot.dx - y * h.slot.dy, y: h.y + x * h.slot.dy + y * h.slot.dx }))));
+}
+
 /**
  * The box in two pieces: a tray with the walls on it, and the lid that closes
  * the top. Holes for the bearings go right through.
@@ -469,22 +487,7 @@ export function housingSolids(box) {
   const [outer, inner] = [tidy(full[0]), tidy(full[1])];
   const { z0, z1 } = box.outer;
   const { wall } = box;
-  const holes = (side) => {
-    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }))
-      .concat((box.fixings ?? []).filter((h) => h.side === side));
-    // A slot is a hole in many places at once.
-    const places = (h) => (h.slot ? Array.from({ length: 9 }, (_, i) => ({ x: h.x + h.slot.dx * h.slot.travel * (i / 8 - 0.5), y: h.y + h.slot.dy * h.slot.travel * (i / 8 - 0.5) })) : [h]);
-    const apart = (a, b) => Math.min(...places(a).flatMap((p) => places(b).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
-    // A bearing that does not fit is reported elsewhere; its hole may not cut
-    // through the wall or into the next one, or this is no longer a solid.
-    return all.map((h) => {
-      const edge = Math.min(...places(h).flatMap((at) => inner.map((p, i) => toSegment(at, p, inner[(i + 1) % inner.length]))));
-      const next = Math.min(Infinity, ...all.filter((o) => o !== h).map((o) => (apart(o, h) * h.r) / (h.r + o.r)));
-      return { ...h, r: Math.min(h.r, edge - 0.3, next - 0.3) };
-    }).filter((h) => h.r > 0.3).map((h) => (!h.slot ? circleLoop(h.r, 48, h.x, h.y)
-      : slotOutline({ z0: -h.slot.travel / 2 - h.r, z1: h.slot.travel / 2 + h.r, width: h.r * 2 }, 24)
-        .map(({ x, y }) => ({ x: h.x + x * h.slot.dx - y * h.slot.dy, y: h.y + x * h.slot.dy + y * h.slot.dx }))));
-  };
+  const holes = (side) => seatsOf(box, side, inner);
 
   const tray = new Skin();
   const floor = holes('bottom');

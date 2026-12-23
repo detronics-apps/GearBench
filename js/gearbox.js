@@ -571,18 +571,21 @@ export function gearboxOf(model, layout, result = null) {
     ? { inner: round(clearance), outer: box.base === null ? skin : standOn(skin, outer.y0) }
     : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) };
   const stands = wrapped && box.base !== null;
-  // Screws round the lid and feet, if it has any. They come on top of the box and leave the hollow in it alone.
-  const mount = (box.screws || box.feet) && bare.outer.length ? mountOf(bare.outer[0], {
-    screws: box.screws, feet: box.feet, floor: !wrapped || stands ? outer.y0 : null, stands, z0: outer.z0, z1: outer.z1, wall, racks,
-  }) : null;
   // What else goes through the walls that the shafts are in: the screws of a motor.
   const fixings = open ? [] : [...ringed.fixings, ...shafts.filter((s) => s.motor).flatMap(({ x, y, motor }) => motor.spots.map((p) => ({ side: motor.side, x: x + p.x, y: y + p.y, r: motor.screw.hole / 2 })))];
+  // Screws round the lid and feet, or a split with bolts round it, if it has any. They come on top of the box and leave the hollow in it alone.
+  const mount = (box.screws || box.feet || box.split) && bare.outer.length ? mountOf(bare.outer[0], {
+    screws: box.screws, feet: box.feet, split: box.split, inner: bare.inner[0], shafts, fixings, rings: gears.filter((g) => g.screws?.side).map((g) => g.node.name), quads: racks.map((r) => opening(r.place)),
+    floor: !wrapped || stands ? outer.y0 : null, stands, z0: outer.z0, z1: outer.z1, wall, racks,
+  }) : null;
+  const split = mount?.split?.no ? null : mount?.split ?? null;
   const side = { ...bare, ...(mount ? { outer: [mount.tray] } : {}), lid: mount ? [mount.lid] : bare.outer };
   const all = mount ? mount.tray.reduce((r, p) => ({ x0: Math.min(r.x0, p.x), x1: Math.max(r.x1, p.x), y0: Math.min(r.y0, p.y), y1: Math.max(r.y1, p.y) }), outer) : outer;
   // The same from above: every ear is a bar as long as the box is deep, and a foot stops at the lid.
   const extra = [
     ...(mount?.screws?.ears ?? []).map((ear) => ({ x0: Math.min(...ear.map((p) => p.x)), x1: Math.max(...ear.map((p) => p.x)), z0: outer.z0, z1: outer.z1 })),
     ...(mount?.feet ? [[mount.feet.x0, mount.feet.sides[0]], [mount.feet.sides[1], mount.feet.x1]].map(([x0, x1]) => ({ x0, x1, z0: mount.feet.z0, z1: outer.z1 })) : []),
+    ...(split ? [...split.flanges.map((rect) => ({ rect, z0: outer.z0, z1: outer.z1 })), ...split.pads] : []).map(({ rect, z0, z1 }) => ({ x0: Math.min(...rect.map((p) => p.x)), x1: Math.max(...rect.map((p) => p.x)), z0, z1 })),
   ];
   // Where racks go through the wall. Gears in one plane are level, so their racks share one height.
   const openings = open ? [] : racks.reduce((list, r) => {
@@ -595,15 +598,17 @@ export function gearboxOf(model, layout, result = null) {
     return list;
   }, []);
   return {
-    ...box, gap, shafts, gears, racks, openings, dowels, rooms, outer, open, mount, fixings, loops: layout.loops ?? {},
+    ...box, gap, shafts, gears, racks, openings, dowels, rooms, outer, open, mount, split, fixings, loops: layout.loops ?? {},
     // Length along the train, height as seen from the side, width along the shafts.
-    size: { length: all.x1 - all.x0, height: all.y1 - all.y0, width: outer.z1 - outer.z0 },
+    size: { length: all.x1 - all.x0, height: all.y1 - all.y0, width: Math.max(outer.z1, ...(split?.pads ?? []).map((p) => p.z1)) - Math.min(outer.z0, ...(split?.pads ?? []).map((p) => p.z0)) },
     top: open ? NO_WALLS : { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat([...outsides, ...extra], 'z', 'z')) },
     side,
     // The same walls with the openings in them, for a drawing: every edge has its material on the left.
     // The holes of the screws, seen from the front, and those of the feet, seen from above.
     drills: (mount?.screws?.spots ?? []).map(({ x, y }) => ({ x, y, r: mount.screws.hole / 2 })),
-    bolts: (mount?.feet?.holes ?? []).map(({ x, z }) => ({ x, y: z, r: mount.feet.hole / 2 })),
+    // And those of the flange, if it lies level.
+    bolts: [...(mount?.feet?.holes ?? []).map(({ x, z }) => ({ x, y: z, r: mount.feet.hole / 2 })),
+      ...(split && Math.abs(split.line.dy) < 1e-6 ? [...split.bolts.map((p) => ({ ...p, r: split.hole / 2 })), ...split.pins.map((p) => ({ ...p, r: split.d / 2 }))].map(({ u, z, r }) => ({ x: split.line.at(u, 0).x, y: z, r })) : [])],
     pierced: openings.length ? { outer: openings.flatMap((o) => o.quads).reduce((loops, quad) => cutOut(loops, quad)?.rest ?? loops, walls(side)), inner: [] } : side,
     // All of it, with everywhere a rack ever gets.
     // And the motors.

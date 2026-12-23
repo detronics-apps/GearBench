@@ -73,38 +73,27 @@ Stages and the output shaft shipped in 2.6.0 (js/stages.js). What is left:
 
 ---
 
-## A box that opens between the shafts
+## More for the box
 
-*Asked for on 2026-12-23: "adding mounting holes to the gearbox. So of like planetary
-gears, it can be on like the ring, where we add a flange of like mounting holes that
-matches the motor… with the other gearboxes also, if there's a flat at the bottom, then
-we can add a flange to the sides. And add mounting holes. And also perhaps a split between
+*Asked for on 2026-12-23: "adding mounting holes to the gearbox [...] And also perhaps a split between
 all the shafts through the gearbox, like an interface between the lid of the gearbox and
 the base. And a mounting pattern and say a gasket or something that goes in between."*
 
-Screws for the lid and feet shipped in 2.9.0 (js/mount.js, *Screws and feet*), a motor on the
-wall and holes in the ring of a set in 2.10.0 (js/motor.js, `ringMount` in js/stages.js). Nothing is
-added until you ask for it, and everything can be taken off again.
+All of that shipped: screws in the lid and feet in 2.9.0 (js/mount.js), a motor on the wall and holes
+in the ring of a set in 2.10.0 (js/motor.js, `ringMount` in js/stages.js), and the box that opens
+between the shafts in 2.12.0 (js/split.js, js/box-halves.js). What is left:
 
-In steps, each one useful by itself:
-
-1. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
-   through the middles of the shafts lets you lay a finished shaft in, bearings and all.
-   It works when all the shafts lie in one flat plane; otherwise the split has to step from
-   one to the next, or only some of them lie in it. Say which, and never pretend.
-2. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
-   apart than keeps it shut, two dowel pins so that the halves always meet the same way, and
-   a gasket: a DXF outline with the same holes, its thickness counted in the bearing seats.
-   Or a groove for a round seal.
-
-Also: a motor that turns the first shaft through a coupling, for more force than a gear on the
-motor's own shaft can stand. The app says how hard it is pushed, and cannot offer that way out yet.
-
-Also: brass inserts or nuts instead of a thread in the box itself, for a printed box that is
-opened often. A hole of another size, and room for the nut.
-
-js/gearbox.js holds the box and js/wrap.js its outline, js/solid.js cuts holes already, and
-`spotsOf` in js/holes.js spaces a circle of holes. Bolts and pins go through js/parts.js.
+- **A split that steps from one shaft to the next,** for shafts that are not in one line. Now such a
+  box keeps its lid.
+- **A groove for a round seal** in the split, instead of a flat gasket.
+- **A hole with a plug** to pour the oil in, and one at the bottom to let it out. The report says that
+  there is none.
+- **A motor that is held from the outside,** on a plate of its own. Its screws go in from the inside
+  now, and in a box with two halves only the ones in the first half can be reached.
+- **A motor that turns the first shaft through a coupling,** for more force than a gear on the
+  motor's own shaft can stand. The app says how hard it is pushed, and cannot offer that way out yet.
+- **Brass inserts or nuts** instead of a thread in the box itself, for a printed box with a lid that is
+  opened often. A hole of another size, and room for the nut.
 
 ---
 

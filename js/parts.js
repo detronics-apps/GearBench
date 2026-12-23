@@ -15,6 +15,7 @@ import { grooveOf } from './gearmath.js';
 import { teethText } from './halves.js';
 import { TOOTH_CUTS } from './train.js';
 import { screwText } from './motor.js';
+import { sealOf } from './split.js';
 
 const mm = (value) => String(Number(Number(value).toFixed(1)));
 const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined', hex: ' across the flats, hexagonal', flat: ', with a flat side' };
@@ -119,14 +120,20 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     if (node.belt) add('belt', `${BELTS[node.belt].label} belt, ${a.name} to ${b.name}`, `${mm(beltWidthOf(node))} mm wide, ${count ?? Math.round(length / pitch)} teeth, ${mm((count ?? Math.round(length / pitch)) * pitch)} mm round`, 'Rubber', false);
     else add('belt', `Toothed belt, ${a.name} to ${b.name}`, `about ${Math.round(length)} mm round, ${count ?? Math.round(length / pitch)} teeth, ${mm(Math.min(widthOf(model, a), widthOf(model, b)))} mm wide`, 'Rubber', false);
   }
-  if (!box.open) add('box', 'Box and lid', `${['length', 'height', 'width'].map((k) => mm(box.size[k])).join(' × ')} mm outside, walls ${mm(box.wall)} mm`, 'Yours to choose', true);
+  const { split } = box;
+  if (!box.open) add('box', split ? 'Box, in two halves' : 'Box and lid', `${['length', 'height', 'width'].map((k) => mm(box.size[k])).join(' × ')} mm outside, walls ${mm(box.wall)} mm`, 'Yours to choose', true);
   const { screws, feet } = box.mount ?? {};
   if (screws) add('bolt', 'Screws for the lid', `M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}, cap head`, 'Steel', false, screws.spots.length);
+  if (split) {
+    add('bolt', 'Bolts for the box', `M${split.d}${split.length ? ` × ${split.length} mm` : `, over ${mm(2 * split.high)} mm`}, cap head, with a nut and two washers`, 'Steel', false, split.bolts.length);
+    if (split.pin && split.pins.length) add('dowel', 'Pins between the halves of the box', `Ø${split.d} × ${split.pin} mm`, 'Steel', false, split.pins.length);
+    if (split.seal) add('gasket', 'Gasket for the box', `${split.seal} mm thick, cut from the DXF${split.seal >= 1 ? ' or printed in something soft' : ''}`, sealOf(split.seal).made, true);
+  }
   if (feet) add('bolt', 'Bolts for the feet', `M${feet.d}, with a washer. The feet are ${mm(feet.thick)} mm thick`, 'Steel', false, feet.holes.length);
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
   else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
 
-  const order = ['gear', 'rack', 'carrier', 'motor', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'bolt', 'chain', 'belt', 'box', 'oil'];
+  const order = ['gear', 'rack', 'carrier', 'motor', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'bolt', 'chain', 'belt', 'box', 'gasket', 'oil'];
   return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
     .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
 }

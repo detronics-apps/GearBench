@@ -1531,7 +1531,7 @@ export const PRESETS = {
   },
   idler: {
     label: 'Idler',
-    hint: 'The middle gear changes the direction and nothing else. It turns freely on a shaft that stands still. Double helical teeth, with a V-shaped groove round the middle.',
+    hint: 'The middle gear changes the direction and nothing else. It turns freely on a shaft that stands still. Double helical teeth, with a V-shaped groove round the middle. They cannot slide into each other from the end, so the box opens between the shafts, with bolts, pins and a gasket.',
     build: () => ({
       ...createTrain(),
       nodes: [
@@ -1539,6 +1539,7 @@ export const PRESETS = {
         { id: 'g2', kind: 'gear', name: 'Idler', z: 30, parent: 'g1', link: 'mesh', angle: 0 },
         { id: 'g3', kind: 'gear', name: 'Output', z: 54, parent: 'g2', link: 'mesh', angle: 0 },
       ].map((node) => ({ ...node, helix: 'double', groove: 'vee', grooveW: 5, ...(node.id === 'g2' ? { loose: true } : {}) })),
+      box: { ...createTrain().box, split: { d: 5, seal: 0.5 } },
       nextId: 4,
     }),
   },

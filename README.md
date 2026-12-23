@@ -54,6 +54,8 @@ screen.
   of one set turns the sun of the next, and rings that match become one long ring.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
+- **A box that opens between the shafts** — two halves with bolts beside every bearing, two pins, and a gasket
+  whose thickness is taken off the halves. As 3D files, and the gasket as a DXF
 - **A motor on the wall** — NEMA 14, 17 and 23, two small geared motors or your own, with its shaft straight
   in the first gear; the holes in the wall, and in the ring of a planetary set that is held.
 - **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
@@ -174,6 +176,8 @@ js/loop.js            the path of a belt or chain round all its wheels, and its 
 js/rack.js            racks: their teeth, their travel, and going back and forth
 js/halves.js          gears with missing teeth: what they move, when, and which teeth can stay
 js/mount.js           screws in the lid and feet: where they go, and what the box needs for them
+js/split.js           a box that opens between the shafts: where, and its bolts, pins and gasket
+js/box-halves.js      the two halves of such a box and its gasket, as solids
 js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
