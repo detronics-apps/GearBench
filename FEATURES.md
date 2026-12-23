@@ -115,6 +115,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** a belt has no module, so it is chosen by name, like a chain. The slope runs on to the bottom of the grooves, because a ledge there would need support after all. A test measures every face of the solid and fails if one hangs over more than 45°.
 **Show it:** Start from → 3D printer belt → 3D, then Advanced → Selected → Flanges.
 
+### Two belts on one pulley            (v2.4.0, 2026-12-23)
+**What it does:** gives a pulley a row of teeth for every belt on it, with a flange between the rows, as one part.
+**Why it is there:** "Two belts cannot be used on the same gear… it has a flange, then the gear, then the flange, then a gear, then a flange, and then the gearbox needs to be wider so that one belt gear aligns with one and another set aligns with the other."
+**How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
+**Show it:** Start from → 3D printer belt → 3D, then Gearbox.
+
 ### Bush, bearing or slotted hole            (v2.1.0, 2026-12-23)
 **What it does:** chooses what a shaft runs in, and clamps a tensioner in a slot with wing nuts.
 **Why it is there:** "I want to be able to select either bearing or a bush, like a brass bush. Or in the case of a tensioning pulley, like just a slotted hole, and then the shaft just moves within that slot. And then we can even use like a wing nut at the ends to fasten it in position."

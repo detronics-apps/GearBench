@@ -36,7 +36,7 @@ export const BELTS = Object.freeze({
 });
 
 export const FLANGES = Object.freeze({
-  slope: { id: 'slope', label: 'Sloped, 45°', hint: 'Prints standing on its side face with no support, both flanges at once.' },
+  slope: { id: 'slope', label: 'Sloped, 45°', hint: 'Prints standing on its side face with no support, all its flanges at once.' },
   square: { id: 'square', label: 'Straight, 90°', hint: 'Thinner. The upper one hangs over, so it needs support or has to be glued on.' },
   none: { id: 'none', label: 'None', hint: 'Fine on one wheel of the two. With none at all the belt walks off.' },
 });
@@ -58,6 +58,13 @@ function flangeOf({ back, deep }, shape) {
 
 export const beltWidthOf = (node) => node.beltW ?? BELTS[node.belt].widths[0];
 export const pulleyWidth = (node) => beltWidthOf(node) + PLAY + 2 * flangeOf(BELTS[node.belt], node.flange ?? 'slope').edge;
+
+/** Where each row of teeth lies along a wheel, flanges and all. `rows` are their middles; a wheel for one belt has none. */
+export function rowsIn({ rows }, width) {
+  if (!rows) return [{ z0: 0, z1: width }];
+  const half = rows[0];
+  return rows.map((z) => ({ z0: z - half, z1: z + half }));
+}
 
 /** `smooth` is a roller for the back of the belt: no grooves, but flanges all the same. */
 export function pulleyGeometry(belt, z, { flange = 'slope', smooth = false } = {}) {
@@ -110,11 +117,18 @@ export function pulleyOutline({ z, ra, rf, wide, belt }, { rootSteps = 6 } = {})
  * Below the tips it only fills the grooves, so for a side view take the larger of
  * this and `ra`. The slope goes on to the bottom of the grooves: a ledge there
  * would need support after all.
+ *
+ * With more than one row of teeth, two rows share the flange between them.
  */
-export function flangeSteps({ ra, rf, reach, flange }, width) {
+export function flangeSteps(geometry, width) {
+  const { ra, rf, reach, flange } = geometry;
   if (!flange?.edge) return [];
   const { rim, foot, edge, shape } = flange;
   // A roller has no grooves, so there the slope is already at the bottom.
   const side = [[0, reach], [rim, reach], ...(shape === 'slope' ? [[foot, ra]] : []), ...(shape === 'slope' && rf === ra ? [] : [[edge, rf]])];
-  return [...side.map(([z, r]) => ({ z, r })), ...side.reverse().map(([z, r]) => ({ z: width - z, r }))];
+  const back = [...side].reverse();
+  return rowsIn(geometry, width).flatMap(({ z0, z1 }, i, all) => [
+    ...side.slice(i ? 1 : 0).map(([z, r]) => ({ z: z0 + z, r })),
+    ...back.slice(0, i < all.length - 1 ? -1 : undefined).map(([z, r]) => ({ z: z1 - z, r })),
+  ]);
 }

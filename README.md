@@ -41,7 +41,7 @@ screen.
 - **Free on the shaft** — a gear on a bush, with a speed of its own, such as the hour hand of a
   clock on the shaft of the minute hand. A shaft that no gear is fixed to stands still.
 - **Belt** — a timing belt, where the centre distance is yours to choose: GT2, HTD, T2.5, T5 or MXL, with
-  pulleys cut to suit and flanges at 45°, 90° or none.
+  pulleys cut to suit and flanges at 45°, 90° or none. A pulley with two belts gets two rows of teeth.
 - **Chain** — sprockets for the common chain sizes, a chain that moves between them, its length in
   whole links and the pull in it.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with

@@ -48,21 +48,22 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
     }
+    const wide = `${geometry.rows ? `${geometry.rows.length} rows side by side, ` : ''}${mm(gear.width)} mm wide`;
     const edges = { slope: ', 45° flanges', square: ', straight flanges' }[geometry.flange?.shape] ?? '';
     if (geometry.pulley && !geometry.smooth) {
-      add('gear', node.name, `pulley, ${node.z} teeth for ${BELTS[node.belt].label} belt, ${mm(widthOf(model, node))} mm wide${edges}${hole}`, material, true);
+      add('gear', node.name, `pulley, ${node.z} teeth for ${BELTS[node.belt].label} belt, ${wide}${edges}${hole}`, material, true);
       continue;
     }
     if (geometry.smooth) {
-      add('gear', node.name, `smooth roller, Ø${mm(geometry.d)} mm, ${mm(widthOf(model, node))} mm wide${edges}${hole}`, material, true);
+      add('gear', node.name, `smooth roller, Ø${mm(geometry.d)} mm, ${wide}${edges}${hole}`, material, true);
       continue;
     }
     const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
-    const gap = grooveOf(geometry, widthOf(model, node));
+    const gap = grooveOf(geometry, gear.width);
     const groove = gap ? `, ${mm(gap.width)} mm ${gap.shape === 'vee' ? 'V' : 'square'} groove round the middle` : '';
     const shift = geometry.xn ? `, shift ${Number(geometry.xn.toFixed(3))}` : '';
     const angle = geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : '';
-    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${mm(widthOf(model, node))} mm wide${slant}${groove}${shift}${angle}${hole}`, material, true);
+    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 
   for (const shaft of box.shafts) {

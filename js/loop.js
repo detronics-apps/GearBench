@@ -16,7 +16,7 @@
 
 import { CHAINS } from './sprocket.js';
 import { BELTS, beltWidthOf } from './pulley.js';
-import { chainEnds, nodeById, geometryOf, gearSpec, sprocketsBeside, stepsFromInput, addGear } from './train.js';
+import { chainEnds, nodeById, geometryOf, gearSpec, sprocketsBeside, stepsFromInput, addGear, rowOf } from './train.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
@@ -66,15 +66,15 @@ export const pointsOn = ({ arcs }) => arcs.flatMap((w) => {
   });
 });
 
-/** Every belt and chain as the band it is: the two wheels at its ends, its points, how thick and how wide. */
+/** Every belt and chain as the band it is: where it is on the wheels at its ends, its points, how thick and how wide. */
 export function bandsOf(model, { gears, loops }) {
   return model.nodes.filter(isLoop).flatMap((node) => {
     const [a, b] = chainEnds(model, node).map((n) => gears.find((g) => g.id === n.id));
     if (!a?.geometry || !b?.geometry || !loops[node.id]) return [];
     const chain = CHAINS[node.chain];
     const belt = BELTS[node.belt];
-    const size = belt ? { thick: belt.back, width: beltWidthOf(node) } : chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
-    return [{ node, a, b, size, points: pointsOn(loops[node.id]), name: chain ? `${chain.label} chain` : belt ? `${belt.label} belt` : 'Toothed belt' }];
+    const size = belt ? { thick: belt.back, width: beltWidthOf(node) } : chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.rowWidth, b.rowWidth) * 0.9 };
+    return [{ node, ends: [a, b].map((g) => ({ x: g.x, y: g.y, z: g.rows[rowOf(model, node, g.id)] })), size, points: pointsOn(loops[node.id]), name: chain ? `${chain.label} chain` : belt ? `${belt.label} belt` : 'Toothed belt' }];
   });
 }
 

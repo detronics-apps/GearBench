@@ -47,9 +47,9 @@ import { nearestHunting, huntingOf, partnersOf, followMark } from '../../hunting
 import { boreOutline, HEX_BARS, HEX_SHAFTS } from '../../bore.js';
 import { holesSection } from '../holes-panel.js';
 import { MEMBER_LABEL } from '../../planetary.js';
-import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
+import { layoutTrain, linkDistance, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
-import { loopFor, slideTo, tightRun, addTensioner, tensionerProblems } from '../../loop.js';
+import { isLoop, loopFor, slideTo, tightRun, addTensioner, tensionerProblems } from '../../loop.js';
 import { centreDistance, contactRatio, grooveOf } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
 import { fmtNum, fmtRatio, fmtDirection, fmtHours, reduceRatio } from '../../format.js';
@@ -196,9 +196,9 @@ export function render(ctx) {
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
-    selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, update) : null,
+    selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, box.gears.find((g) => g.id === selected.id), update) : null,
     side ? holesSection(side, {
-      group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: widthOf(model, selected),
+      group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: side.width,
       bore: boreSpecOf(selected, shaftOf(box.shafts, selectedId)), material: materialIdOf(model, selected), materialFor: (other) => materialIdOf(model, other.node),
       onChange: putSides, goTo: (id) => update((draft) => { draft.selectedId = id; }),
     }) : null,
@@ -405,19 +405,18 @@ function fitProblems(model, box) {
  * only in the single-gear tool, because the point of this tool is watching one
  * change ripple through everything else.
  */
-function dimensionList(model, node) {
-  const g = geometryOf(model, node);
+function dimensionList({ geometry: g, width }) {
   const rows = g.sprocket ? [
     ['Pitch Ø', g.d, 'the circle the pins of the chain sit on'],
     ['Tip Ø', g.da, 'the blank you start from'],
     ['Root Ø', g.df, 'the bottom of the gaps the rollers sit in'],
-    ['Thickness', widthOf(model, node), 'it has to go between the plates of the chain'],
+    ['Thickness', width, 'it has to go between the plates of the chain'],
   ] : g.pulley ? [
     ['Pitch Ø', g.d, 'pitch × teeth ÷ π, where the cord inside the belt runs'],
     ['Over the teeth Ø', g.da, 'smaller than the pitch circle, because the cord lies above the teeth'],
     ...(g.smooth ? [] : [['Bottom Ø', g.df, 'the bottom of the grooves']]),
     ...(g.flange.edge ? [['Flanges Ø', 2 * g.reach, 'high enough to stand a little above the belt']] : []),
-    ['Overall width', widthOf(model, node), 'the belt, a millimetre of play, and the flanges'],
+    ['Overall width', width, g.rows ? 'every belt with a millimetre of play, and the flanges beside and between them' : 'the belt, a millimetre of play, and the flanges'],
     ['As a module', g.m, 'pitch ÷ π. A gear of this module is as big, but its teeth do not fit the belt'],
   ] : [
     ['Pitch Ø', g.d, g.betaDeg ? 'd = m·z / cos β, where the gears actually roll on each other' : 'd = m·z, where the gears actually roll on each other'],
@@ -945,7 +944,7 @@ export function onShaftFields(model, node, change) {
   ].filter(Boolean);
 }
 
-function selectedSection(model, node, layout, shaft, result, update) {
+function selectedSection(model, node, layout, shaft, result, gear, update) {
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
@@ -996,6 +995,7 @@ function selectedSection(model, node, layout, shaft, result, update) {
         info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain, and a pulley has grooves that fit one kind of belt. Neither can mesh with a gear.',
       }) : null,
     );
+    if (gear.rows.length > 1) fields.push(el('p', { class: 'muted', text: `Two belts cannot share the same teeth. ${gear.rows.length} run on this one, so it has ${gear.rows.length} rows of teeth side by side${gear.geometry.flange?.edge ? ', with a flange between them' : ''}, made as one part.${more ? ' For two separate wheels, add one on the same shaft and hang the other belt off that.' : ''}` }));
     if (node.belt && more) fields.push(
       ...flangeField(node, patch),
       selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
@@ -1082,7 +1082,7 @@ function selectedSection(model, node, layout, shaft, result, update) {
     if (move.edge === node.id) {
       fields.push(sliderField(`Angle round ${nameOf(model, move.pivot)}`, Number(node.angle) || 0, (angle) => patch({ angle }), {
         min: -180, max: 180, step: 1, format: (v) => `${v}°`,
-        info: 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
+        info: isLoop(node) ? 'Where this wheel sits around the one it hangs off. How far away it is, you choose just below.' : 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
       }));
     }
     if (move.why !== 'alone' && move.edge !== node.id) {
@@ -1090,16 +1090,16 @@ function selectedSection(model, node, layout, shaft, result, update) {
         : move.why === 'between' ? 'There is a locked gear on both sides of it. Unlock one of them to move this one.'
           : `Its handle swings it round ${nameOf(model, move.pivot)}.` }));
     }
-    if (node.link === 'belt' || node.link === 'chain') {
-      fields.push(numberField(node.link === 'belt' ? 'Belt centre distance' : 'Distance between the shafts', node.distance ?? 0, (distance) => patch({ distance }), {
-        min: 0, max: 2000, step: 5, unit: 'mm',
-        hint: 'Zero picks a sensible distance automatically. With a belt or a chain the distance is yours to choose.',
+    if (isLoop(node)) {
+      fields.push(numberField(`Distance to ${nameOf(model, node.parent)}`, linkDistance(model, node), (distance) => patch({ distance }), {
+        min: 0, max: 2000, step: 5, unit: 'mm', digits: 5, optional: true, key: 'loop-distance',
+        hint: `Between the middles of the two shafts, and yours to choose. ${node.distance > 0 && node.distance < linkDistance(model, node) ? 'Any closer and the wheels would touch.' : node.distance > 0 ? 'Empty it and the app picks one.' : 'The app picked this one.'}`,
       }));
     }
   }
 
   if (!isSet && more) {
-    fields.push(dimensionList(model, node));
+    fields.push(dimensionList(gear));
     if (!isWheel(node) && node.link !== 'tension') fields.push(buttonRow([
       button('Design this gear on its own', () => designGear(update, node.id), {
         small: true, primary: true, key: 'design-gear',

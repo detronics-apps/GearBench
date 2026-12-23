@@ -18,7 +18,7 @@
  */
 
 import {
-  nodeById, geometryOf, gearSpec, widthOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
+  nodeById, geometryOf, gearSpec, widthOf, rowsOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
   shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
@@ -322,27 +322,21 @@ export function gearboxOf(model, layout, result = null) {
   const gap = clearance / 2;
   const shafts = shaftsOf(model, result);
 
-  // Planes stack along the shaft, each as thick as the widest gear in it.
-  const planes = [];
-  let z = 0;
-  for (let k = 0; k < layout.planeCount; k += 1) {
-    const width = Math.max(0, ...model.nodes
-      .filter((n) => layout.planes[n.id] === k).map((n) => widthOf(model, n)));
-    planes.push({ z0: z, z1: z + width });
-    z += width + gap;
-  }
+  const planes = planesOf(model, layout, gap);
 
   const gears = model.nodes.map((node) => {
-    const plane = planes[layout.planes[node.id] ?? 0];
-    const middle = (plane.z0 + plane.z1) / 2;
-    const width = widthOf(model, node);
+    const first = layout.planes[node.id] ?? 0;
+    // The middle of every row of teeth: one, or one for each belt.
+    const rows = planes.slice(first, first + rowsOf(model, node)).map((plane) => (plane.z0 + plane.z1) / 2);
+    const rowWidth = widthOf(model, node);
     const { x, y } = layout.positions[node.id];
     const r = layout.radii[node.id];
-    const geometry = node.kind === 'planetary' ? null : geometryOf(model, node);
+    const z0 = rows[0] - rowWidth / 2;
+    const geometry = node.kind === 'planetary' ? null : { ...geometryOf(model, node), ...(rows.length > 1 ? { rows: rows.map((z) => z - z0) } : {}) };
     return {
-      id: node.id, node, geometry, x, y, r, width,
+      id: node.id, node, geometry, x, y, r, rows, rowWidth, width: rowWidth + rows.at(-1) - rows[0],
       internal: !!geometry?.internal,
-      z0: middle - width / 2, z1: middle + width / 2,
+      z0, z1: rows.at(-1) + rowWidth / 2,
       x0: x - r, x1: x + r, y0: y - r, y1: y + r,
     };
   });
@@ -458,6 +452,32 @@ export function gearboxOf(model, layout, result = null) {
       : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
     problems: [...boxProblems({ model, shafts, gears, clearance, wall }), ...pinProblems({ model, shafts, gears, dowels, loops: layout.loops ?? {}, inside: open ? null : { z0: outer.z0 + wall, z1: outer.z1 - wall } })],
   };
+}
+
+/**
+ * Planes stack along the shafts, each as thick as the widest gear in it, with a gap
+ * between them. Where a wheel has a row of teeth in two of them it needs no gap: the
+ * rows share the flange that is between them. Then the planes go as close as that, but
+ * for gears that would be in each other's way.
+ */
+function planesOf(model, layout, gap) {
+  const planes = [];
+  const wheels = model.nodes.map((n) => ({ first: layout.planes[n.id] ?? 0, last: (layout.planes[n.id] ?? 0) + rowsOf(model, n) - 1, width: widthOf(model, n), r: layout.radii[n.id], ...layout.positions[n.id], n }));
+  for (let k = 0; k < layout.planeCount; k += 1) {
+    const half = Math.max(0, ...wheels.filter((w) => w.first <= k && k <= w.last).map((w) => w.width)) / 2;
+    const through = wheels.filter((w) => w.first < k && k <= w.last);
+    let middle = k ? Math.max(...planes.map((p) => p.z1)) + gap + half : half;
+    if (through.length) {
+      const before = (planes[k - 1].z0 + planes[k - 1].z1) / 2;
+      const narrow = Math.min(...through.map((w) => w.width));
+      const apart = wheels.filter((w) => w.last < k).flatMap((a) => wheels.filter((w) => w.first === k)
+        .filter((b) => Math.max(a.width, b.width) > narrow + 1e-9 || Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r)
+        .map((b) => (planes[a.last].z0 + planes[a.last].z1) / 2 + (a.width + b.width) / 2 + gap));
+      middle = Math.max(...through.map((w) => before + w.width - (geometryOf(model, w.n).flange?.rim ?? 0)), ...apart);
+    }
+    planes.push({ z0: middle - half, z1: middle + half });
+  }
+  return planes;
 }
 
 /** A gear with a flat side to put things on: a wheel of its own, with teeth outside. */
@@ -697,8 +717,8 @@ function pinProblems({ model, shafts, gears, dowels, loops, inside }) {
       const loose = other === shaft && parts.find((p) => p.kind !== 'gear' && overlapZ(span, p) && p.D / 2 > f.r - f.d / 2);
       if (loose) hit.push(`the ${partLabel(loose).split(/ [\dØ]/)[0].toLowerCase()} beside it`);
     }
-    for (const { node, a, b, size, points } of bands) {
-      const middle = [a, b].map((g) => (g.z0 + g.z1) / 2);
+    for (const { node, ends, size, points } of bands) {
+      const middle = ends.map((end) => end.z);
       const flat = { z0: Math.min(...middle) - size.width / 2, z1: Math.max(...middle) + size.width / 2 };
       if (overlapZ(span, flat) && nearestTo(gear, points) < sweep + size.thick / 2) hit.push(`the ${node.link} to ${node.name || node.id}`);
     }

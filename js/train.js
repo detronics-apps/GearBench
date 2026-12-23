@@ -234,6 +234,20 @@ export const faceOf = (model, node) => {
   const width = widthOf(model, node);
   return width - (node.groove ? grooveOf(geometryOf(model, node), width)?.lost ?? 0 : 0);
 };
+
+/**
+ * The belts on a wheel, its own first. Two belts cannot run on the same teeth, so a
+ * wheel has a row of teeth for each, side by side and made as one part.
+ */
+const beltsOn = (model, id) => {
+  const on = model.nodes.filter((n) => n.link === 'belt' && (n.id === id || n.parent === id));
+  return [...on.filter((n) => n.id === id), ...on.filter((n) => n.id !== id)];
+};
+/** How many rows of teeth it has. `widthOf` is the width of one. */
+export const rowsOf = (model, node) => Math.max(1, beltsOn(model, node.id).length);
+/** Which row of a wheel something runs on. Whatever is not a belt is on the first. */
+export const rowOf = (model, node, wheelId) => Math.max(0, beltsOn(model, wheelId).findIndex((n) => n.id === node.id));
+
 export const materialIdOf = (model, node) => node.material ?? model.defaults.material ?? 'steel';
 
 /** The first gear on a shaft, going by what was hung on what. */
@@ -393,14 +407,21 @@ export function setBelt(model, id, values) {
   return settleChains(next);
 }
 
-/** Pulleys on one belt have the same teeth, and nothing else runs on them. Changes `model`. */
-function settleBelts(model) {
+const parentFirst = (model) => {
   const depth = (node) => { let n = 0; for (let at = node; at?.parent; at = nodeById(model, at.parent)) n += 1; return n; };
-  const list = [...model.nodes].sort((a, b) => depth(a) - depth(b));
-  for (const node of list) {
-    // Gears do not run on a pulley. One with gears of its own goes beside it instead.
+  return [...model.nodes].sort((a, b) => depth(a) - depth(b));
+};
+
+/** Gears do not run on a pulley. One with gears of its own goes beside it instead. Changes `model`. */
+function settlePulleys(model) {
+  for (const node of parentFirst(model)) {
     if (nodeById(model, node.parent)?.belt && [...MESHING, 'belt'].includes(node.link)) node.link = meshed(model, node.id) ? 'shaft' : 'belt';
   }
+}
+
+/** Pulleys on one belt have the same teeth. Changes `model`. */
+function settleBelts(model) {
+  const list = parentFirst(model);
   const done = new Set();
   for (const first of list) {
     if (done.has(first.id)) continue;
@@ -479,6 +500,8 @@ function settleChains(model) {
     if (TOOTHED.includes(node.link)) delete node.chain;
     if (node.link !== 'chain') delete node.on;
   }
+  // Before the tensioners, because this is what decides which belts there are.
+  settlePulleys(model);
   // Nor can a gear come back to a shaft that has gone, or that is no longer next to its own.
   for (const node of model.nodes) if (node.over && !askedHost(model, node)) delete node.over;
   // A tensioner is nothing without a belt or chain to lean on, and runs on whichever it is.
@@ -903,6 +926,11 @@ export function trainProblems(model, solution, standing = []) {
   const named = (id) => nodeById(model, id)?.name || id;
 
   const together = turnsWith(model);
+  // ponytail: a sprocket for two chains is not drawn with two rows, as a pulley is. Say so until it is.
+  const chained = model.nodes.filter((n) => n.link === 'chain').flatMap((n) => chainEnds(model, n).map((end) => end.id));
+  for (const id of new Set(chained.filter((id, i) => chained.indexOf(id) !== i))) {
+    problems.push({ level: 'warn', nodeId: id, text: `Two chains run on ${named(id)}, and they cannot share its teeth. Put another sprocket on the same shaft and hang one of the chains off that.` });
+  }
   const jam = solution.status === 'inconsistent' && model.nodes.find((n) => hostOf(model, n) && together[n.id] !== n.id);
   for (const id of standing) {
     problems.push({ level: 'warn', nodeId: id, text: `${named(id)} turns freely on its shaft and nothing else turns it, so it stands still, and so does whatever it should drive. Let it mesh with a gear that turns, or fix it to the shaft.` });
@@ -1477,15 +1505,16 @@ export const PRESETS = {
   },
   printer: {
     label: '3D printer belt',
-    hint: 'The GT2 belt that moves a 3D printer. Twenty teeth, so one turn is 40 mm.',
+    hint: 'Two GT2 belts, like the ones that move a 3D printer. Two belts cannot share teeth, so the pulley in the corner has a row for each, made as one part. Twenty teeth, so one turn is 40 mm.',
     build: () => ({
       ...createTrain(),
       inputTorque: 0.1,
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0, belt: 'gt2' },
-        { id: 'g2', kind: 'gear', name: 'Idler', z: 20, parent: 'g1', link: 'belt', angle: 0, distance: 90, belt: 'gt2' },
+        { id: 'g2', kind: 'gear', name: 'Double pulley', z: 20, parent: 'g1', link: 'belt', angle: -90, distance: 50, belt: 'gt2' },
+        { id: 'g3', kind: 'gear', name: 'Output', z: 20, parent: 'g2', link: 'belt', angle: 0, distance: 50, belt: 'gt2' },
       ],
-      nextId: 3,
+      nextId: 4,
     }),
   },
   hunting: {

@@ -13,9 +13,9 @@
 
 import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { handOf, chainEnds } from '../train.js';
+import { handOf, chainEnds, rowOf } from '../train.js';
 import { DEG, grooveOf } from '../gearmath.js';
-import { flangeSteps, beltWidthOf } from '../pulley.js';
+import { flangeSteps, rowsIn, beltWidthOf } from '../pulley.js';
 import { nutOutline } from '../shaft.js';
 import { spotsOf } from '../holes.js';
 
@@ -133,8 +133,8 @@ export function buildTopView(model, layout, box, {
   for (const node of model.nodes.filter((n) => n.link === 'belt' || n.link === 'chain')) {
     const [a, b] = chainEnds(model, node).map((n) => box.gears.find((g) => g.id === n.id));
     if (!a || !b) continue;
-    const line = { x1: px(a.x), x2: px(b.x), y1: pz((a.z0 + a.z1) / 2), y2: pz((b.z0 + b.z1) / 2), 'pointer-events': 'none' };
-    const wide = Math.max(2, (node.belt ? beltWidthOf(node) : Math.min(a.width, b.width) * (node.link === 'chain' ? 1.6 : 0.8)) * scale);
+    const line = { x1: px(a.x), x2: px(b.x), y1: pz(a.rows[rowOf(model, node, a.id)]), y2: pz(b.rows[rowOf(model, node, b.id)]), 'pointer-events': 'none' };
+    const wide = Math.max(2, (node.belt ? beltWidthOf(node) : Math.min(a.rowWidth, b.rowWidth) * (node.link === 'chain' ? 1.6 : 0.8)) * scale);
     root.append(
       svg('line', { ...line, stroke: 'var(--text-dim)', 'stroke-width': wide, opacity: '0.35' }),
       ...(node.link === 'chain' ? [svg('line', { ...line, stroke: 'var(--text)', 'stroke-width': wide * 0.6, 'stroke-dasharray': `2 ${Math.max(2, a.geometry.pitch * scale - 2).toFixed(1)}`, opacity: '0.5' })] : []),
@@ -175,12 +175,12 @@ function groovedBody(gear, cut, px, pz) {
     + across(a, cut.shape === 'square') + across(b, cut.shape === 'square') + (cut.shape === 'vee' ? across(middle, true) : '');
 }
 
-/** A pulley seen on its edge: a flange at each side, and the teeth between them. */
+/** A pulley seen on its edge: a flange at each side, and the teeth between them. Or more rows of that. */
 function flangedBody(gear, px, pz) {
   const { geometry: { ra, reach, flange }, x, z0, width } = gear;
   const steps = flangeSteps(gear.geometry, width);
   const at = (side, { z, r }) => `L${px(x + side * Math.max(r, ra)).toFixed(1)} ${pz(z0 + z).toFixed(1)}`;
-  const across = (z, r) => [z, width - z].map((h) => `M${px(x - r).toFixed(1)} ${pz(z0 + h).toFixed(1)}H${px(x + r).toFixed(1)}`).join('');
+  const across = (z, r) => rowsIn(gear.geometry, width).flatMap((row) => [row.z0 + z, row.z1 - z]).map((h) => `M${px(x - r).toFixed(1)} ${pz(z0 + h).toFixed(1)}H${px(x + r).toFixed(1)}`).join('');
   return `M${steps.map((p) => at(1, p)).join('').slice(1)}${steps.reverse().map((p) => at(-1, p)).join('')}Z${across(flange.foot, ra)}${flange.shape === 'slope' ? across(flange.rim, reach) : ''}`;
 }
 
@@ -196,7 +196,7 @@ function toothLines(gear, hand, angle, px, pz, cut = null) {
   const lean = (z) => (helix === 'double' ? Math.abs(z - middle) - gear.width / 4 : z - middle) * twist;
   // Each run is one unbroken line; a groove breaks it in two.
   const edge = flange?.foot ?? 0;
-  const runs = helix !== 'double' ? [[gear.z0 + edge, gear.z1 - edge]] : !cut ? [[gear.z0, middle, gear.z1]]
+  const runs = helix !== 'double' ? rowsIn(gear.geometry, gear.width).map((row) => [gear.z0 + row.z0 + edge, gear.z0 + row.z1 - edge]) : !cut ? [[gear.z0, middle, gear.z1]]
     : [[gear.z0, middle - cut.width / 2], [middle + cut.width / 2, gear.z1]];
   const pitch = (2 * Math.PI) / count;
 

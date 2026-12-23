@@ -9,7 +9,7 @@
  * Forces are in newtons on the shaft, x and y as in js/layout.js, z along it.
  */
 
-import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds } from './train.js';
+import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf } from './train.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
 
@@ -60,7 +60,7 @@ export function shaftLoads(model, box, result) {
     const ux = (follower.x - driver.x) / away;
     const uy = (follower.y - driver.y) / away;
     const push = (gear, fx, fy, fz, side, turn = (gear.geometry.r * side * (ux * fy - uy * fx)) / 1000) => loads[shaftFor(gear.id).id].push({
-      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn: twists(gear.id) ? turn : 0,
+      gearId: gear.id, z: gear.rows[rowOf(model, node, gear.id)], fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn: twists(gear.id) ? turn : 0,
     });
 
     if (PULL[node.link]) {

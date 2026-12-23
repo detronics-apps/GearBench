@@ -21,7 +21,7 @@ const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
 export function gearPart(geometry, { width, hand = 1, bore = null, features = [], name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.smooth, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.rows, geometry.smooth, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     // Pins stand up from the print bed. With pins on both sides one lot has to be supported.
@@ -114,11 +114,10 @@ export function assemblyOf(model, layout, box) {
       key: `dowels ${[p.d, p.length, p.r, p.count, p.start]}`, build: () => spotsOf(p).flatMap((at) => tube(0, p.length, p.d / 2, 0, at)),
     });
   }
-  for (const { node, a, b, size, points, name } of bandsOf(model, box)) {
-    const end = (g) => ({ x: g.x, y: g.y, z: (g.z0 + g.z1) / 2 });
+  for (const { node, ends, size, points, name } of bandsOf(model, box)) {
     parts.push({
       kind: node.link, name, print: false,
-      key: `band ${JSON.stringify([end(a), end(b), size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, end(a), end(b), size), x: 0, y: 0, z: 0,
+      key: `band ${JSON.stringify([...ends, size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, ...ends, size), x: 0, y: 0, z: 0,
     });
   }
   if (!box.open) {

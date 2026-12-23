@@ -16,7 +16,7 @@
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode } from './train.js';
+import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -70,12 +70,15 @@ export function outerRadius(model, node) {
  *
  * So a shaft link steps to the next plane and every other link stays put, and
  * the overlap check only ever compares gears in the same plane.
+ *
+ * A wheel with two belts is in two planes at once: this one and the next, a row of
+ * teeth in each. The second belt, and the wheel at the far end of it, are in the next.
  */
 export function planeOf(model, node, planes) {
   if (!node.parent) return 0;
   const parentPlane = planes[node.parent] ?? 0;
-  if (node.link !== 'shaft') return parentPlane;
-  return parentPlane + (node.side === 'below' ? -1 : 1);
+  if (node.link !== 'shaft') return parentPlane + rowOf(model, node, node.parent);
+  return parentPlane + (node.side === 'below' ? -rowsOf(model, node) : 1);
 }
 
 /**
@@ -108,10 +111,11 @@ export function layoutTrain(model) {
     }
   };
 
-  const spot = (node) => {
+  const spots = (node) => {
     const p = positions[node.id];
-    return `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${planes[node.id]}`;
+    return Array.from({ length: rowsOf(model, node) }, (_, i) => `${p.x.toFixed(3)}|${p.y.toFixed(3)}|${planes[node.id] + i}`);
   };
+  const take = (node) => spots(node).forEach((s) => taken.add(s));
 
   // Parent-first, and tolerant of a list that is not already in that order.
   const pending = model.nodes.filter((n) => n.link !== 'tension');
@@ -119,7 +123,7 @@ export function layoutTrain(model) {
   while (pending.length && guard > 0) {
     guard -= 1;
     const node = pending.shift();
-    if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); taken.add(spot(node)); continue; }
+    if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); take(node); continue; }
     const anchor = positions[node.parent];
     const host = hostOf(model, node);
     if (!anchor || (host && !positions[host.id])) { pending.push(node); continue; }
@@ -130,12 +134,9 @@ export function layoutTrain(model) {
     // Back on a shaft that is already there, its place is not a choice any more.
     if (host) place(node, positions[host.id].x, positions[host.id].y);
     else place(node, anchor.x + distance * Math.cos(angle), anchor.y + distance * Math.sin(angle));
-    if (host) taken.add(spot(node));
     // A third gear on the same shaft goes past the second, not through it.
-    if (node.link === 'shaft') {
-      while (taken.has(spot(node))) planes[node.id] += node.side === 'below' ? -1 : 1;
-      taken.add(spot(node));
-    }
+    if (node.link === 'shaft') while (spots(node).some((s) => taken.has(s))) planes[node.id] += node.side === 'below' ? -1 : 1;
+    if (host || node.link === 'shaft' || rowsOf(model, node) > 1) take(node);
   }
   for (const node of pending) { planes[node.id] = 0; place(node, 0, 0); }   // be safe
 
@@ -161,7 +162,7 @@ export function layoutTrain(model) {
     radii,
     planes,
     loops,
-    planeCount: Math.max(1, ...Object.values(planes).map((n) => n + 1)),
+    planeCount: Math.max(1, ...model.nodes.map((n) => planes[n.id] + rowsOf(model, n))),
     bounds: boundsOf(model, positions, radii, planets),
     collisions: collisionsIn(model, positions, radii, planes),
   };
@@ -210,7 +211,8 @@ export function collisionsIn(model, positions, radii, planes = {}) {
       const a = model.nodes[i];
       const b = model.nodes[j];
       if (related.has(key(a.id, b.id))) continue;
-      if ((planes[a.id] ?? 0) !== (planes[b.id] ?? 0)) continue;   // different plane, no contact
+      const [from, to] = [planes[a.id] ?? 0, planes[b.id] ?? 0];
+      if (from + rowsOf(model, a) <= to || to + rowsOf(model, b) <= from) continue;   // different plane, no contact
 
       const pa = positions[a.id];
       const pb = positions[b.id];

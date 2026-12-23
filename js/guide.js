@@ -21,7 +21,7 @@ export const SEARCH_ALIASES = {
   chain: ['bicycle', 'bike', 'sprocket', 'cog', 'derailleur', 'links', 'motorbike'],
   oil: ['lubricant', 'grease', 'lubricate', 'maintenance', 'service', 'how often'],
   'parts list': ['bill of materials', 'bom', 'shopping list', 'what do i buy', 'csv', 'spreadsheet'],
-  belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt'],
+  belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt', 'double pulley', 'two belts'],
   bush: ['brass', 'bronze', 'bushing', 'sleeve', 'plain bearing', 'no ball bearing', 'sliding bearing'],
   slot: ['slotted hole', 'wing nut', 'butterfly nut', 'adjustable', 'clamp the shaft'],
   tensioner: ['jockey wheel', 'idler', 'slack', 'too loose', 'tighten', 'sagging', 'spring'],
@@ -302,6 +302,7 @@ export const HOWTOS = [
     steps: [
       'Under Start from, choose 3D printer belt. Or add a Toothed belt to a train of your own.',
       'Select a pulley and set its Teeth. Twenty teeth on a GT2 belt moves it 40 mm for every turn.',
+      'Hang a second belt on a pulley and it gets a second row of teeth, with a flange between the two, as one part. For two separate pulleys, add one on the Same shaft and hang the belt off that.',
       'At Advanced, open Belt to pick the Kind of belt and its width. Every pulley on it changes with it.',
       'Under Selected, choose the Flanges. Sloped, 45° prints standing on its side with no support.',
       'Export the parts as STL. Print one short piece first and try your own belt on it, because every printer makes grooves a little tight.',

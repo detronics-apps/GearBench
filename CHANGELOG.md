@@ -1,6 +1,22 @@
 # Changelog
 
-## 2.3.1
+## 2.4.0
+
+**A pulley with two belts has two rows of teeth.** Two belts cannot run on the same
+teeth, and they were drawn as if they could. Now the wheel between them gets a row for
+each: flange, teeth, flange, teeth, flange, all one part. The belts run straight, each
+in its own layer, and the box is as much wider. It follows by itself when you hang a
+second belt on a pulley, and goes again when you take the belt off. For two separate
+pulleys, add one on the same shaft and hang the other belt off that. Two chains on one
+sprocket are not drawn like this yet, so there the bench says it cannot be made.
+
+**The 3D printer belt example shows it:** three pulleys round a corner, 50 mm apart.
+
+**Corrected: the distance between two pulleys said 0** until you typed one, while the
+pulleys stood at a distance the bench had picked. It now says how far apart they are.
+
+**Corrected: a damaged file could leave a tensioner without a belt,** and then the
+bench would not draw it.
 
 **Corrected: changing the speed made the gears jump.** They now go on from where they
 are. With a marked tooth the jump spoiled the count: after a change of speed the red
