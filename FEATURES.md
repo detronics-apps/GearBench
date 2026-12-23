@@ -85,7 +85,7 @@ carry a load for a living still needs ISO 6336.
 **Show it:** Advanced → Oil and upkeep, then Parts list → Print parts and upkeep.
 
 ### Things to find, and what engineers know            (v2.0.0, 2026-12-23)
-**What it does:** sixteen hidden things that say what you found when you find them, and fifteen lessons under them.
+**What it does:** sixteen hidden things that say what you found when you find them, and seventeen lessons under them.
 **Why it is there:** "an entire section for like things to find and explore within the app", and "to teach new people coming into the industry and making like students enthusiastic about engineering and gearbox design."
 **How it was decided:** no points and nothing locked. A lesson does its sum on the reader's own train where it can, and an example never costs them that train.
 **Show it:** Things to find → The small gear dies first → Harden my small gear.
@@ -95,3 +95,32 @@ carry a load for a living still needs ISO 6336.
 **What it does:** Simple is start to finish and nothing else, Advanced makes it better, Expert opens the assumptions and says how things connect.
 **How it was decided:** one list in the code says what Simple shows. A section that is not on it is Advanced, and tests hold it to that. Counted on every tab: each level shows at least as much as the one before.
 **For the skill:** a warning at Simple may ask for a setting that level hides. One line under the warnings, with a button to Advanced, covers all of them.
+
+### A handle to move, a padlock to stay            (v2.1.0, 2026-12-23)
+**What it does:** a gear moves only by the handle that appears when it is selected, and can be locked where it is.
+**Why it is there:** "I don't want to accidentally move a gear by just clicking on it and dragging it… And then when I'm happy with its position, I can lock it down as well. And then go on to the next gear."
+**How it was decided:** gears are held together by their teeth, so moving one swings everything on its far side. The lock decides which side is the far side.
+**Show it:** Compound train → select a gear → drag the handle → padlock → select the next.
+**For the skill:** in Interactive, give a selected thing a handle and let the body only select. On a touch screen every drag is otherwise a possible accident.
+
+### Tensioners            (v2.1.0, 2026-12-23)
+**What it does:** loose wheels that take the slack out of a chain or belt.
+**Why it is there:** "we'll have two gears that's connected with the chain. But then I can add between them a third or fourth gear that I can use to tension chain or the belt."
+**How it was decided:** the last one added settles where the chain has a whole, even number of links, because that is the only place where a real chain fits. The others stay where they are put.
+**Show it:** Chain drive → Add → Tensioner → drag its handle.
+
+### The shaft as a beam            (v2.1.0, 2026-12-23)
+**What it does:** draws the forces on a shaft, and the shear, bending and torque they cause.
+**Why it is there:** "like seeing the shaft as a beam… like what we see standard in engineering handbooks when designing shafts."
+**How it was decided:** the force arrows and the three graphs share one ruler along the shaft, so a peak sits straight under the gear that causes it. Drawing it exposed a wrong sign in the bending from slanted teeth, because the moment did not come back to zero at the end.
+**Show it:** Compound train → Shafts and bearings → middle shaft → Forces.
+
+### Groove in a double helical gear            (v2.1.0, 2026-12-23)
+**What it does:** a square or V groove where the two halves meet.
+**Why it is there:** "there is a slot where the two matches, so it doesn't make a sharp corner… the tips of the two angles coming together will create a pressure point."
+**Show it:** Things to find → Leave a gap in the middle → Show me one → 3D.
+
+### Click nothing to let go            (v2.1.0, 2026-12-23)
+**What it does:** clicking the background of any view deselects everything, and the gearbox can be selected like a gear.
+**Why it is there:** "in any of the views, if I click on the background, it should deselect everything. So then I can make like nice screenshots."
+**For the skill:** a click on the background always means "select nothing", in every view. Buttons that float over a drawing keep clear of its labels: mark those with `data-clear`.

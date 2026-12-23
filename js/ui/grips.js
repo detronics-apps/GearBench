@@ -43,7 +43,9 @@ export function buildGrips(scene, model, layout, selectedId, nameOf) {
 
   if (move) {
     const here = at(selectedId);
-    const there = move.away ? at(move.away) : { x: here.x, y: here.y + 1 };
+    // A tensioner has nothing to swing round: its handle stands out from the chain.
+    const dir = move.slide && Object.values(layout.loops).map((loop) => loop.tensioners[selectedId]).find(Boolean).dir;
+    const there = dir ? { x: here.x - dir.x, y: here.y + dir.y } : move.away ? at(move.away) : { x: here.x, y: here.y + 1 };
     const far = Math.hypot(here.x - there.x, here.y - there.y) || 1;
     const [ux, uy] = [(here.x - there.x) / far, (here.y - there.y) / far];
     // The padlock goes beside the handle, below it where there is a below.
@@ -58,7 +60,7 @@ export function buildGrips(scene, model, layout, selectedId, nameOf) {
     }, [svg('title', {}, label), svg('circle', { r: 22, class: 'grip__reach' }), svg('circle', { r: 15, class: 'grip__face' }), icon(paths, 17)]);
 
     node.appendChild(steady(here.x + ux * r, here.y + uy * r, {}, [
-      move.why ? null : grip('move', handle, MOVE, `Drag to swing ${nameOf(selectedId)} round ${nameOf(move.pivot)}`),
+      move.why ? null : grip('move', handle, MOVE, move.slide ? `Drag to slide ${nameOf(selectedId)} along, or push it in further` : `Drag to swing ${nameOf(selectedId)} round ${nameOf(move.pivot)}`),
       grip('lock', lock, locked ? LOCK_CLOSED : LOCK_OPEN, locked ? `Unlock ${nameOf(selectedId)}` : `Lock ${nameOf(selectedId)} where it is`, { 'aria-pressed': String(locked) }),
     ].filter(Boolean)));
   }

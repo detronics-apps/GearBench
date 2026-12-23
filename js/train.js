@@ -73,6 +73,13 @@ export const LINKS = {
     summary: 'A roller chain between two sprockets, as on a bicycle. Keeps direction.',
     detail: 'One link goes over for every tooth on both wheels, so n₂ = +n₁·z₁/z₂, the same way round. It carries more than a belt and does not slip, but it is noisy, needs oil, and stretches as it wears.',
   },
+  tension: {
+    id: 'tension',
+    label: 'Tensioner',
+    short: 'On the loop to',
+    summary: 'A loose wheel that pushes on a chain or belt and takes up the slack. Changes no speed.',
+    detail: 'Its teeth go at the speed of the chain or belt like all the others, so it is an idler: whatever its size, the ratio stays the same. Pushing from outside it turns the other way.',
+  },
 };
 
 /**
@@ -206,8 +213,13 @@ export function geometryOf(model, node) {
   const spec = gearSpec(model, node);
   if (spec.sprocket) return spec;
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
-  return { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
+  const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
+  const { d, r } = geometry;
+  return isSmooth(node) ? { ...geometry, smooth: true, da: d, ra: r, df: d, rf: r, undercut: false } : geometry;
 }
+
+/** A loose wheel pressed on the back of a toothed belt has nothing to put teeth in. */
+const isSmooth = (node) => node.link === 'tension' && !node.chain && !node.inside;
 
 export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : null) ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
@@ -274,7 +286,7 @@ export function setChain(model, id, chain) {
     }
   }
   for (const node of next.nodes) if (group.has(node.id)) node.chain = chain;
-  return next;
+  return settleChains(next);
 }
 
 /**
@@ -298,6 +310,13 @@ function settleChains(model) {
     }
     if (TOOTHED.includes(node.link)) delete node.chain;
     if (node.link !== 'chain') delete node.on;
+  }
+  // A tensioner is nothing without a belt or chain to lean on, and runs on whichever it is.
+  model.nodes = model.nodes.filter((n) => n.link !== 'tension' || ['belt', 'chain'].includes(nodeById(model, n.parent)?.link));
+  for (const node of model.nodes) {
+    if (node.link !== 'tension') continue;
+    const { chain } = nodeById(model, node.parent);
+    if (chain) node.chain = chain; else delete node.chain;
   }
   // Only once every sprocket is known: is each chain still on two that exist?
   for (const node of model.nodes) {
@@ -324,7 +343,7 @@ export function handOf(model, node) {
 }
 
 /** Every gear that has to share a tooth size with this one, itself included. */
-export function meshGroup(model, id, links = ['mesh', 'internal', 'belt']) {
+export function meshGroup(model, id, links = ['mesh', 'internal', 'belt', 'tension']) {
   const group = new Set([id]);
   for (let grew = true; grew;) {
     grew = false;
@@ -360,7 +379,7 @@ const parentCut = (model, id) => {
 function matchParent(model, id) {
   const node = nodeById(model, id);
   const parent = node?.parent && nodeById(model, node.parent);
-  if (!parent || node.link === 'shaft' || node.link === 'chain' || parent.kind === 'planetary') return model;
+  if (!parent || node.link === 'shaft' || node.link === 'chain' || parent.chain || parent.kind === 'planetary') return model;
   return setGroup(model, id, Object.fromEntries(SHARED.map((key) => [key, parent[key]])));
 }
 
@@ -415,7 +434,8 @@ export function bodies(model) {
         label: node.name || node.id,
         z: node.z,
         m: gearSpec(model, node).m,
-        driveable: true,
+        driveable: node.link !== 'tension',
+        idle: node.link === 'tension',
       });
     }
   }
@@ -515,7 +535,16 @@ export function buildSystem(model) {
     const zChild = link === 'chain' ? rear.z : teethOfBody(model, node, childBody);
 
     const coefficients = row();
-    if (link === 'shaft' || node.kind === 'planetary') {
+    if (link === 'tension') {
+      const [on] = chainEnds(model, parent);
+      coefficients[index.get(on.id)] = on.z;
+      coefficients[j] = node.inside ? -node.z : node.z;
+      add(coefficients, 0, {
+        kind: link, nodeId: node.id,
+        text: `${on.z}·n_${on.id} ${node.inside ? '−' : '+'} ${node.z}·n_${node.id} = 0`,
+        why: LINKS.tension.summary,
+      });
+    } else if (link === 'shaft' || node.kind === 'planetary') {
       coefficients[i] = 1;
       coefficients[j] = -1;
       add(coefficients, 0, {
@@ -624,7 +653,9 @@ export function solveTrain(model) {
       ratio,
       reverses: rpm !== null && reference !== null && rpm !== 0 && Math.sign(rpm) !== Math.sign(reference),
       // Only true if this shaft is the only one taking power out — said so in the UI.
-      torque: ratio === null ? null : clean(torque * ratio),
+      torque: ratio === null ? null : body.idle ? 0 : clean(torque * ratio),
+      // A loose wheel passes nothing on, but its shaft still has to stand up to the pull.
+      ...(body.idle && ratio !== null ? { stands: clean(torque * ratio) } : {}),
     };
   });
 
@@ -697,7 +728,7 @@ export function trainProblems(model, solution) {
         text: `${node.name || node.id} has ${node.z} teeth. Below about 6 there is no usable tooth left after undercut.`,
       });
     }
-    if (!node.parent || ['shaft', 'belt', 'chain'].includes(node.link)) continue;
+    if (!node.parent || ['shaft', 'belt', 'chain', 'tension'].includes(node.link)) continue;
 
     const parent = nodeById(model, node.parent);
     if (!parent || parent.kind === 'planetary') continue;
@@ -734,6 +765,7 @@ export function addGear(model, parentId, link, spec = {}) {
     link,
     angle: spec.angle ?? 0,
     ...(link === 'belt' || link === 'chain' ? { distance: spec.distance ?? null } : {}),
+    ...(link === 'tension' ? { run: spec.run === 1 ? 1 : -1, along: spec.along ?? 0.5 } : {}),
     ...(spec.m ? { m: spec.m } : {}),
     // A shaft does not force the teeth to match, but the same cut is the
     // likeliest wish, and it is one tap to change.
@@ -798,7 +830,7 @@ export function canReparent(model, id, parentId) {
 
 /** The gears a given gear could legally be re-hung from. */
 export const reparentOptions = (model, id) =>
-  model.nodes.filter((node) => canReparent(model, id, node.id));
+  model.nodes.filter((node) => node.link !== 'tension' && canReparent(model, id, node.id));
 
 /**
  * Move a gear onto a different parent, keeping its link type where that still
@@ -854,7 +886,7 @@ export function scaleTrain(model, factor) {
   scale(next.defaults, ['m', 'width']);
   scale(next.box, ['clearance', 'wall', 'base']);
   for (const node of next.nodes) {
-    scale(node, ['m', 'width', 'distance']);
+    scale(node, ['m', 'width', 'distance', 'push']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
   }
   for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW']);
@@ -984,6 +1016,10 @@ export function migrateTrain(incoming) {
       ...(Number(raw.m) ? { m: Number(raw.m) } : {}),
       ...(Number.isFinite(Number(raw.x)) && Number(raw.x) !== 0 ? { x: Number(raw.x) } : {}),
       ...(Number(raw.distance) ? { distance: Number(raw.distance) } : {}),
+      ...(link === 'tension' ? {
+        run: raw.run === 1 ? 1 : -1, along: Math.min(0.95, positive(raw.along) || 0.5),
+        ...(positive(raw.push) ? { push: positive(raw.push) } : {}), ...(raw.inside === true ? { inside: true } : {}),
+      } : {}),
       ...(positive(raw.alphaDeg) ? { alphaDeg: positive(raw.alphaDeg) } : {}),
       ...(positive(raw.width) ? { width: positive(raw.width) } : {}),
       ...(MATERIALS[raw.material] ? { material: raw.material } : {}),
@@ -1045,7 +1081,7 @@ export function migrateTrain(incoming) {
  */
 export function outputOf(result, selectedId = null) {
   const turning = (body) => Number.isFinite(body.rpm) && Math.abs(body.rpm) > 1e-9;
-  const usable = result.bodies.filter((body) => body.id !== result.referenceId && body.member !== 'planet');
+  const usable = result.bodies.filter((body) => body.id !== result.referenceId && body.member !== 'planet' && !body.idle);
 
   const mine = usable.filter((body) => body.nodeId === selectedId);
   return mine.find(turning) || mine[0]

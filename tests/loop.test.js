@@ -1,0 +1,152 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PRESETS, solveTrain, updateNode, migrateTrain, removeNode, setChain, outputOf, geometryOf, scaleTrain, nodeById } from '../js/train.js';
+import { layoutTrain, moveOf, setLock } from '../js/layout.js';
+import { gearboxOf } from '../js/gearbox.js';
+import { shaftLoads } from '../js/loads.js';
+import { trainPhases } from '../js/phase.js';
+import { partsList } from '../js/parts.js';
+import { assemblyOf } from '../js/assembly.js';
+import { chainReport } from '../js/chain.js';
+import { pathRound, pointsOn, addTensioner, loopFor, slideTo, tightRun, tensionerProblems } from '../js/loop.js';
+
+const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
+const put = (model, id = 'g2') => addTensioner(model, id, solveTrain(model).speeds);
+const loops = (model) => Object.values(layoutTrain(model).loops);
+/** The length of a line of points: a second opinion on every sum in js/loop.js. */
+const walk = (points) => points.reduce((sum, p, i) => sum + Math.hypot(p.x - points[(i + 1) % points.length].x, p.y - points[(i + 1) % points.length].y), 0);
+
+test('round two equal wheels it is two straight runs and one whole circle', () => {
+  const path = pathRound([{ x: 0, y: 0, r: 20, s: 1 }, { x: 100, y: 0, r: 20, s: 1 }]);
+  near(path.length, 200 + 2 * Math.PI * 20);
+  near(walk(pointsOn(path)), path.length, 0.1);
+  // The first run is underneath, so it goes round anticlockwise.
+  assert.ok(path.runs[0].from.y < 0 && path.runs[0].to.x > path.runs[0].from.x);
+});
+
+test('a tensioner leaves the belt or chain exactly tight, at a length you can buy', () => {
+  for (const name of ['chain', 'belt', 'bicycle']) for (const inside of [false, true]) for (const run of [1, -1]) for (const along of [0.2, 0.5, 0.8]) for (const push of [undefined, 10, 30, 60]) {
+    const { model: made, id } = put(PRESETS[name].build(), PRESETS[name].build().nodes.at(-1).id);
+    const model = updateNode(made, id, { inside, run, along, push });
+    const [loop] = loops(model);
+    const spot = loop.tensioners[id];
+    const what = `${name} ${inside} ${run} ${along} ${push}`;
+    assert.ok(spot.bend && spot.teeth > 0, `${what} touches`);
+    assert.equal(loop.count % (name === 'belt' ? 1 : 2), 0, what);
+    near(loop.length + loop.loose, loop.count * loop.pitch, 0.01);
+    // In the middle it always has room. Close to a wheel it may not, and then it says so.
+    if (name !== 'bicycle' && along === 0.5) assert.equal(loop.loose, 0, what);
+    const layout = layoutTrain(model);
+    assert.equal(tensionerProblems(model, layout, null).length, loop.loose ? 1 : 0, what);
+    assert.deepEqual(layout.collisions, [], what);
+    // The wheel really does touch the line it is drawn on, and the drawing is as long as the sum says.
+    const away = pointsOn(loop).map((p) => Math.hypot(p.x - spot.x, p.y - spot.y));
+    near(Math.min(...away), spot.r, 0.05);
+    if (name === 'belt') near(walk(pointsOn(loop)), loop.length, 0.3);
+  }
+});
+
+test('it changes no speed, and goes the other way when it pushes from outside', () => {
+  const model = PRESETS.chain.build();
+  const before = solveTrain(model);
+  const { model: more, id } = put(model);
+  const after = solveTrain(more);
+  assert.equal(after.status, before.status);
+  assert.equal(after.speeds.g2, before.speeds.g2);
+  near(after.speeds[id], (-before.speeds.g1 * 17) / 13);
+  near(solveTrain(updateNode(more, id, { inside: true })).speeds[id], (before.speeds.g1 * 17) / 13);
+  // It is nobody's output and takes no torque.
+  assert.equal(outputOf(after, id).id, 'g2');
+  assert.equal(after.bodies.find((b) => b.id === id).torque, 0);
+  // The drawing turns it at the speed the sums say.
+  const turn = (t) => trainPhases(more, layoutTrain(more), after.speeds, t).angles[id];
+  near((turn(1) - turn(0)) / ((after.speeds[id] * 2 * Math.PI) / 60), 1, 1e-6);
+});
+
+test('a new one goes on the loose run, and the pulled one is felt far more', () => {
+  const model = PRESETS.chain.build();
+  const { model: more, id } = put(model);
+  const node = nodeById(more, 'g2');
+  const { speeds } = solveTrain(more);
+  const tight = tightRun(more, node, speeds);
+  assert.equal(nodeById(more, id).run, -tight);
+  // Turning the other way pulls the other run.
+  assert.equal(tightRun(more, node, { ...speeds, g1: -speeds.g1 }), -tight);
+  const felt = (m) => {
+    const layout = layoutTrain(m); const result = solveTrain(m); const box = gearboxOf(m, layout, result);
+    assert.equal(tensionerProblems(m, layout, result).length, nodeById(m, id).run === tight ? 1 : 0);
+    const [load] = shaftLoads(m, box, result)[id];
+    // The chain pushes it back out, away from the loop.
+    assert.ok(load.fx * load.ux + load.fy * load.uy > 0);
+    return Math.hypot(load.fx, load.fy);
+  };
+  assert.ok(felt(updateNode(more, id, { run: tight })) > 5 * felt(more));
+});
+
+test('two on one chain, and more, still leave it tight', () => {
+  let model = PRESETS.chain.build();
+  for (let i = 0; i < 4; i += 1) ({ model } = put(model));
+  const [loop] = loops(model);
+  assert.equal(Object.keys(loop.tensioners).length, 4);
+  assert.equal(Object.values(loop.tensioners).filter((t) => t.takesUp).length, 1);
+  near(loop.length + loop.loose, loop.count * loop.pitch, 0.01);
+  assert.equal(new Set(model.nodes.map((n) => n.name)).size, model.nodes.length);
+});
+
+test('it can be held at any point its chain can reach, and comes back to it', () => {
+  const { model, id } = put(PRESETS.chain.build());
+  for (const inside of [false, true]) {
+    const spot = loops(updateNode(model, id, { inside }))[0].tensioners[id];
+    const said = slideTo(spot, spot);
+    near(said.along, spot.along, 0.006);
+    near(said.push, spot.push, 0.06);
+    // However far off it is pulled, it stays on the run.
+    const wild = slideTo(spot, { x: 1e6, y: -1e6 });
+    assert.ok(wild.along <= 0.95 && wild.push <= spot.most + 0.1 && wild.push >= spot.least - 0.1);
+  }
+});
+
+test('it lives and dies with the belt or chain it is on', () => {
+  const { model, id } = put(PRESETS.chain.build());
+  assert.equal(loopFor(model, 'g1').id, 'g2');
+  assert.equal(loopFor(model, id).id, 'g2');
+  assert.equal(loopFor(PRESETS.simple.build(), 'g1'), null);
+  assert.deepEqual(migrateTrain(JSON.parse(JSON.stringify(model))), model);
+  assert.equal(nodeById(setChain(model, 'g1', '16B'), id).chain, '16B');
+  assert.equal(removeNode(model, 'g2').nodes.length, 1);
+  assert.equal(removeNode(model, id).nodes.length, 2);
+  // Give the two wheels ordinary teeth and there is no chain left to lean on.
+  assert.ok(!nodeById(updateNode({ ...model, nodes: model.nodes.map(({ chain, ...n }) => n) }, 'g2', { link: 'shaft' }), id));
+});
+
+test('on the back of a toothed belt it is a smooth roller, everywhere', () => {
+  const { model, id } = put(PRESETS.belt.build());
+  assert.ok(geometryOf(model, nodeById(model, id)).smooth);
+  assert.ok(!geometryOf(updateNode(model, id, { inside: true }), { ...nodeById(model, id), inside: true }).smooth);
+  const layout = layoutTrain(model); const box = gearboxOf(model, layout, solveTrain(model));
+  const rows = partsList(model, box, {});
+  assert.ok(rows.some((r) => r.name === 'Tensioner' && r.size.startsWith('smooth roller')));
+  assert.ok(rows.find((r) => r.kind === 'belt').size.includes(`${layout.loops.g2.count} teeth`));
+  assert.ok(assemblyOf(model, layout, box).some((p) => p.kind === 'belt'));
+  // It stays inside the box, and the wheel it hangs on still comes out of it.
+  assert.deepEqual(box.shafts.map((s) => s.exit), ['bottom', 'top', 'none']);
+});
+
+test('scaling the train scales the push, and a chain says how long it became', () => {
+  const { model, id } = put(PRESETS.belt.build());
+  near(nodeById(scaleTrain(updateNode(model, id, { push: 20 }), 2), id).push, 40);
+  const chained = put(PRESETS.chain.build()).model;
+  const layout = layoutTrain(chained);
+  const report = chainReport(chained, nodeById(chained, 'g2'), layout, solveTrain(chained));
+  assert.equal(report.links, layout.loops.g2.count);
+  assert.equal(report.tensioners.length, 1);
+});
+
+test('its handle slides it, and locking it holds nothing but itself', () => {
+  const { model, id } = put(PRESETS.chain.build());
+  assert.equal(moveOf(model, id).slide, true);
+  const locked = setLock(model, id, true);
+  assert.equal(moveOf(locked, id).why, 'locked');
+  assert.equal(moveOf(locked, 'g2').why, null);
+  assert.equal(moveOf(locked, 'g2').pivot, 'g1');
+});

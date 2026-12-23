@@ -15,7 +15,8 @@ import {
 import { layoutTrain } from './layout.js';
 import { gearboxOf } from './gearbox.js';
 import { shaftLoads, shaftStatics, assumedLoads } from './loads.js';
-import { contactRatio } from './gearmath.js';
+import { contactRatio, grooveOf } from './gearmath.js';
+import { addTensioner, tightRun } from './loop.js';
 import { keyTorque } from './shaft.js';
 import { factorsOf } from './strength.js';
 import { huntingOf } from './hunting.js';
@@ -36,6 +37,8 @@ export function firstPair(model) {
 }
 const NO_PAIR = 'Your train has no two gears that touch, so there is nothing to work out here.';
 const onPair = (fn) => (ctx) => { const pair = firstPair(ctx.model); return pair ? fn(pair, ctx) : NO_PAIR; };
+/** A starting point with a loose wheel on its slack run, and the push on it there and on the other run. */
+const tensioned = () => { const model = PRESETS.chain.build(); return addTensioner(model, 'g2', solveTrain(model).speeds); };
 const slantAll = (model, helix) => ({ ...model, nodes: model.nodes.map((n) => (n.kind === 'gear' && !n.chain ? { ...n, helix, betaDeg: 20 } : n)) });
 
 export const LESSONS = [
@@ -105,6 +108,20 @@ export const LESSONS = [
       return `Middle shaft of a 9 : 1 train with 20° teeth, 1 N·m in:\n\nSame hand       ${fmtNum(Math.abs(push[0] + push[1]), 3)} N sideways\nOpposite hands  ${fmtNum(Math.abs(push[0]) + Math.abs(push[1]), 3)} N sideways`;
     },
     label: 'Show me that shaft', example: () => slantAll(PRESETS.compound.build(), 'helical'), selected: 'g2', view: 'box',
+  },
+  {
+    id: 'middle-gap', title: 'Leave a gap in the middle of a double slant',
+    start: 'You use double slanted teeth so the two sideways pushes cancel, and let the halves meet in a neat point.',
+    wrong: 'That point is the stiffest spot on the tooth, so it takes the load first and chips. Oil is squeezed towards it with nowhere to go. And a cutter cannot reach into the corner.',
+    instead: 'Cut a groove round the middle, down to the foot of the teeth. A square one is easy on a machine. A V holds itself up in a 3D printer, so it needs no support.',
+    numbers: () => {
+      const model = slantAll(createTrain(), 'double');
+      const node = model.nodes[0];
+      const width = widthOf(model, node);
+      const [square, vee] = ['square', 'vee'].map((groove) => grooveOf(geometryOf(model, { ...node, groove }), width));
+      return `Module ${fmtNum(model.defaults.m, 3)}, ${fmtNum(width, 3)} mm wide:\n\nSquare  ${fmtNum(square.width, 3)} mm gap, ${fmtNum(width - square.lost, 3)} mm of tooth left\nV       ${fmtNum(vee.width, 3)} mm gap, ${fmtNum(width - vee.lost, 3)} mm of tooth left\n\nMake the gear wider by what the gap takes.`;
+    },
+    label: 'Show me one', example: () => { const t = slantAll(createTrain(), 'double'); return { ...t, nodes: t.nodes.map((n) => ({ ...n, groove: 'vee' })) }; }, selected: 'g2', view: 'box',
   },
   {
     id: 'contact', title: 'More than one tooth must always be touching',
@@ -210,5 +227,23 @@ export const LESSONS = [
       return `${chains[0] ? 'Yours' : 'For example'}: ${links} links on ${z} teeth, biggest shared divisor ${gcd(links, z)}\nEach link comes back to the same tooth after ${z / gcd(links, z)} rounds of the chain.${z % 2 ? '' : `\nWith ${z + 1} teeth that would be ${(z + 1) / gcd(links, z + 1)}.`}`;
     },
     label: 'Show me a chain drive', example: () => PRESETS.chain.build(), selected: 'g1',
+  },
+  {
+    id: 'loose-side', title: 'Push on the loose side',
+    start: 'The chain hangs slack, so you press a small wheel against whichever side is easy to reach.',
+    wrong: 'The wheel that drives pulls one side tight, and that side carries all the work. Press there and you fight the whole pull. The bearing of your little wheel wears out, and the slack is still on the other side.',
+    instead: 'Put the tensioner on the side that comes loose off the driving wheel. If the machine also runs backwards, the sides swap, so give each side one.',
+    numbers: () => {
+      const { model, id } = tensioned();
+      const run = tightRun(model, nodeById(model, 'g2'), solveTrain(model).speeds);
+      const [loose, tight] = [-run, run].map((r) => {
+        const next = updateNode(model, id, { run: r });
+        const { box, result } = boxOf(next);
+        const [load] = shaftLoads(next, box, result)[id];
+        return Math.hypot(load.fx, load.fy);
+      });
+      return `17 and 45 teeth, 1 N·m in, the same wheel in the same place:\n\nLoose side  ${fmtNum(loose, 3)} N on its bearing\nTight side  ${fmtNum(tight, 3)} N on its bearing`;
+    },
+    label: 'Show me one', example: () => tensioned().model, selected: 'g3',
   },
 ];

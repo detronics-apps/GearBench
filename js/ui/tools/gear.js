@@ -16,7 +16,7 @@ import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
-import { helicalPanel, playField, FILE } from './train.js';
+import { helicalPanel, playField, grooveFields, FILE } from './train.js';
 import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
@@ -172,7 +172,7 @@ export function render(ctx) {
     section('Which gear', [
       selectField('Working on', [
         { value: '', label: 'A gear of its own' },
-        ...state.train.nodes.filter((n) => n.kind === 'gear' && !n.chain).map((n) => ({
+        ...state.train.nodes.filter((n) => n.kind === 'gear' && !n.chain && n.link !== 'tension').map((n) => ({
           value: n.id, label: `${n.name || n.id} (${n.z} teeth), from the gear train`,
         })),
       ], node?.id || '', (id) => update((draft) => {
@@ -262,6 +262,7 @@ export function render(ctx) {
         min: 5, max: 45, step: 1, format: (v) => `${v}°${node ? ` ${handOf(state.train, node) > 0 ? 'right' : 'left'}-hand` : ''}`,
         info: 'The helix angle. More slant runs quieter and pushes harder along the shaft.',
       }) : null,
+      ...(atLeast('advanced') ? grooveFields(geometry, g.width, patch) : []),
       atLeast('advanced') ? playField(g.backlash, (backlash) => patch({ backlash })) : null,
     ], { key: 'make', group: 'gear' }),
 

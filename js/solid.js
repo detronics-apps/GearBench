@@ -333,16 +333,15 @@ export function block(loop, z0, z1, holes = []) {
 
 /* ----------------------------------------------------- belts and boxes -- */
 
-/** A belt or chain round two wheels: a flat band, slanting if they are not in line. */
-export function bandSolid(a, b, { thick, width }) {
+/**
+ * A belt or chain along a loop from js/loop.js: a flat band. It slants if the two
+ * wheels it is on, `a` and `b`, are not in line.
+ */
+export function bandSolid(points, a, b, { thick, width }) {
   const away = Math.hypot(b.x - a.x, b.y - a.y);
-  const alpha = Math.atan2(b.y - a.y, b.x - a.x);
-  const beta = Math.acos(Math.max(-1, Math.min(1, (a.r - b.r) / away)));
-  const run = (from, to, c) => Array.from({ length: 33 }, (_, i) => ({ at: from + ((to - from) * i) / 32, c }));
-  const path = [...run(alpha - beta, alpha + beta, b), ...run(alpha + beta, alpha - beta + TAU, a)];
-  const loop = (grow, dz) => path.map(({ at, c }) => {
-    const x = c.x + (c.r + grow) * Math.cos(at);
-    const y = c.y + (c.r + grow) * Math.sin(at);
+  const loop = (grow, dz) => points.map((p) => {
+    const x = p.x + p.nx * grow;
+    const y = p.y + p.ny * grow;
     const t = Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / away ** 2));
     return [x, y, a.z + (b.z - a.z) * t + dz];
   });

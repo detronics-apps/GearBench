@@ -13,11 +13,11 @@ connection or the input speed.
 
 | Tool | What it does |
 |---|---|
-| **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, straight or helical teeth. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
+| **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, with tensioners, straight or helical teeth. Move a gear by its handle and lock it in place. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
 | **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. |
 | **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways or straight-sided splines. Exports as DXF, STL, SVG or PNG. |
-| **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. On its own, or one out of the train. |
-| **Things to find** | Sixteen things this bench does that no label tells you, each with a hint until you find it. Under them, fifteen short lessons on what gearbox designers know, worked out on your own train. |
+| **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. The same shaft as a beam, with the forces on it and its shear, bending and torque diagrams. On its own, or one out of the train. |
+| **Things to find** | Sixteen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
 | **Ratio solver** | State the ratio you need; get a shortlist of real tooth counts ranked by error and by how much metal you have to cut. One click drops the answer into the train designer. |
 
@@ -143,6 +143,7 @@ js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
 js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat base
 js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
 js/hunting.js         which teeth meet which
+js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/sprocket.js        chain sizes and sprocket teeth
 js/chain.js           which wheels a chain is on, its length and its pull
 js/shaft.js           one shaft laid out: steps, stops, keys, grooves
@@ -172,7 +173,7 @@ Three design decisions worth knowing before changing anything:
 
 - **Positions are derived, never stored.** A gear's centre follows from its parent, the two
   tooth counts and one angle, because `a = m·(z₁ + z₂)/2` is the only place two meshing
-  gears can be. Dragging changes the angle; the distance is physics. That is why the picture
+  gears can be. The handle changes the angle; the distance is physics. That is why the picture
   and the arithmetic cannot drift apart, and why the DXF can be cut and bolted together.
 - **The scene is built once and animated by transform.** A 127-tooth gear is six thousand
   points. A frame rewrites one attribute per gear and nothing else.

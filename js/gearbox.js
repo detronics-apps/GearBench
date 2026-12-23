@@ -98,18 +98,18 @@ export function shaftsOf(model, result = null) {
   const owner = (bodyId) => shaftIdOf(model, bodyId.split('.')[0]);
   const driven = new Set(Object.keys(model.drives || {}).map(owner));
   const feeds = new Set(model.nodes
-    .filter((n) => n.parent && n.link !== 'shaft')
+    .filter((n) => n.parent && n.link !== 'shaft' && n.link !== 'tension')
     .map((n) => shaftIdOf(model, n.parent)));
 
   return [...groups].map(([id, gears]) => {
     const setting = model.shafts?.[id] || {};
     const isInput = driven.has(id);
-    const auto = isInput ? 'bottom' : feeds.has(id) ? 'none' : 'top';
+    const auto = isInput ? 'bottom' : feeds.has(id) || gears.some((g) => g.link === 'tension') ? 'none' : 'top';
     const exit = SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
     const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
     const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
     const step = setting.ends !== 'straight';
-    const suggested = suggestedShaft(torque, step, factorsOf(model).twist);
+    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : torque, step, factorsOf(model).twist);
     const d = setting.d || suggested;
     return {
       id,
@@ -355,7 +355,7 @@ export function gearboxOf(model, layout, result = null) {
   const skin = wrapped ? round(clearance + wall) : null;
   const flat = (rects, a, b) => rects.map((r) => ({ x0: r.x0, x1: r.x1, y0: r[`${a}0`], y1: r[`${b}1`] }));
   return {
-    ...box, gap, shafts, gears, rooms, outer, open,
+    ...box, gap, shafts, gears, rooms, outer, open, loops: layout.loops ?? {},
     // Length along the train, height as seen from the side, width along the shafts.
     size: { length: outer.x1 - outer.x0, height: outer.y1 - outer.y0, width: outer.z1 - outer.z0 },
     top: open ? NO_WALLS : { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
@@ -377,8 +377,14 @@ const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y +
  * thousandth of the pulley radius.
  */
 function bridges(model, set) {
-  return set.flatMap((b) => {
-    const a = ['belt', 'chain'].includes(b.node.link) && set.find((g) => g.id === b.node.parent);
+  const at = (id) => set.find((g) => g.id === id);
+  const pairs = set.flatMap((b) => {
+    if (['belt', 'chain'].includes(b.node.link)) return [[at(b.node.parent), b]];
+    // A tensioner on the inside pushes the belt out past both of its wheels.
+    const on = b.node.link === 'tension' && b.node.inside && at(b.node.parent);
+    return on ? [[at(on.node.parent), b], [on, b]] : [];
+  });
+  return pairs.flatMap(([a, b]) => {
     if (!a) return [];
     // A chain can be shifted, so leave room for it on the biggest pair.
     const most = (g) => Math.max(g.r, ...sprocketsBeside(model, g.id).map((n) => geometryOf(model, n).ra));

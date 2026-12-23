@@ -34,7 +34,7 @@ const cache = new Map();
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -182,36 +182,16 @@ export function directionArrow(radius, { colour = 'var(--text-dim)', width = 1.3
 }
 
 /**
- * A belt as its two external tangent lines.
- * The tangent touches both pulleys at the same angle, α ± acos((r₁ − r₂)/d),
- * which is why a belt around unequal pulleys is not simply two parallel lines.
+ * A belt or chain from js/loop.js, drawn the way it runs when its first wheel
+ * turns anticlockwise. The page has y pointing down, so the arcs change hands.
  */
-export function beltPath(ax, ay, ar, bx, by, br, round = false) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const distance = Math.hypot(dx, dy);
-  if (!(distance > Math.abs(ar - br))) return '';
-  const alpha = Math.atan2(dy, dx);
-  const beta = Math.acos(Math.max(-1, Math.min(1, (ar - br) / distance)));
-
-  if (round) {
-    // The whole loop, wrapped round both wheels, in the direction it runs when
-    // the first one turns anticlockwise.
-    const at = (x, y, r, a) => `${(x + r * Math.cos(a)).toFixed(2)} ${(y + r * Math.sin(a)).toFixed(2)}`;
-    const [up, down] = [alpha + beta, alpha - beta];
-    const big = beta > Math.PI / 2 ? 1 : 0;
-    return `M ${at(ax, ay, ar, up)} L ${at(bx, by, br, up)} A ${br.toFixed(2)} ${br.toFixed(2)} 0 ${big} 0 ${at(bx, by, br, down)} `
-      + `L ${at(ax, ay, ar, down)} A ${ar.toFixed(2)} ${ar.toFixed(2)} 0 ${1 - big} 0 ${at(ax, ay, ar, up)}`;
-  }
-
-  const segments = [];
-  for (const side of [1, -1]) {
-    const a = alpha + side * beta;
-    const p1 = [ax + ar * Math.cos(a), ay + ar * Math.sin(a)];
-    const p2 = [bx + br * Math.cos(a), by + br * Math.sin(a)];
-    segments.push(`M ${p1[0].toFixed(2)} ${p1[1].toFixed(2)} L ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`);
-  }
-  return segments.join(' ');
+export function loopPath({ runs, arcs }, px, py, scale) {
+  const at = (p) => `${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`;
+  return `M ${at(runs[0].from)}${runs.map((run, i) => {
+    const next = arcs[(i + 1) % arcs.length];
+    const r = (next.r * scale).toFixed(2);
+    return ` L ${at(run.to)} A ${r} ${r} 0 ${next.sweep > Math.PI ? 1 : 0} ${next.s > 0 ? 0 : 1} ${at(runs[(i + 1) % runs.length].from)}`;
+  }).join('')}`;
 }
 
 /** A scale bar, so a drawing that has been fitted still states its real size. */
@@ -443,15 +423,11 @@ export function buildTrainScene(model, layout, result, {
 
     if ((node.link === 'belt' || node.link === 'chain') && node.parent) {
       const [front, rear] = chainEnds(model, node);
-      const anchor = layout.positions[front.id];
-      if (anchor) {
-        const ends = [
-          px(anchor.x), py(anchor.y), geometryOf(model, front).r * scale,
-          px(position.x), py(position.y), geometryOf(model, rear).r * scale,
-        ];
+      const loop = layout.loops[node.id];
+      if (loop) {
+        const d = loopPath(loop, px, py, scale);
         if (node.link === 'chain') {
           const { pitch, roller } = geometryOf(model, rear);
-          const d = beltPath(...ends, true);
           // Plates and rollers: a line of links with a dot at every pin.
           const links = [
             svg('path', { d, stroke: 'var(--text-dim)', 'stroke-width': Math.max(2, roller * 0.9 * scale), 'stroke-dasharray': `${(pitch * 0.86 * scale).toFixed(2)} ${(pitch * 0.14 * scale).toFixed(2)}`, fill: 'none', opacity: '0.45' }),
@@ -461,7 +437,7 @@ export function buildTrainScene(model, layout, result, {
           running.push({ links, key: front.id, r: geometryOf(model, front).r * scale, pitch: pitch * scale });
         } else {
           belts.appendChild(svg('path', {
-            d: beltPath(...ends), stroke: 'var(--text-faint)', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
+            d, stroke: 'var(--text-faint)', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
           }));
         }
       }

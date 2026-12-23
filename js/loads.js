@@ -10,6 +10,7 @@
  */
 
 import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds } from './train.js';
+import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
 
 /** How much a belt or chain pulls its shafts together, for each newton it drives with. */
@@ -27,9 +28,27 @@ export function shaftLoads(model, box, result) {
   const shaftFor = (id) => box.shafts.find((s) => s.gearIds.includes(id));
   const body = (id) => result?.bodies.find((b) => b.id === id);
 
+  // A tensioner feels the chain on both sides of it, so the more the chain bends
+  // round it the harder it is pushed. On the loose run there is not much to feel.
+  for (const loop of Object.values(box.loops ?? {})) {
+    const node = nodeById(model, loop.id);
+    const drives = Math.abs(body(loop.rear)?.torque ?? NaN) / gearAt(loop.rear).geometry.r * 1000;
+    if (!Number.isFinite(drives)) continue;
+    const tight = tightRun(model, node, result?.speeds);
+    for (const t of Object.values(loop.tensioners)) {
+      if (!t.bend) continue;
+      const pull = (drives * (PULL[node.link] + (t.run === tight ? 1 : -1))) / 2;
+      const gear = gearAt(t.id);
+      loads[shaftFor(t.id).id].push({
+        gearId: t.id, z: (gear.z0 + gear.z1) / 2, r: gear.geometry.r, ux: t.dir.x, uy: t.dir.y, fz: 0, turn: 0,
+        fx: pull * (Math.cos(t.bend.out) - Math.cos(t.bend.into)), fy: pull * (Math.sin(t.bend.out) - Math.sin(t.bend.into)),
+      });
+    }
+  }
+
   for (const node of model.nodes) {
     const parent = node.parent && nodeById(model, node.parent);
-    if (!parent || node.link === 'shaft' || node.kind === 'planetary' || parent.kind === 'planetary') continue;
+    if (!parent || node.link === 'tension' || node.link === 'shaft' || node.kind === 'planetary' || parent.kind === 'planetary') continue;
     const [a, b] = (steps[parent.id] ?? 0) <= (steps[node.id] ?? 0) ? chainEnds(model, node) : chainEnds(model, node).reverse();
     const [driver, follower] = [gearAt(a.id), gearAt(b.id)];
     const torque = Math.abs(body(b.id)?.torque ?? NaN);

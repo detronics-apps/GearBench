@@ -80,7 +80,7 @@ export function buildTopView(model, layout, box, {
           fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75',
         });
         holder.appendChild(teeth);
-        turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) });
+        if (!gear.geometry.smooth) turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) });
       }
       if (!small && !bare && showLabels && gear.width * scale > 15) {
         names.push(svg('text', {

@@ -40,6 +40,10 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
     }
+    if (geometry.smooth) {
+      add('gear', node.name, `smooth roller, Ø${mm(geometry.d)} mm, ${mm(widthOf(model, node))} mm wide${hole}`, material, true);
+      continue;
+    }
     const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
     const gap = grooveOf(geometry, widthOf(model, node));
     const groove = gap ? `, ${mm(gap.width)} mm ${gap.shape === 'vee' ? 'V' : 'square'} groove round the middle` : '';
@@ -65,10 +69,9 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
 
   for (const chain of chains) add('chain', `Chain, ${chain.front.name} to ${chain.rear.name}`, `${chain.size.label}, ${chain.links} links`, 'Steel', false);
   for (const node of model.nodes.filter((n) => n.link === 'belt')) {
-    const [a, b] = chainEnds(model, node).map((n) => ({ n, g: geometryOf(model, n), at: box.gears.find((g) => g.id === n.id) }));
-    const away = Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y);
-    const length = 2 * away + (Math.PI * (a.g.d + b.g.d)) / 2 + (b.g.d - a.g.d) ** 2 / (4 * away);
-    add('belt', `Toothed belt, ${a.n.name} to ${b.n.name}`, `about ${Math.round(length)} mm round, ${Math.round(length / (Math.PI * a.g.m))} teeth, ${mm(Math.min(widthOf(model, a.n), widthOf(model, b.n)))} mm wide`, 'Rubber', false);
+    const [a, b] = chainEnds(model, node);
+    const { length, pitch, count } = box.loops[node.id];
+    add('belt', `Toothed belt, ${a.name} to ${b.name}`, `about ${Math.round(length)} mm round, ${count ?? Math.round(length / pitch)} teeth, ${mm(Math.min(widthOf(model, a), widthOf(model, b)))} mm wide`, 'Rubber', false);
   }
   if (!box.open) add('box', 'Box and lid', `${['length', 'height', 'width'].map((k) => mm(box.size[k])).join(' × ')} mm outside, walls ${mm(box.wall)} mm`, 'Yours to choose', true);
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);

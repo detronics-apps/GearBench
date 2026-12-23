@@ -149,6 +149,9 @@ export function trainPhases(model, layout, speeds, t = 0) {
 
     if (node.link === 'internal') {
       angles[node.id] = internalMeshAngle(parent.z, node.z, theta, parentAngle);
+    } else if (node.link === 'tension') {
+      const [, rear] = chainEnds(model, parent);
+      angles[node.id] = (node.inside ? 1 : -1) * beltAngle(rear.z, node.z, parentAngle);
     } else if (node.link === 'belt' || node.link === 'chain') {
       // Everything on one shaft turns together, so whichever sprockets the chain
       // is on, it is the shafts that this sets.

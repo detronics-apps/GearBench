@@ -13,6 +13,7 @@ import { gearGeometry } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { CHAINS } from './sprocket.js';
 import { partLabel, partKey } from './shaft.js';
+import { pointsOn } from './loop.js';
 import { gearSolid, shaftSolid, tube, keySolid, bandSolid, housingSolids } from './solid.js';
 
 const HOLE = { steps: 48 };
@@ -90,12 +91,13 @@ export function assemblyOf(model, layout, box) {
   for (const node of model.nodes.filter((n) => n.link === 'belt' || n.link === 'chain')) {
     const [a, b] = chainEnds(model, node).map((n) => box.gears.find((g) => g.id === n.id));
     if (!a?.geometry || !b?.geometry) continue;
-    const end = (g) => ({ x: g.x, y: g.y, r: g.geometry.r, z: (g.z0 + g.z1) / 2 });
+    const end = (g) => ({ x: g.x, y: g.y, z: (g.z0 + g.z1) / 2 });
+    const points = pointsOn(box.loops[node.id]);
     const chain = CHAINS[node.chain];
     const size = chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
     parts.push({
       kind: chain ? 'chain' : 'belt', name: chain ? `${chain.label} chain` : 'Toothed belt', print: false,
-      key: `band ${JSON.stringify([end(a), end(b), size])}`, build: () => bandSolid(end(a), end(b), size), x: 0, y: 0, z: 0,
+      key: `band ${JSON.stringify([end(a), end(b), size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, end(a), end(b), size), x: 0, y: 0, z: 0,
     });
   }
   if (!box.open) {

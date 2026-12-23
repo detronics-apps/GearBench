@@ -21,6 +21,10 @@ export const SEARCH_ALIASES = {
   chain: ['bicycle', 'bike', 'sprocket', 'cog', 'derailleur', 'links', 'motorbike'],
   oil: ['lubricant', 'grease', 'lubricate', 'maintenance', 'service', 'how often'],
   'parts list': ['bill of materials', 'bom', 'shopping list', 'what do i buy', 'csv', 'spreadsheet'],
+  tensioner: ['jockey wheel', 'idler', 'slack', 'too loose', 'tighten', 'sagging', 'spring'],
+  groove: ['slot', 'gap', 'notch', 'relief', 'herringbone', 'double helical'],
+  forces: ['force diagram', 'moment', 'bending', 'shear', 'beam', 'f1', 'free body'],
+  handle: ['drag', 'move a gear', 'swing', 'rotate', 'lock', 'pin it'],
   'play between teeth': ['backlash', 'clearance', 'jam', 'too tight', 'gap', 'tolerance'],
   'end stop': ['shoulder', 'collar', 'snap ring', 'circlip', 'steps in the shaft', 'flange'],
   'things to find': ['achievements', 'hidden', 'explore', 'secrets', 'badges'],
@@ -136,7 +140,8 @@ export const HOWTOS = [
     id: 'interactive', title: 'Work full screen on a phone or tablet', category: 'Getting started',
     steps: [
       'Press Interactive, beside Simple, Advanced and Expert. A phone opens there by itself.',
-      'Tap a gear or shaft, then a button above it, to change it. Drag a gear to swing it round.',
+      'Tap a gear or shaft, then a button above it, to change it. Drag its round handle to move it.',
+      'Tap the wall of the gearbox to work on the box itself. Tap the empty background to let go of everything.',
       'The + adds to whatever is selected. The red bin at the top takes it away again.',
       'Drag the background to move, pinch to zoom, and press the house to see everything.',
       'The four squares take you to another tab, and the menu beside the cross has everything else.',
@@ -207,11 +212,55 @@ export const HOWTOS = [
     ],
   },
   {
+    id: 'move-lock', title: 'Move a gear, and lock it where it is', category: 'Gear train',
+    steps: [
+      'Select a gear. A round handle and a padlock appear beside it. Only the handle moves it, so a stray drag does nothing.',
+      'Drag the handle to swing the gear round the one it touches. Hold Shift to go free of the 5° steps.',
+      'Press the padlock when you are happy. That gear now stays put, and moving another one swings round it.',
+      'Go on to the next gear. Press the padlock again to free one.',
+    ],
+  },
+  {
+    id: 'tensioner', title: 'Take the slack out of a chain or belt', category: 'Gear train',
+    steps: [
+      'Select either wheel of the chain or belt, and under Add press Tensioner. In Interactive it is under the +.',
+      'It lands on the loose run, and settles where the chain is exactly tight at a whole number of links.',
+      'Drag its handle to slide it along the run or push it further in. Add a second one if one cannot take up enough.',
+      'At Advanced you choose which run it is on, and whether it pushes from outside or inside.',
+    ],
+  },
+  {
+    id: 'middle-groove', title: 'Cut a groove in a double helical gear', category: 'Making it',
+    steps: [
+      'At Advanced, select the gear and under Teeth run choose Double helical.',
+      'Under In the middle, choose Square or V. The gears it meshes with get the same groove.',
+      'Set the Gap width if you want another. The line under it says how much tooth is left to carry the load.',
+      'For 3D printing take the V. At the width it starts with, it needs no support.',
+    ],
+  },
+  {
+    id: 'shaft-forces', title: 'See the forces on a shaft', category: 'Gearbox',
+    steps: [
+      'Open Shafts and bearings and pick the shaft. In Interactive, press the graph button at the bottom right.',
+      'The shaft is drawn as a beam: the gears push on it, and F1 and F2 are the bearings pushing back.',
+      'Under it are the shear force, the bending moment and the torque. Point at any place to read all of them there.',
+      'The shaft is most likely to break where the bending is highest. Move a bearing closer to that place, or make it thicker.',
+    ],
+  },
+  {
+    id: 'clean-picture', title: 'Take a clean picture', category: 'Making it',
+    steps: [
+      'Click the empty background of any view. Nothing is selected any more, and the handles and buttons go away.',
+      'Take your screenshot. The files under Export never show a selection, whatever is on screen.',
+    ],
+  },
+  {
     id: 'design-shaft', title: 'Design a shaft, with its steps and key slots', category: 'Gearbox',
     steps: [
       'Open Shafts and bearings, and under Which shaft pick one from the gear train. Or work on a shaft of its own.',
       'The drawing shows it from end to end: bearing, gap, end stop, gears, collar, bearing. The numbers match the list under What is on it.',
       'Choose how the gears are held. Keys, splines and the slots for them are drawn, and cut into the gears as well.',
+      'Click a numbered balloon, or the part itself, to see what it is and change it.',
       'At Advanced, Stops, collars and ends has the end stop, collar or snap ring, and which bearing is held.',
       'Press Back to the gear train. The train, the box and the parts list have the shaft as you designed it.',
     ],
@@ -248,7 +297,7 @@ export const HOWTOS = [
     steps: [
       'Open Things to find. Every tile you have not found yet has a hint on it.',
       'Do the thing, and a card says what you just found. Each one turns up once.',
-      'Under the tiles, What engineers know has fifteen short lessons. Each one does its sum on your own train where it can.',
+      'Under the tiles, What engineers know has seventeen short lessons. Each one does its sum on your own train where it can.',
       'A lesson that shows an example keeps your train. Put my own train back, under Start from, brings it back.',
     ],
   },
@@ -272,6 +321,18 @@ export const HOWTOS = [
 ];
 
 export const FAQS = [
+  {
+    q: 'Why can I not drag a gear any more?',
+    a: 'Only its handle moves it now, so a gear cannot be moved by accident. Select the gear and drag the round handle beside it. If there is no handle, the gear is locked, or nothing it touches leaves it free to move. Press the padlock to free it.',
+  },
+  {
+    q: 'Which side of the chain or belt does a tensioner go on?',
+    a: 'The loose one. The driving wheel pulls one run tight and lets the other go slack. On the slack run a light push is enough; on the tight run the tensioner fights the whole pull. The bench puts a new one on the loose run, and tells you if you move it to the other.',
+  },
+  {
+    q: 'Why does the tensioner jump a little when I let it go?',
+    a: 'It settles at the nearest place where the chain has a whole, even number of links, or the belt a whole number of teeth. In between, there is no chain or belt you could buy that fits.',
+  },
   {
     q: 'Why do engineers use 11:41 instead of 10:40?',
     a: 'So that wear is shared. With 10:40 one bad tooth hits the same 4 teeth on every turn until it damages them. 11 and 41 have no common factor, so that tooth meets all 41 before it meets the first one again, and the gears wear each other in evenly. It is called a hunting tooth. Load the Hunting pair preset and open "How this works" to see it.',
@@ -348,11 +409,15 @@ export const FEATURES = [
   { name: 'Parts list', where: 'Gear train → Parts list, at Advanced', what: 'Everything there is to make or buy, counted, as a spreadsheet file or a printed sheet.' },
   { name: 'Play between teeth', where: 'Gear train → Train defaults, at Advanced', what: 'Thins every tooth a little so they never jam. The drawing, the DXF and the STL all have it.' },
   { name: 'What the bench assumes', where: 'Gear train, at Expert', what: 'The safety margin and the limits behind every warning, open to your own numbers.' },
-  { name: 'What engineers know', where: 'Things to find → below the tiles', what: 'Fifteen short lessons, such as why the small gear dies first. Most have a button that shows it.' },
+  { name: 'What engineers know', where: 'Things to find → below the tiles', what: 'Seventeen short lessons, such as why the small gear dies first. Most have a button that shows it.' },
   { name: 'Scale to fit', where: 'Gear train → Gearbox → Fit in', what: 'Give the space you have and every gear is resized to suit, without touching a ratio.' },
   { name: 'Hunting tooth, one press', where: 'Gear train → How this works', what: 'When a pair keeps hitting the same teeth, the panel offers the nearest tooth count that shares the wear.' },
   { name: 'Grid on or off', where: 'Gear train → View, at Advanced', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
-  { name: 'Drag a gear round its parent', where: 'Gear train → the drawing', what: 'The distance is fixed by the tooth counts, so dragging only swings the angle. Hold Shift for free rotation instead of a 5° grid.' },
+  { name: 'A handle to move, a padlock to stay', where: 'Gear train → select a gear', what: 'The distance is fixed by the tooth counts, so the handle only swings the angle. A locked gear stays put, and the next one swings round it.' },
+  { name: 'Tensioner on a chain or belt', where: 'Gear train → Add → Tensioner', what: 'A loose wheel that slides along the run and settles where the chain is exactly tight at a length you can buy.' },
+  { name: 'A shaft as a beam', where: 'Shafts and bearings → Forces', what: 'The loads and bearing forces as arrows, with shear, bending and torque under them, the way a handbook draws it.' },
+  { name: 'Groove in a double helical gear', where: 'Selected → In the middle, at Advanced', what: 'Takes away the sharp corner where the two slants meet. Square for a machine, V for printing without support.' },
+  { name: 'Click nothing to let go', where: 'any view → the background', what: 'Deselects everything, so a screenshot shows only the design.' },
   { name: 'Drive and Hold on every shaft', where: 'Gear train → Gears', what: 'Drive moves the input to that shaft. Hold bolts it to the casing. A planetary set gets one row per member, which is the whole character of the set.' },
   { name: 'Re-hang a gear on a different parent', where: 'Gear train → Selected → Hangs off, at Advanced', what: 'Re-plumbs the train without rebuilding it. Only legal moves are offered — nothing can hang off itself.' },
   { name: 'Positions and sizes', where: 'Gear train → Positions and sizes, at Advanced', what: 'Every shaft centre in one frame with the driving gear at 0, 0, plus the centre distance to its parent. This is the table you drill a plate from.' },

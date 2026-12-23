@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.1.0
+
+**A handle to move, a padlock to stay.** Dragging a gear no longer moves it.
+Select it and drag the round handle beside it. Lock it when it is where you want
+it, and the next gear swings round the locked one.
+
+**Tensioners for chains and belts.** Add one, two or more loose wheels to a chain
+or belt. They slide along the run by their handle, push from outside or inside,
+and settle where the chain is exactly tight at a whole number of links. The bench
+warns you when one is on the side that pulls.
+
+**The forces on a shaft.** Shafts and bearings has a new view that draws the shaft
+as a beam: gears pushing one way, F1 and F2 at the bearings pushing back, and
+shear, bending and torque under it. In Interactive it is the graph button at the
+bottom right.
+
+**A groove round the middle of a double helical gear**, square or V. It takes away
+the sharp corner where the slants meet. The V prints without support. It is in
+the drawing, the 3D, the STL and the strength sums.
+
+**Select anything.** The numbered balloons on a shaft say what each part is and
+let you change it. The gearbox itself can be selected in every view, with its own
+Design button. Clicking the empty background lets go of everything, for a clean
+screenshot. In Interactive the buttons keep clear of the balloons.
+
+**Two more lessons:** leave a gap in the middle, and push on the loose side.
+
+**Corrected: bending in shafts with slanted teeth.** The sideways push of a
+slanted tooth was counted the wrong way round, so the bench said the shaft was
+bent harder than it is. Straight teeth were never affected.
+
 ## 2.0.0
 
 **A gearbox, not only gears.** Every train now has shafts, bearings and a box

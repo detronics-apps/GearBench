@@ -15,6 +15,7 @@
 
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
+import { isLoop, loopOf } from './loop.js';
 import { geometryOf, gearSpec, planetarySpec, nodeById, sprocketsBeside, subtree, updateNode } from './train.js';
 
 const DEG = Math.PI / 180;
@@ -112,7 +113,7 @@ export function layoutTrain(model) {
   };
 
   // Parent-first, and tolerant of a list that is not already in that order.
-  const pending = [...model.nodes];
+  const pending = model.nodes.filter((n) => n.link !== 'tension');
   let guard = pending.length * pending.length + 8;
   while (pending.length && guard > 0) {
     guard -= 1;
@@ -133,6 +134,17 @@ export function layoutTrain(model) {
   }
   for (const node of pending) { planes[node.id] = 0; place(node, 0, 0); }   // be safe
 
+  // A tensioner stands wherever the belt or chain it leans on is tight, so it waits
+  // until both ends of that are known.
+  const loops = {};
+  for (const node of model.nodes.filter(isLoop)) {
+    loops[node.id] = loopOf(model, node, positions);
+    for (const spot of Object.values(loops[node.id].tensioners)) {
+      planes[spot.id] = planes[node.id];
+      place(nodeById(model, spot.id), spot.x, spot.y);
+    }
+  }
+
   // Gears can be stacked below the first one as well as above it; the lowest
   // plane is still called 0, so everything downstream can count from there.
   const lowest = Math.min(0, ...Object.values(planes));
@@ -143,6 +155,7 @@ export function layoutTrain(model) {
     planets,
     radii,
     planes,
+    loops,
     planeCount: Math.max(1, ...Object.values(planes).map((n) => n + 1)),
     bounds: boundsOf(model, positions, radii, planets),
     collisions: collisionsIn(model, positions, radii, planes),
@@ -184,7 +197,7 @@ export function collisionsIn(model, positions, radii, planes = {}) {
   const out = [];
   const related = new Set();
   for (const node of model.nodes) {
-    if (node.parent) related.add(key(node.parent, node.id));
+    if (node.parent && node.link !== 'tension') related.add(key(node.parent, node.id));
   }
 
   for (let i = 0; i < model.nodes.length; i += 1) {
@@ -259,14 +272,18 @@ export function centreGroup(model, id) {
  * if anybody asks for it.
  *
  * @returns {{group:Set, away:?string, why:?string, edge:?string, pivot:?string, turn:?number}}
+ *
+ * A tensioner is different: it slides along the run it leans on.
  */
 export function moveOf(model, id) {
+  const node = nodeById(model, id);
+  if (node?.link === 'tension') return { group: new Set([id]), away: null, why: node.locked ? 'locked' : null, edge: id, pivot: null, slide: true };
   const group = centreGroup(model, id);
-  const edges = model.nodes.filter((n) => n.parent && group.has(n.id) !== group.has(n.parent));
+  const edges = model.nodes.filter((n) => n.parent && n.link !== 'tension' && group.has(n.id) !== group.has(n.parent));
   const across = (edge) => (group.has(edge.id) ? edge.parent : edge.id);
   const lockedBeyond = (edge) => {
     const below = new Set(subtree(model, edge.id).map((n) => n.id));
-    return model.nodes.some((n) => n.locked && below.has(n.id) !== group.has(edge.id));
+    return model.nodes.some((n) => n.locked && n.link !== 'tension' && below.has(n.id) !== group.has(edge.id));
   };
   const usual = edges.find((edge) => group.has(edge.id)) ?? edges[0];
   const away = usual ? across(usual) : null;

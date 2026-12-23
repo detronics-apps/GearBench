@@ -24,7 +24,9 @@ export function chainReport(model, node, layout, result) {
   // A chain that can be shifted has to be long enough for the biggest pair.
   const most = (list) => list.reduce((p, n) => (n.z > p.z ? n : p));
   const [f, r] = [most(fronts), most(rears)];
-  const links = linksFor(size.p, f.z, r.z, distance);
+  // With a tensioner on it the length is whatever that settled on.
+  const loop = layout.loops?.[node.id];
+  const links = loop?.count ?? linksFor(size.p, f.z, r.z, distance);
 
   const ratios = fronts.flatMap((x) => rears.map((y) => ({
     front: x.id, rear: y.id, zFront: x.z, zRear: y.z, turns: x.z / y.z,
@@ -36,7 +38,7 @@ export function chainReport(model, node, layout, result) {
   });
 
   return {
-    node, front, rear, size, distance, links, taut: tautDistance(size.p, f.z, r.z, links),
+    node, front, rear, size, distance, links, tensioners: Object.keys(loop?.tensioners ?? {}), taut: tautDistance(size.p, f.z, r.z, links),
     pull: Number.isFinite(pull) ? pull : null,
     margin: pull > 0 ? size.breaking / pull : null,
     ripple: chainRipple(Math.min(front.z, rear.z)),
@@ -48,7 +50,8 @@ export function chainReport(model, node, layout, result) {
 export function chainOf(model, id) {
   const beside = new Set(sprocketsBeside(model, id).map((n) => n.id));
   const chains = model.nodes.filter((n) => n.link === 'chain');
-  return chains.find((n) => n.id === id) || chains.find((n) => beside.has(n.id) || beside.has(n.parent)) || chains[0] || null;
+  const leans = nodeById(model, id)?.link === 'tension' ? nodeById(model, id).parent : id;
+  return chains.find((n) => n.id === leans) || chains.find((n) => beside.has(n.id) || beside.has(n.parent)) || chains[0] || null;
 }
 
 /** Where tapping this sprocket would put the chain, or null if it is on it already. */

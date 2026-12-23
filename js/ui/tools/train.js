@@ -24,7 +24,7 @@ import { showBig } from '../../views.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
 import {
-  LINKS, PRESETS, TOOTH_CUTS, DEFAULT_HELIX_DEG,
+  LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
   nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, reparentOptions, setGroup, updateShaft, scaleTrain,
@@ -46,7 +46,8 @@ import { boreOutline } from '../../bore.js';
 import { MEMBER_LABEL } from '../../planetary.js';
 import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
-import { centreDistance, contactRatio } from '../../gearmath.js';
+import { loopFor, slideTo, tightRun, addTensioner, tensionerProblems } from '../../loop.js';
+import { centreDistance, contactRatio, grooveOf } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
 import { fmtNum, fmtRatio, fmtDirection, fmtHours, reduceRatio } from '../../format.js';
 import { downloadSvg, downloadPng, downloadTrainDxf, downloadParts, downloadAssembly, downloadBlob } from '../export.js';
@@ -163,10 +164,10 @@ export function render(ctx) {
   for (const clash of layout.collisions) {
     problems.push({
       level: 'error',
-      text: `${nameOf(model, clash.a)} and ${nameOf(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.`,
+      text: `${nameOf(model, clash.a)} and ${nameOf(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. ${[clash.a, clash.b].some((id) => nodeById(model, id).link === 'tension') ? 'Slide the tensioner along, or make it smaller.' : 'Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.'}`,
     });
   }
-  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...upkeep.problems, ...fitProblems(model, box));
+  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box));
   if (state.kept) problems.push({ level: 'info', text: 'This is an example from a lesson. Your own train is kept, and “Start from” puts it back.' });
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
@@ -177,7 +178,7 @@ export function render(ctx) {
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
-    selected ? selectedSection(model, selected, result, update) : null,
+    selected ? selectedSection(model, selected, layout, result, update) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
@@ -216,10 +217,10 @@ export function render(ctx) {
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft ? { label: 'Design', run: () => designShaft(update, shaft.id) }
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
-            : selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
+            : selected.kind === 'gear' && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
-      adds: Object.values(LINKS).filter((link) => canAdd(nodeById(model, aboutId), link)).map((link) => ({
+      adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
       })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : []),
       remove: boxPicked && !box.open ? {
@@ -239,14 +240,15 @@ const BOX = 'box';
 export const FILE = { width: 860, height: 516, small: false, canvas: false };
 
 const mm0 = (value) => fmtNum(Math.round(value * 10) / 10, 5);
-const canAdd = (node, link) => !!node && (node.kind === 'planetary' ? link.id === 'shaft'
-  : !node.chain || link.id === 'chain' || link.id === 'shaft');
+const canAdd = (model, node, link) => !!node && (link.id === 'tension' ? !!loopFor(model, node.id)
+  // A loose wheel carries nothing, so nothing hangs off it but the next one.
+  : node.link === 'tension' ? false : node.kind === 'planetary' ? link.id === 'shaft' : !node.chain || link.id === 'chain' || link.id === 'shaft');
 
 function addTo(update, parentId, link) {
   note('add');
   update((draft) => {
     const parent = nodeById(draft.train, parentId);
-    const { model, id } = addGear(draft.train, parentId, link, {
+    const { model, id } = link === 'tension' ? addTensioner(draft.train, parentId, solveTrain(draft.train).speeds) : addGear(draft.train, parentId, link, {
       z: link === 'internal' ? Math.max(40, (parent?.z || 20) + 24) : 20,
       angle: nextFreeAngle(draft.train, parentId),
     });
@@ -441,15 +443,27 @@ function nearestGear(event) {
     .sort((a, b) => a.away - b.away)[0]?.id ?? null;
 }
 
-/** The angle from the gear it swings round to the pointer, or to the gear itself. */
-function angleTo(event) {
-  const { scene, layout, move, selectedId } = live;
-  const anchor = layout.positions[move.pivot];
-  if (!event) return angleTowards(anchor, layout.positions[selectedId]);
+/** Where the pointer is on the drawing, in millimetres. */
+function pointAt(event) {
+  const { scene } = live;
   const ctm = scene.svg.getScreenCTM();
   if (!ctm) return null;
   const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
-  return angleTowards(anchor, { x: scene.unpx(point.x), y: scene.unpy(point.y) });
+  return { x: scene.unpx(point.x), y: scene.unpy(point.y) };
+}
+
+/** The angle from the gear it swings round to a point, or to the gear itself. */
+const angleTo = (point = live.layout.positions[live.selectedId]) => angleTowards(live.layout.positions[live.move.pivot], point);
+
+/** Slide a tensioner to a point, in millimetres. */
+function slide(point) {
+  const { update, selectedId, layout, model } = live;
+  const spot = Object.values(layout.loops).map((loop) => loop.tensioners[selectedId]).find(Boolean);
+  const next = slideTo(spot, point);
+  const { along, push } = nodeById(model, selectedId);
+  if (next.along === along && next.push === push) return false;
+  update((draft) => { draft.train = updateNode(draft.train, selectedId, next); });
+  return true;
 }
 
 function turnTo(angle) {
@@ -463,12 +477,17 @@ function turnTo(angle) {
 
 function onGripDown(event) {
   if (event.button || !live.move || live.move.why || !event.target.closest('[data-grip="move"]')) return;
-  const { scene, layout, move } = live;
-  const at = layout.positions[move.pivot];
+  const { scene, layout, move, selectedId } = live;
+  const point = pointAt(event);
+  if (!point) return;
+  // What keeps still on the screen: the gear it swings round, or the start of the chain.
+  const still = move.pivot ?? layout.loops[nodeById(live.model, selectedId).parent].front;
+  const at = layout.positions[still];
+  const here = layout.positions[selectedId];
   drag = {
     // Where on the handle it was taken hold of, so it does not jump.
-    off: angleTo(event) - angleTo(),
-    hold: { id: move.pivot, x: scene.px(at.x), y: scene.py(at.y), scale: scene.scale, width: scene.width, height: scene.height },
+    off: move.slide ? { x: point.x - here.x, y: point.y - here.y } : angleTo(point) - angleTo(),
+    hold: { id: still, x: scene.px(at.x), y: scene.py(at.y), scale: scene.scale, width: scene.width, height: scene.height },
     moved: false,
   };
   event.preventDefault();
@@ -476,15 +495,16 @@ function onGripDown(event) {
 
 function onPointerMove(event) {
   if (!drag || !live?.move) return;
-  const angle = angleTo(event);
-  if (angle === null) return;
+  const point = pointAt(event);
+  if (!point) return;
   // Free rotation while shift is held; a tidy 5° grid otherwise.
   //
   // Applied straight away rather than deferred to the next animation frame.
   // Pointer moves are already coalesced to one per frame by the browser, and
   // an rAF-based throttle jams permanently the moment a frame does not
   // arrive — which is exactly what happens in a background tab.
-  if (turnTo(snapAngle(angle - drag.off, event.shiftKey ? 0 : 5))) drag.moved = true;
+  if (live.move.slide ? slide({ x: point.x - drag.off.x, y: point.y - drag.off.y })
+    : turnTo(snapAngle(angleTo(point) - drag.off, event.shiftKey ? 0 : 5))) drag.moved = true;
 }
 
 function onPointerUp() {
@@ -498,7 +518,11 @@ function onGripKey(event) {
   const grip = event.target.closest('[data-grip]')?.dataset.grip;
   const step = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 }[event.key];
   if (grip === 'lock' && (event.key === 'Enter' || event.key === ' ')) lockSelected();
-  else if (grip === 'move' && step) turnTo(angleTo() + step * (event.shiftKey ? 1 : 5));
+  else if (grip === 'move' && step && live.move.slide) {
+    const { x, y } = live.layout.positions[live.selectedId];
+    const by = event.shiftKey ? 1 : 5;
+    slide({ x: x + by * ({ ArrowLeft: -1, ArrowRight: 1 }[event.key] ?? 0), y: y + by * ({ ArrowUp: 1, ArrowDown: -1 }[event.key] ?? 0) });
+  } else if (grip === 'move' && step) turnTo(angleTo() + step * (event.shiftKey ? 1 : 5));
   else return;
   event.preventDefault();
 }
@@ -546,6 +570,23 @@ export const playField = (value, onChange) => numberField('Play between teeth', 
   hint: 'Zero draws a perfect fit. For printing, try 0.2. For cut metal, about a twentieth of the module.',
   info: 'Every tooth is made a little thinner, so two of them never jam. Without play there is no room for oil, for heat, or for a tooth that came out slightly fat.',
 });
+
+/** What is between the halves of a double helical gear, in both places that ask. */
+export function grooveFields(geometry, width, onChange) {
+  if (geometry.helix !== 'double') return [];
+  const cut = grooveOf(geometry, width);
+  const shape = cut?.shape ?? 'none';
+  return [
+    chipField('In the middle', Object.values(GROOVES).map((g) => ({ value: g.id, label: g.label, title: g.hint })), shape, (groove) => onChange({ groove, grooveW: 0 }), {
+      info: 'Where the two slants meet there is a sharp corner, and it takes more than its share of the load. A groove round the middle takes the corner away. Gears that mesh get the same one.',
+    }),
+    el('p', { class: 'field__hint', text: GROOVES[shape].hint }),
+    cut && numberField('Gap width', Math.round(cut.width * 100) / 100, (grooveW) => onChange({ grooveW }), {
+      min: 0.5, max: Math.floor(width * 6) / 10, step: 0.5, unit: 'mm', key: 'groove-w',
+      hint: `The teeth carry over ${fmtNum(width - cut.lost, 3)} of the ${fmtNum(width, 3)} mm. ${cut.shape === 'vee' ? (cut.prints ? 'The slope is gentle enough to print without support.' : `From ${fmtNum(cut.steep, 3)} mm wide it prints without support.`) : 'Printed lying flat it needs support; the V does not.'}`,
+    }),
+  ];
+}
 
 function trainDefaults(model, update) {
   const snapped = nearestModule(model.defaults.m, 'I');
@@ -690,7 +731,7 @@ function chainSection(model, chain, update) {
     }), { key: 'chain-size', hint: `${fmtNum(chain.size.p, 5)} mm from pin to pin. Every sprocket on it changes too.` }),
     atLeast('advanced') && el('dl', { class: 'dims' }, [
       ['Length', `${chain.links} links`],
-      ['Just tight at', `${fmtNum(chain.taut, 4)} mm apart`],
+      chain.tensioners.length ? ['Kept tight by', chain.tensioners.map((id) => nameOf(model, id)).join(', ')] : ['Just tight at', `${fmtNum(chain.taut, 4)} mm apart`],
       ['Shafts are now', `${fmtNum(chain.distance, 4)} mm apart`],
       chain.pull !== null ? ['Pull in the chain', `${fmtNum(chain.pull, 3)} N`] : null,
       chain.margin ? ['Breaks at', `${fmtNum(chain.margin, 2)} times that`] : null,
@@ -699,7 +740,45 @@ function chainSection(model, chain, update) {
   ], { key: 'chain', group: 'train', info: 'Click a row to move the chain there. You can also select a sprocket in the drawing.' });
 }
 
-function selectedSection(model, node, result, update) {
+/** A loose wheel on a belt or chain: how big, on which run, and how far it is pushed in. */
+function tensionerFields(model, node, layout, result, patch, more) {
+  const on = nodeById(model, node.parent);
+  const loop = layout.loops[on.id];
+  const spot = loop.tensioners[node.id];
+  const g = geometryOf(model, node);
+  const tight = tightRun(model, on, result.speeds);
+  // Named for where it is in the drawing, and that turns with the train.
+  const way = Math.atan2(layout.positions[loop.rear].y - layout.positions[loop.front].y, layout.positions[loop.rear].x - layout.positions[loop.front].x);
+  const side = (run) => {
+    const [x, y] = [-Math.sin(way) * run, Math.cos(way) * run];
+    return Math.abs(y) >= Math.abs(x) ? (y > 0 ? 'Upper run' : 'Lower run') : (x > 0 ? 'Right run' : 'Left run');
+  };
+  return [
+    g.smooth ? numberField('Roller diameter', g.d, (d) => patch({ z: Math.max(6, Math.round(d / g.m)) }), {
+      min: 6 * g.m, max: 300 * g.m, step: g.m, unit: 'mm', key: 'roller-d', hint: 'Smooth, because it runs on the back of the belt, where there are no teeth.',
+    }) : numberField('Teeth', node.z, (z) => patch({ z }), {
+      min: 6, max: 300, step: 1, integer: true, info: 'Any size will do: a loose wheel never changes the ratio. A bigger one bends the chain or belt less sharply, so both last longer.',
+    }),
+    chipField('It is on the', [1, -1].map((run) => ({ value: String(run), label: `${side(run)}${run === -tight ? ', loose' : run === tight ? ', pulled' : ''}` })), String(spot.run), (run) => patch({ run: Number(run) }), {
+      info: 'The wheel that drives pulls one run tight, and the other hangs loose. Push on the loose one: that is where the slack is, and it takes far less force.',
+    }),
+    more && chipField('It pushes from', [{ value: 'out', label: 'Outside' }, { value: 'in', label: 'Inside' }], node.inside ? 'in' : 'out', (from) => patch({ inside: from === 'in' ? true : undefined }), {
+      info: 'From outside, the chain or belt wraps further round the other wheels, so more teeth share the load. From inside it wraps less, but a toothed belt then runs on its teeth and is never bent backwards.',
+    }),
+    more && sliderField('How far along', Math.round(spot.along * 100), (value) => patch({ along: value / 100 }), { min: Math.ceil(spot.low * 100), max: Math.floor(spot.high * 100), step: 1, format: (v) => `${v}%` }),
+    more && numberField('Pushed in by', Math.round(spot.push * 10) / 10, (push) => patch({ push }), {
+      min: Math.round(spot.least * 10) / 10, max: Math.floor(spot.most * 10) / 10, step: loop.pitch / 2, unit: 'mm', key: 'tension-push',
+      hint: spot.takesUp ? `It settles at the nearest place where the ${on.link} is tight: ${loop.count} ${on.link === 'chain' ? 'links' : 'teeth'} round.` : 'The last tensioner takes up the slack. This one stays where you put it.',
+    }),
+    more && el('dl', { class: 'dims' }, [
+      [on.link === 'chain' ? 'Chain' : 'Belt', `${loop.count} ${on.link === 'chain' ? 'links' : 'teeth'}`],
+      ['Still loose', `${fmtNum(loop.loose, 2)} mm`],
+      g.smooth ? ['Wraps round it for', `${Math.round(((spot.bend?.sweep ?? 0) * 180) / Math.PI)}°`] : ['Teeth in it', fmtNum(spot.teeth, 2)],
+    ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
+  ];
+}
+
+function selectedSection(model, node, layout, result, update) {
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
@@ -734,6 +813,8 @@ function selectedSection(model, node, result, update) {
         ? numberField('Module override', node.m ?? model.defaults.m, (m) => patch({ m }), { min: 0.1, max: 50, step: 0.25, unit: 'mm' })
         : null,
     );
+  } else if (node.link === 'tension') {
+    fields.push(...tensionerFields(model, node, layout, result, patch, more));
   } else {
     fields.push(
       numberField('Teeth', node.z, (z) => patch({ z }), {
@@ -759,6 +840,9 @@ function selectedSection(model, node, result, update) {
         min: 5, max: 45, step: 1, format: (v) => `${v}° ${handOf(model, node) > 0 ? 'right' : 'left'}-hand`,
         info: 'The helix angle. More slant runs quieter and pushes harder along the shaft. The gears also grow by 1/cos β, because the module you set is the cutter’s, measured square across the tooth.',
       }) : null,
+      ...grooveFields(geometryOf(model, node), widthOf(model, node), (values) => update((draft) => {
+        draft.train = setGroup(draft.train, node.id, values);
+      })),
       numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'node-width',
         hint: node.width ? 'Set for this gear alone.' : 'Follows the whole train. Type here to change just this gear.',
@@ -784,7 +868,7 @@ function selectedSection(model, node, result, update) {
       info: 'A locked gear stays where it is, and so does everything on its shaft. Lock one, move the next one round it with the handle, lock that, and work your way along.',
     }));
   }
-  if (parent && more) {
+  if (parent && more && node.link !== 'tension') {
     const options = reparentOptions(model, node.id);
     if (options.length) {
       fields.push(selectField('Hangs off', options.map((other) => ({
@@ -798,7 +882,7 @@ function selectedSection(model, node, result, update) {
     }
 
     if (!isSet && parent.kind !== 'planetary') {
-      fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => canAdd(parent, link) && (link.id !== 'chain' || parent.chain)).map((link) => ({
+      fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => link.id !== 'tension' && canAdd(model, parent, link) && (link.id !== 'chain' || parent.chain)).map((link) => ({
         value: link.id, label: link.label, title: link.summary,
       })), node.link, (value) => patch({ link: value }), {
         info: 'How this gear takes its drive from the one before it.',
@@ -841,7 +925,7 @@ function selectedSection(model, node, result, update) {
 
   if (!isSet && more) {
     fields.push(dimensionList(model, node));
-    if (!node.chain) fields.push(buttonRow([
+    if (!node.chain && node.link !== 'tension') fields.push(buttonRow([
       button('Design this gear on its own', () => designGear(update, node.id), {
         small: true, primary: true, key: 'design-gear',
         title: 'Open it in the Single gear tab to set its shaft hole, key or spline. The train keeps every change.',
@@ -1042,7 +1126,7 @@ function addSection(model, selectedId, update) {
     el('p', { class: 'muted', text: `Attached to ${node?.name || selectedId}.` }),
     el('div', { class: 'chipset' }, Object.values(LINKS).map((link) => el('button', {
       class: 'chip', type: 'button', title: link.summary, text: link.label, 'data-field': `add:${link.id}`,
-      disabled: canAdd(node, link) ? null : true,
+      disabled: canAdd(model, node, link) ? null : true,
       on: { click: () => addTo(update, selectedId, link.id) },
     }))),
   ], { key: 'add', group: 'train', info: 'Every gear hangs off one already in the train, so the drawing can never show a mesh that could not exist.' });

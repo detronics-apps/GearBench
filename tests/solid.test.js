@@ -4,6 +4,7 @@ import {
   gearSolid, tube, keySolid, bandSolid, block, circleLoop, volumeOf, stlBinary, twistAt,
 } from '../js/solid.js';
 import { gearGeometry, grooveOf } from '../js/gearmath.js';
+import { pathRound, pointsOn } from '../js/loop.js';
 import { sprocketGeometry } from '../js/sprocket.js';
 import { gearOutline, rimRadius } from '../js/involute.js';
 import { closed } from './closed.js';
@@ -92,7 +93,11 @@ test('tubes, keys and belts are closed and the right size', () => {
   const key = keySolid({ d: 20, width: 6, height: 6, depth: 3.5, z0: 0, z1: 25 });
   closed(key, 'key');
   near(volumeOf(key), 6 * 6 * 25, 1e-6);
-  for (const slant of [0, 12]) closed(bandSolid({ x: 0, y: 0, r: 30, z: 0 }, { x: 100, y: 40, r: 12, z: slant }, { thick: 3, width: 8 }), 'belt');
+  const wheels = [{ x: 0, y: 0, r: 30, s: 1 }, { x: 100, y: 40, r: 12, s: 1 }];
+  const pushed = [wheels[0], { x: 60, y: -10, r: 10, s: -1 }, wheels[1]];
+  for (const list of [wheels, pushed]) for (const slant of [0, 12]) {
+    closed(bandSolid(pointsOn(pathRound(list)), { ...wheels[0], z: 0 }, { ...wheels[1], z: slant }, { thick: 3, width: 8 }), 'belt');
+  }
 });
 
 test('a flat plate keeps every hole', () => {

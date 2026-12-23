@@ -70,6 +70,8 @@ test('the lessons claim what the numbers show', () => {
   assert.ok(near.at(-1) > near.at(-2) * 1.5, String(near));
   const [steel, aluminium] = numbers('weak-link');
   assert.ok(aluminium < steel, `${aluminium} against ${steel}`);
+  const [loose, tight] = [...lesson('loose-side').numbers(ctx).matchAll(/([\d.]+) N on/g)].map((m) => Number(m[1]));
+  assert.ok(tight > loose * 5, `${tight} against ${loose}`);
   const volumes = [...lesson('split').numbers(ctx).matchAll(/(\d+) × (\d+) × (\d+) mm/g)].map((m) => m[1] * m[2] * m[3]);
   assert.ok(volumes[1] < volumes[0], String(volumes));
 });
