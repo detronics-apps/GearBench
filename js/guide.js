@@ -32,6 +32,7 @@ export const SEARCH_ALIASES = {
   feet: ['flange', 'mounting holes', 'mount', 'bolt it down', 'fix to a table', 'bracket', 'mounting plate'],
   rack: ['straight gear', 'linear', 'slide', 'back and forth', 'rack and pinion', 'stroke', 'travel', 'gripper', 'steering', 'reciprocating'],
   'missing teeth': ['take teeth out', 'delete teeth', 'remove a tooth', 'hide teeth', 'half gear', 'mutilated gear', 'intermittent', 'index', 'step by step', 'sector gear', 'gap in the teeth'],
+  corner: ['bevel', 'bevel gear', 'mitre', 'miter', 'right angle', '90 degrees', 'angle gear', 'cone', 'conical', 'crown', 'turn the drive', 'square shafts', 'crossing', 'mounting distance'],
   shape: ['oval', 'elliptical', 'ellipse', 'square gear', 'triangular', 'non-circular', 'noncircular', 'eccentric', 'off centre', 'cam', 'quick return', 'variable speed', 'flow meter', 'not round'],
   servo: ['rc servo', 'hobby servo', 'sg90', 'mg996r', 'mg90s', 'servo horn', 'servo arm', 'servo motor', '180 degrees'],
   'back and forth': ['reverse without a motor that reverses', 'oscillate', 'alternate', 'there and back', 'left and right', 'one-way motor', 'mangle', 'reciprocating'],
@@ -149,6 +150,17 @@ export const HOWTOS = [
       'Choose what goes between the halves. The app takes its thickness off the two halves, so the holes for the bearings are round once it is in.',
       'Under Export, Gasket (DXF) is its shape with every hole in it. The 3D files have both halves, lying down to be printed.',
       'Start from the Idler example to see one. Its double helical gears cannot slide into each other from the end, so a box like this is the usual way to build them.',
+    ],
+  },
+  {
+    id: 'corner', title: 'Turn the drive round a corner', category: 'Gear train',
+    steps: [
+      'The quickest way: Start from → Round a corner. One shaft goes in, and two come out of the sides.',
+      'In a train of your own, pick a gear and click Add → Round a corner. If that gear already has ordinary teeth in it, a cone is put beside it on the same shaft.',
+      'Under Selected, choose which way the corner goes: right, up, left or down, as in the front drawing. That drawing is laid flat at the dashed line. From above and in 3D you see it as it really is.',
+      'Everything you add behind the corner goes along: more gears, belts, another corner. The box becomes one rectangle round all of it, with a bearing in every wall that a shaft comes to.',
+      'At Advanced you choose which side the narrow end points to and how long the teeth are. How it works says how far from the crossing each gear has to sit.',
+      'Print both gears with their wide end down. A cone cannot be cut out of a plate, so the DXF has its shape from the side, for a lathe.',
     ],
   },
   {
@@ -666,6 +678,7 @@ export const FEATURES = [
   { name: 'Screws and feet', where: 'Gear train → Screws and feet, at Advanced', what: 'Screw holes all round the lid, and feet with holes to bolt the box to something. Both follow the box when it changes, and the screws are on the parts list.' },
   { name: 'A box that opens between the shafts', where: 'Gear train → Screws and feet → It opens, at Advanced', what: 'Two halves with bolts, pins and a gasket, so a finished shaft can be laid in with its bearings on. The Idler example has one.' },
   { name: 'Gears with teeth missing', where: 'Gear train → Missing teeth, at Advanced', what: 'Click any tooth away. The gear next to it then goes in steps, or there and back if two of them take turns, while the motor only turns one way. Half ring and Ring and gear show two ways to do that.' },
+  { name: 'Bevel gears, round a corner', where: 'Gear train → Add → Round a corner, or Start from → Round a corner', what: 'Two cones that turn the drive square to where it came from, with a box that has a bearing in the right wall for every shaft. How far each gear has to sit from the crossing is worked out.' },
   { name: 'Gears that are not round', where: 'Gear train → Shape, at Advanced, or Start from → Oval gears', what: 'Off centre, oval, three-sided or square. What it meshes with gets a shape that fits, the shafts stay where they are, and a graph shows how the speed goes up and down.' },
   { name: 'A rack, for going back and forth', where: 'Gear train → Add → Rack, or Start from → Rack gripper', what: 'Turns turning into sliding. Give the travel and the length follows. The whole train turns back at each end, and the box gets an opening for it.' },
   { name: 'A report as a PDF', where: 'Export → Report (PDF)', what: 'One gear, a gear and its shaft, or the whole gearbox on A4: an index, a page for every gear and shaft, how to put it together, the parts list, and every sum at the back.' },

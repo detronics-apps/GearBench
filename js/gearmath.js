@@ -30,6 +30,22 @@ export function dimensionRows(geometry, m) {
     ['Pitch, along the edge', 'p = π·m', geometry.circularPitch],
     ['Tooth thickness', 's, along the edge', geometry.toothThickness],
   ].map(([name, from, value]) => ({ name, from, value }));
+  const { cone } = geometry;
+  // A cone gets smaller towards the crossing, so its sizes are those of the wide end, and where that is.
+  if (cone) return [
+    ['Module, at the wide end', 'm', cone.m],
+    ['Pitch diameter, at the wide end', 'd = m·z', geometry.d],
+    ['Widest, over the tips', 'd_a = d + 2m·cos δ', 2 * cone.tip],
+    ['Slope of the cone, in degrees', 'tan δ = z / z of the other', cone.deltaDeg],
+    ['Along the slope to the point', 'R = d / (2·sin δ)', cone.R],
+    ['Length of the teeth', 'b, at most R / 3', cone.face],
+    ['Module, in the middle of the teeth', 'm · (1 − b / 2R)', (2 * cone.mean.r) / cone.z],
+    ['Whole depth, at the wide end', 'h = 2.25m', geometry.wholeDepth],
+    ['Its back to where the shafts cross', 'measured along its shaft', cone.back],
+    ['Its narrow end to where they cross', 'measured along its shaft', cone.near],
+    ['Longest, along its shaft', 'back to narrow end', cone.length],
+    ['Teeth it counts as for strength', 'z / cos δ', cone.like.z],
+  ].map(([name, from, value]) => ({ name, from, value }));
   return [
     ['Module', slanted ? 'of the cutter, m' : 'm', m],
     ['Pitch diameter', slanted ? 'd = m·z / cos β' : 'd = m·z', geometry.d],

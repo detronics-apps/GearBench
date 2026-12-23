@@ -334,12 +334,13 @@ export function boreProblems(spec, geometry) {
   const what = { plain: 'hole', spline: 'spline', hex: 'hexagonal hole' }[bore.type] || 'keyway';
 
   const outer = bore.radius + bore.slotDepth;
-  const wall = geometry.rf - outer;
+  const thin = geometry.core ?? geometry.rf;
+  const wall = thin - outer;
 
-  if (bore.radius >= geometry.rf) {
+  if (bore.radius >= thin) {
     problems.push({
       level: 'error',
-      text: `A ${bore.diameter} mm bore is bigger than the root circle (${(geometry.rf * 2).toFixed(1)} mm). There would be no gear left.`,
+      text: `A ${bore.diameter} mm bore is bigger than ${geometry.core ? 'the gear is at its narrow end' : 'the root circle'} (${(thin * 2).toFixed(1)} mm). There would be no gear left.`,
     });
   } else if (wall <= 0) {
     problems.push({

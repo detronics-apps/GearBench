@@ -8,7 +8,7 @@
  */
 
 import { svg } from './dom.js';
-import { shaftOutline } from '../shaft.js';
+import { shaftOutline, endMark } from '../shaft.js';
 import { fmtNum } from '../format.js';
 
 const FONT = { 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3 };
@@ -102,7 +102,7 @@ export function buildForceView(shaft, beam, { width = 860, height = 516, small =
       }
       root.append(
         text(xs[i], y, `${named ? `${named} · ` : ''}${fmtNum(Math.abs(p.f), 3)} N`, { 'text-anchor': 'middle', 'font-size': 12, 'font-weight': '600', fill: 'var(--text)' }),
-        text(xs[i], y + 13, p.kind === 'bearing' ? `${p.side} ${{ bush: 'bush', motor: 'motor', slot: 'nut', bolt: 'nut', press: 'wall' }[p.in] ?? 'bearing'}` : nameOf(p.id), { 'text-anchor': 'middle', 'font-size': 10.5 }),
+        text(xs[i], y + 13, p.kind === 'bearing' ? `${endMark(shaft, p.side)} ${{ bush: 'bush', motor: 'motor', slot: 'nut', bolt: 'nut', press: 'wall' }[p.in] ?? 'bearing'}` : nameOf(p.id), { 'text-anchor': 'middle', 'font-size': 10.5 }),
       );
     });
   }

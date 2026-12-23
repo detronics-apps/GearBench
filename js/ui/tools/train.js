@@ -31,6 +31,7 @@ import { swingSection, swingStats, swingPanels, swingHeadline, inWay, takeWayOut
 import { canMiss, movesOf, moveOn } from '../../halves.js';
 import { teethSection } from '../teeth-panel.js';
 import { shapeSection, shapeStats, shapePanels, teethHint } from '../shape-panel.js';
+import { cornerFields, cornerPanels, coneSizes, laidFlat } from '../corner-panel.js';
 import { motorSection, motorShafts, setMotor, addMotor, ringHoleFields } from '../motor-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
@@ -43,7 +44,7 @@ import {
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, setMember, reparentOptions, setGroup, updateShaft, scaleTrain,
   widthOf, materialIdOf, handOf, isWheel, canSprocket, shiftChain, setChain, setBelt, beltStopper,
-  shaftsInReach, shareShaft, hostOf, canTurnFree, isLoose, isShaped, mustBeRound, shapeStep,
+  shaftsInReach, shareShaft, hostOf, canTurnFree, isLoose, isShaped, isBevel, canBevel, mustBeRound, shapeStep,
 } from '../../train.js';
 import { BELTS, FLANGES, beltFor, beltWidthOf } from '../../pulley.js';
 import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
@@ -222,7 +223,7 @@ export function render(ctx) {
     motorSection(model, box, result, update, (s) => exitField(model, s, (fn) => update((draft) => { draft.train = fn(draft.train); }))),
     mountSection(model, box, update),
     strengthSection(model, strength, update),
-    geometrySection(model, layout, selectedId, update),
+    geometrySection(model, layout, box, selectedId, update),
     driveSection(model, turning, result, shaft?.gearIds.includes(state.selectedId) ? state.selectedId : selectedId, update),
     upkeepSection(upkeep, update),
     partsSection(work),
@@ -233,7 +234,7 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack([...swingPanels(model, layout, result), ...shapePanels(model, layout, result, selectedId), ...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
+  explainHost.append(...explainStack([...swingPanels(model, layout, result), ...shapePanels(model, layout, result, selectedId), ...cornerPanels(model, result, strength, selectedId), ...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
 
   const shift = selected ? shiftTo(model, selectedId) : null;
   const stroke = strokeOf(model, result.speeds);
@@ -278,7 +279,7 @@ export function render(ctx) {
             : selected.kind === 'gear' && !selected.belt && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
-      adds: (boxPicked && !box.open && atLeast('advanced') ? [
+      adds: (boxPicked && !box.open && !box.corner && atLeast('advanced') ? [
         model.box.split ? { label: 'Give it a lid again', note: 'It comes off at the end of the shafts, and the bolts and pins go.', run: () => setMount(update, { split: null }) }
           : { label: 'Open it between the shafts', note: 'Two halves with bolts all round, so that a finished shaft can be laid in.', run: () => setMount(update, { split: splitFor(box) }) },
         box.split ? null : model.box.screws ? { label: 'Take the screws out', note: 'Then the lid needs clamps or glue.', run: () => setMount(update, { screws: null }) }
@@ -394,6 +395,8 @@ function addTo(update, parentId, link) {
       // A belt is something you buy, so it starts as the one nearest in size to these gears.
       ...(link === 'belt' ? { belt: beltFor(draft.train.defaults.m) } : {}),
     });
+    // Its own teeth are ordinary ones. So there is a cone beside it now, and nobody asked for that by name.
+    if (link === 'bevel' && !isBevel(model, nodeById(model, parentId))) toast(`${parent.name || parentId} has ordinary teeth, so there is a cone beside it on its shaft now`);
     draft.train = model;
     draft.selectedId = id;
   });
@@ -446,7 +449,7 @@ function designShaft(update, id) {
  * change ripple through everything else.
  */
 function dimensionList({ geometry: g, width }) {
-  const rows = g.sprocket ? [
+  const rows = g.cone ? coneSizes(g) : g.sprocket ? [
     ['Pitch Ø', g.d, 'the circle the pins of the chain sit on'],
     ['Tip Ø', g.da, 'the blank you start from'],
     ['Root Ø', g.df, 'the bottom of the gaps the rollers sit in'],
@@ -470,9 +473,9 @@ function dimensionList({ geometry: g, width }) {
     ['Base Ø', g.db, 'the circle the involute unwinds from'],
     ['Tooth height', g.wholeDepth, 'addendum plus dedendum'],
   ];
-  return el('dl', { class: 'dims' }, rows.flatMap(([label, value, hint]) => [
+  return el('dl', { class: 'dims' }, rows.flatMap(([label, value, hint, unit = ' mm']) => [
     el('dt', { title: hint, text: label }),
-    el('dd', { class: 'value', text: `${fmtNum(value, 5)} mm` }),
+    el('dd', { class: 'value', text: `${fmtNum(value, 5)}${unit}` }),
   ]));
 }
 
@@ -489,9 +492,9 @@ function dimensionList({ geometry: g, width }) {
  * table shows the measured one; a mismatch would mean the drawing had come
  * adrift from the arithmetic, and there is a test that says it cannot.
  */
-function geometrySection(model, layout, selectedId, update) {
+function geometrySection(model, layout, box, selectedId, update) {
   const origin = originNode(model);
-  const rows = coordinateTable(model, layout, origin);
+  const rows = coordinateTable(model, layout, origin, box);
   const originName = rows.find((r) => r.id === origin)?.name || '—';
 
   const body = rows.map((row) => {
@@ -506,14 +509,15 @@ function geometrySection(model, layout, selectedId, update) {
       dia: fmtNum(diameter, 5),
       x: fmtNum(row.x, 5),
       y: fmtNum(row.y, 5),
-      a: row.centreDistance === null ? '—' : fmtNum(row.centreDistance, 5),
+      ...(box.corner ? { w: fmtNum(row.z, 5) } : {}),
+      a: row.link === 'bevel' ? 'cross' : row.centreDistance === null ? '—' : fmtNum(row.centreDistance, 5),
     };
   });
 
   return section('Positions and sizes', [
     el('p', {
       class: 'field__hint',
-      text: `Millimetres from the centre of ${originName}, x right and y up. “Ø” is the pitch diameter — a ring gear shows sun/ring. “a” is the centre distance to the gear it hangs off.`,
+      text: `Millimetres from the centre of ${originName}, x right and y up. “Ø” is the pitch diameter — a ring gear shows sun/ring. “a” is the centre distance to the gear it hangs off.${box.corner ? ' Z goes along the first shafts, away from the lid, because round a corner a gear is somewhere else than in the flat drawing.' : ''}`,
     }),
     table([
       { key: 'name', label: 'Gear' },
@@ -521,6 +525,7 @@ function geometrySection(model, layout, selectedId, update) {
       { key: 'dia', label: 'Ø', num: true },
       { key: 'x', label: 'X', num: true },
       { key: 'y', label: 'Y', num: true },
+      ...(box.corner ? [{ key: 'w', label: 'Z', num: true }] : []),
       { key: 'a', label: 'a', num: true },
     ], body, {
       selectedIndex: body.findIndex((r) => r._id === selectedId),
@@ -1096,6 +1101,8 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
         info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain, and a pulley has grooves that fit one kind of belt. Neither can mesh with a gear.',
       }) : null,
     );
+    fields.push(...cornerFields(model, node, shaft, patch));
+    const cone = isBevel(model, node);
     if (more) fields.push(aroundField(model, node.id, update));
     if (gear.rows.length > 1) fields.push(el('p', { class: 'muted', text: `Two belts cannot share the same teeth. ${gear.rows.length} run on this one, so it has ${gear.rows.length} rows of teeth side by side${gear.geometry.flange?.edge ? ', with a flange between them' : ''}, made as one part.${more ? ' For two separate wheels, add one on the same shaft and hang the other belt off that.' : ''}` }));
     if (node.belt && more) fields.push(
@@ -1104,7 +1111,7 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
         materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
     );
     if (!isWheel(node) && more) fields.push(
-      ...(isShaped(node) ? [] : [chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
+      ...(isShaped(node) || cone ? [] : [chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), node.helix || 'spur', (helix) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, { helix });
@@ -1119,13 +1126,13 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
       ...grooveFields(geometryOf(model, node), widthOf(model, node), (values) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, values);
       }))]),
-      numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
+      cone ? null : numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'node-width',
         hint: node.width ? 'Set for this gear alone.' : 'Follows the whole train. Type here to change just this gear.',
       }),
       selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
         materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
-      atLeast('expert') && !isShaped(node) ? numberField('Profile shift', node.x ?? 0, (x) => patch({ x }), {
+      atLeast('expert') && !isShaped(node) && !cone ? numberField('Profile shift', node.x ?? 0, (x) => patch({ x }), {
         min: -1, max: 1.2, step: 0.05,
         info: 'Cuts the tooth from further out on the rack. A positive shift fattens the root of a small pinion and cures undercut; it also pushes the centres apart.',
       }) : null,
@@ -1159,7 +1166,9 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
     }
 
     if (!isSet && parent.kind !== 'planetary') {
-      fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => link.id !== 'tension' && canAdd(model, parent, link) && (link.id !== 'chain' || parent.chain)).map((link) => ({
+      fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => link.id !== 'tension' && canAdd(model, parent, link) && (link.id !== 'chain' || parent.chain)
+        // One with ordinary teeth on it cannot be a cone as well.
+        && (link.id !== 'bevel' || node.link === 'bevel' || isBevel(model, parent) || canBevel({ ...model, nodes: model.nodes.filter((n) => n !== node) }, parent))).map((link) => ({
         value: link.id, label: link.label, title: link.summary,
       })), node.link, (value) => patch({ link: value, ...(value === 'belt' && !parent.belt ? { belt: beltFor(model.defaults.m) } : {}) }), {
         info: 'How this gear takes its drive from the one before it.',
@@ -1182,7 +1191,8 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
         info: 'A planetary set has three shafts on one axis, so a gear hung off it has to say which one it is bolted to.',
       }));
     }
-    if (move.edge === node.id) {
+    if (node.link === 'bevel') fields.push(laidFlat());
+    else if (move.edge === node.id) {
       fields.push(sliderField(`Angle round ${nameOf(model, move.pivot)}`, Number(node.angle) || 0, (angle) => patch({ angle }), {
         min: -180, max: 180, step: 1, format: (v) => `${v}°`,
         info: isLoop(node) ? 'Where this wheel sits around the one it hangs off. How far away it is, you choose just below.' : 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
@@ -1251,7 +1261,7 @@ function shaftSection(model, shaft, strength, update, ofSet = []) {
       } else if (shaft.role === 'input') {
         toast('Make another shaft the input first: something has to drive the train');
       } else {
-        draft.train = updateShaft(draft.train, shaft.id, { exit: role === 'idler' ? 'none' : shaft.members.length ? out : 'top' });
+        draft.train = updateShaft(draft.train, shaft.id, { exit: role === 'idler' ? 'none' : shaft.members.length || shaft.cornered ? out : 'top' });
       }
     }), { info: 'A gearbox can have one input and as many outputs as you like. An idler only carries the drive from one gear to the next, so its shaft never leaves the box.' }),
 
@@ -1283,13 +1293,17 @@ export function sameShaftLine(model, shaft) {
   return [el('p', { class: 'same', text: `${nameOf(model, shaft.id)} is one of ${others.length + 1} the same, so ${whole ? 'the shafts of the others change along with this one' : 'the shafts of the others keep the same thickness as this one'}.` })];
 }
 
+/** What the wall at one end of a shaft is called. */
+export const endOf = (shaft, side) => { const word = shaft.ends?.[side] ?? side; return word[0].toUpperCase() + word.slice(1); };
+
 /** Which side of the box a shaft leaves by. Asked on both pages. */
 export function exitField(model, shaft, change, more = []) {
   if (shaft.floats || shaft.fast) return null;
   // A motor sits on one side of the box, and that is where its shaft goes in.
   if (shaft.motor) more = [];
   const [label, info] = shaft.motor ? [`The ${wordFor(shaft.motor)} is at the`, 'Top and bottom as you see them from above. The top is the side the lid is on.'] : ['Comes out at the', 'Top and bottom as you see them from above.'];
-  const options = [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, ...more];
+  const options = [{ value: 'top', label: endOf(shaft, 'top') }, { value: 'bottom', label: endOf(shaft, 'bottom') }, { value: 'both', label: 'Both' }, ...more];
+  if (shaft.cornered) return el('p', { class: 'field__hint', text: `It can only leave at the ${endOf(shaft, shaft.shut.top ? 'bottom' : 'top').toLowerCase()}, because the corner is at its other end.` });
   if (!shaft.members.length) return chipField(label, options.filter((o) => !shaft.motor || o.value !== 'both'), shaft.exit, (exit) => change((m) => updateShaft(m, shaft.id, { exit })), { info });
   if (!canFlip(model, shaft.id)) return el('p', { class: 'field__hint', text: `It can only leave at the ${shaft.shut.top ? 'bottom' : 'top'}, because the planets are on its other side. To turn the set round, change “Sits” of the gear or stage it is joined to.` });
   return chipField(label, options.filter((o) => o.value !== 'both'), shaft.exit, (exit) => change((m) => sendOut(m, shaft.id, exit)), {
@@ -1370,6 +1384,9 @@ const feetFor = (box) => ({ d: suggestScrew(box.size, 4), count: 2 });
 /** What closes the gearbox, and what holds it down. */
 function mountSection(model, box, update) {
   if (box.open) return null;
+  if (box.corner) return section('Screws and feet', [
+    el('p', { class: 'field__hint', text: 'A box that goes round a corner has shafts coming out of its sides, right where screws and feet would go. The bench does not place those yet, so you have to add them yourself, or clamp or glue the lid.' }),
+  ], { key: 'mount', group: 'train', info: 'What keeps the gearbox shut, and what holds it down.' });
   const asked = model.box;
   const { screws, feet } = box.mount ?? {};
   const size = (label, key, start, options) => selectField(label, [{ value: 0, label: 'None' }, ...SCREWS.map(({ d }) => ({ value: d, label: `M${d}` }))], asked[key]?.d ?? 0,
@@ -1458,13 +1475,14 @@ function boxSection(model, box, update) {
     ], box.mode, (mode) => set('box', { mode }), {
       info: 'A rectangle is easier to machine. Shrink-wrap follows the gears with one even wall and no sharp corners, so it is lighter and prints well.',
     }),
-    more && box.mode === 'wrap' ? chipField('Underneath', [
+    box.corner && box.mode === 'wrap' ? el('p', { class: 'field__hint', text: 'Round a corner the box is always a rectangle, so that every shaft has a flat wall square to it.' }) : null,
+    more && box.mode === 'wrap' && !box.corner ? chipField('Underneath', [
       { value: 'round', label: 'Round', title: 'Follows the gears all the way round' },
       { value: 'flat', label: 'Flat base', title: 'Straight sides down to a flat bottom it can stand on' },
     ], box.base === null ? 'round' : 'flat', (value) => underneath(value === 'flat' ? 10 : null), {
       info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at.',
     }) : null,
-    more && box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
+    more && box.mode === 'wrap' && box.base !== null && !box.corner ? numberField('How far down', box.base, (base) => set('box', { base }), {
       min: 0, max: 1000, step: 5, unit: 'mm', key: 'box-base',
       hint: 'Below the lowest point of the wall. At 0 it is only flattened off.',
     }) : null,

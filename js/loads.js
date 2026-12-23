@@ -14,6 +14,7 @@ import { torquesOf } from './stages.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
 import { rackForces } from './rack.js';
+import { zAt } from './corner.js';
 
 /** How much a belt or chain pulls its shafts together, for each newton it drives with. */
 const PULL = { belt: 1.5, chain: 1.1 };
@@ -77,8 +78,21 @@ export function shaftLoads(model, box, result) {
     }
 
     const spec = geometryOf(model, b);
-    const { tangential, radial, axial } = meshForces(spec, torque);
     const spin = Math.sign(body(a.id)?.rpm || 1);
+    if (node.link === 'bevel') {
+      // Laid flat the two push each other like any pair does, sideways and round. And both are pushed along their shafts, away from the crossing.
+      for (const [gear, side, way] of [[follower, -1, 1], [driver, 1, -1]]) {
+        const { cone, tip } = gear.geometry;
+        const at = meshForces(gear.geometry, gear === follower ? torque : (torque * driver.geometry.z) / follower.geometry.z);
+        const [fx, fy] = [way * (-uy * spin * at.tangential + ux * at.radial), way * (ux * spin * at.tangential + uy * at.radial)];
+        loads[shaftFor(gear.id).id].push({
+          gearId: gear.id, z: zAt(gear, cone.mean.a), r: cone.mean.r, fx, fy, fz: -tip * at.axial, ux: ux * side, uy: uy * side,
+          turn: twists(gear.id) ? (cone.mean.r * side * (ux * fy - uy * fx)) / 1000 : 0,
+        });
+      }
+      continue;
+    }
+    const { tangential, radial, axial } = meshForces(spec, torque);
     const internal = driver.internal || follower.internal;
     // Where they touch, seen from the driver: towards the follower, unless the
     // driver is the ring, or the pinion sits inside one, on the far side of it.
@@ -291,7 +305,9 @@ export function bushProblems(shaft, { rub, statics, loose = [] }) {
     out.push({ level: 'warn', text: `The bush on ${shaft.name} ${why(rub)}. Use ${shaft.still ? 'a wider wheel' : 'ball bearings'}${rub.by === 'v' ? '' : ' or a thicker shaft'}.` });
   }
   if (!shaft.still && statics.axial > 0.05 * Math.max(...statics.bearings.map((b) => b.radial))) {
-    out.push({ level: 'warn', text: `The slanted teeth on ${shaft.name} push it along with ${Number(statics.axial.toPrecision(3))} N, and a plain bush does not hold that. Use ball bearings, or double helical teeth.` });
+    out.push({ level: 'warn', text: shaft.cornered
+      ? `The cone on ${shaft.name} pushes it along with ${Number(statics.axial.toPrecision(3))} N, and a plain bush does not hold that. Use ball bearings.`
+      : `The slanted teeth on ${shaft.name} push it along with ${Number(statics.axial.toPrecision(3))} N, and a plain bush does not hold that. Use ball bearings, or double helical teeth.` });
   }
   return out;
 }

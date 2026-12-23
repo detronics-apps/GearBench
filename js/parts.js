@@ -73,6 +73,11 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     const missing = geometry.cut ? `, only ${geometry.cut.left} of them there${node.gone ? ` (${teethText(geometry.cut.teeth)}, counted anticlockwise)` : ''}${skew && (gear.features.length || (bore && bore.type !== 'plain')) ? ` and turned ${Math.abs(skew)}°` : ''}` : '';
     const shift = geometry.xn ? `, shift ${Number(geometry.xn.toFixed(3))}` : '';
     const angle = geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : '';
+    const { cone } = geometry;
+    if (cone) {
+      add('gear', node.name, `bevel gear, module ${Number(cone.m.toFixed(3))}, ${node.z} teeth to go with ${cone.mate}, teeth ${mm(cone.face)} mm long, ${mm(cone.length)} mm along its shaft${angle}${hole}`, material, true);
+      continue;
+    }
     add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth${missing}, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 

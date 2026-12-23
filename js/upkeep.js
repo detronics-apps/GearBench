@@ -68,22 +68,24 @@ export function toothWear(model, result, factor = 1) {
   const out = [];
   for (const node of model.nodes) {
     const parent = node.parent && nodeById(model, node.parent);
-    if (!parent || parent.kind !== 'gear' || !['mesh', 'internal'].includes(node.link)) continue;
+    if (!parent || parent.kind !== 'gear' || !['mesh', 'internal', 'bevel'].includes(node.link)) continue;
     const [small, big] = node.z < parent.z ? [node, parent] : [parent, node];
     const T = torque(small.id) * factor;
     if (!Number.isFinite(T)) continue;
     const g = geometryOf(model, small);
     const materials = [small, big].map((n) => materialIdOf(model, n));
     const limit = Math.min(...materials.map((id) => materialOf(id).contact ?? 0));
+    // Of a bevel gear the middle of the teeth, as if on the bigger gear that they are the teeth of.
+    const at = g.cone ? { d: 2 * g.cone.mean.r, d1: (2 * g.cone.mean.r) / Math.cos(g.cone.delta), u: (big.z / small.z) ** 2 } : { d: g.d, d1: g.d, u: big.z / small.z };
     const stress = contactStress({
-      force: (2000 * T) / g.d, width: Math.min(faceOf(model, small), faceOf(model, big)),
-      d1: g.d, u: big.z / small.z, internal: node.link === 'internal', alphaDeg: g.alphaDeg, materials,
+      force: (2000 * T) / at.d, width: Math.min(faceOf(model, small), faceOf(model, big)),
+      d1: at.d1, u: at.u, internal: node.link === 'internal', alphaDeg: g.alphaDeg, materials,
     });
     const use = limit ? stress / limit : null;
     out.push({
       small, big, stress, limit: limit || null, use,
       verdict: use === null ? 'wears' : use > 1 ? 'pits' : use > 0.8 ? 'watch' : 'lasts',
-      speed: pitchLineVelocity(g.d, result.speeds[small.id] ?? 0),
+      speed: pitchLineVelocity(at.d, result.speeds[small.id] ?? 0),
     });
   }
   // In a planetary set the sun works hardest: small, and pushed by every planet at once.
@@ -129,7 +131,7 @@ export function upkeepOf(model, box, result, chains = []) {
   const duties = box.shafts.filter((s) => s.bearing).map((shaft) => ({ shaft, duty: shaftDuty(shaft, loads[shaft.id]) }));
   const bearings = duties.filter(({ shaft }) => !shaft.bearing.kind).map(({ shaft, duty }) => ({ shaft, hours: duty.hours / factor ** 3 }));
 
-  const toothed = model.nodes.some((n) => !n.chain && n.link !== 'belt' && (n.link === 'mesh' || n.link === 'internal' || n.kind === 'planetary'));
+  const toothed = model.nodes.some((n) => !n.chain && n.link !== 'belt' && (['mesh', 'internal', 'bevel'].includes(n.link) || n.kind === 'planetary'));
   const slow = wear.length ? Math.min(...wear.map((w) => w.speed)) : null;
   const bath = toothed && !box.open && ['mineral', 'synthetic'].includes(service.oil);
   const interval = toothed && service.oil !== 'dry' ? oilInterval(service) : null;

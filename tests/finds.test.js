@@ -37,6 +37,7 @@ test('each find can be reached, by doing what it says', () => {
     expert: snap(ui('expert')),
     idler: snap({ train: PRESETS.idler.build() }),
     hunting: snap({ train: PRESETS.hunting.build() }),
+    corner: snap({ train: PRESETS.corner.build() }),
     uneven: snap({ train: PRESETS.oval.build() }),
     undercut: snap({ train: updateNode(base.train, 'g1', { z: 10 }) }),
     multiplied: snap({ train: PRESETS.compound.build() }),

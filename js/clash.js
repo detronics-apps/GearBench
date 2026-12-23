@@ -10,6 +10,7 @@
 
 import { bandsOf } from './loop.js';
 import { partName } from './stages.js';
+import { sideOf } from './train.js';
 
 /** The parts a message points at. A mistake in one gear points at that gear. */
 export const hitsOf = (problem) => problem.hits ?? (problem.level === 'error' && problem.nodeId ? [problem.nodeId] : []);
@@ -50,7 +51,7 @@ export function bandProblems(model, box) {
     const flat = { z0: Math.min(...middle) - size.width / 2, z1: Math.max(...middle) + size.width / 2 };
     // Its own wheels, and what is on the same shafts as those.
     const own = box.loops[node.id].arcs;
-    const strange = (p) => !own.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 1e-6);
+    const strange = (p) => (!box.corner || p.side === sideOf(model, node.id)) && !own.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 1e-6);
     const near = (p, r) => strange(p) && nearestTo(p, points) < r + size.thick / 2 - 1e-6;
     const gears = box.gears.filter((g) => !g.internal && overlapZ(flat, g) && near(g, g.r));
     const shafts = box.shafts.filter((s) => overlapZ(flat, s.design) && near(s, (s.design.body || s.d) / 2) && !gears.some((g) => s.gearIds.includes(g.id)));

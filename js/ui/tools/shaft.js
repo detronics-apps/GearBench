@@ -18,7 +18,7 @@ import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
-import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine, exitField, STUCK } from './train.js';
+import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine, exitField, endOf, STUCK } from './train.js';
 import { partById, partName } from '../../stages.js';
 import { nodeById, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { trainPhases } from '../../phase.js';
@@ -49,6 +49,7 @@ export function render(ctx) {
   const { layout, result, box, red } = workOut(model);
   const shaft = box.shafts.find((s) => s.id === (own ? model.nodes[0].id : state.shaftOf)) || box.shafts[0];
   const { design } = shaft;
+  const topEnd = shaft.marks ? 'left end' : 'top end';
   const patch = (values) => change((m) => updateShaft(m, shaft.id, values));
   const loads = own ? assumedLoads(model, box, shaft) : shaftLoads(model, box, result)[shaft.id];
   const duty = shaftDuty(shaft, loads);
@@ -186,7 +187,7 @@ export function render(ctx) {
   const removeLabel = `Remove ${gear.name || gearId}${hung ? ' and what hangs on it' : ''}`;
   // Written once, used where the part is picked and in the list of stops.
   const stopField = () => (shaft.hex === 'bar' ? el('p', { class: 'field__hint', text: 'Hex bar is no thicker anywhere, so it has no end stop of its own. Something loose holds the gears from both sides.' }) : chipField('End stop', [
-    { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'none', label: 'None' },
+    { value: 'top', label: endOf(shaft, 'top') }, { value: 'bottom', label: endOf(shaft, 'bottom') }, { value: 'none', label: 'None' },
   ], design.stop, (stop) => patch({ stop }), {
     info: 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.',
   }));
@@ -195,7 +196,7 @@ export function render(ctx) {
     { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
     { value: 'none', label: 'Nothing' },
   ], shaft.settings.hold || design.parts.find((p) => ['collar', 'ring'].includes(p.kind))?.kind || 'none', (hold) => patch({ hold }));
-  const fixedField = () => (shaft.bearings.length > 1 && !shaft.still ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
+  const fixedField = () => (shaft.bearings.length > 1 && !shaft.still ? chipField('Held bearing', [{ value: 'top', label: endOf(shaft, 'top') }, { value: 'bottom', label: endOf(shaft, 'bottom') }], design.fixed, (fixed) => patch({ fixed }), {
     info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
   }) : null);
   const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: () => [...runsInFields(shaft, patch), fixedField()], nut: () => runsInFields(shaft, patch), motor: () => runsInFields(shaft, patch) }[picked?.kind];
@@ -231,7 +232,7 @@ export function render(ctx) {
         el('p', { class: 'muted', text: partNote(picked, { fixed: design.fixed, alone: shaft.bearings.length === 1 }) }),
         el('dl', { class: 'dims' }, [
           ['Along the shaft', `${mm(lengthOf(picked))} mm`],
-          !shaft.motor ? ['Starts at', `${mm(picked.z0 - design.z0)} mm from the top end`] : picked.kind === 'motor' ? null
+          !shaft.motor ? ['Starts at', `${mm(picked.z0 - design.z0)} mm from the ${topEnd}`] : picked.kind === 'motor' ? null
             : ['Starts at', `${mm(shaft.motor.side === 'top' ? picked.z0 - design.z0 : design.z1 - picked.z1)} mm from the ${wordFor(shaft.motor)}`],
           picked.D ? ['Across', `Ø${mm(picked.D)} mm`] : null,
           push && atLeast('advanced') ? [picked.kind === 'bearing' ? `Pushes back (F${push.n})` : 'Pushes the shaft', `${fmtNum(Math.hypot(push.f, push.across ?? 0), 3)} N`] : null,
@@ -239,7 +240,7 @@ export function render(ctx) {
       ]) : el('p', { class: 'muted', text: 'Click a number in the drawing, or a row here, to see what it is.' }),
       ...(atLeast('advanced') && ownField ? [ownField()].flat() : []),
       loose ? buttonRow([button(loose.label, loose.run, { small: true, key: 'on-loose' })]) : null,
-      table([{ key: 'n', label: '#', num: true }, { key: 'what', label: 'From the top of the box down' }],
+      table([{ key: 'n', label: '#', num: true }, { key: 'what', label: shaft.marks ? 'From left to right in the drawing' : 'From the top of the box down' }],
         design.parts.map((part) => ({ n: part.n, what: partLabel(part), key: partKey(part) })), {
           onRowClick: (row) => pickPart(row.key), selectedIndex: design.parts.indexOf(picked),
         }),
@@ -302,12 +303,12 @@ export function render(ctx) {
 
     section('Every step', [
       table([
-        { key: 'what', label: 'From the top' }, { key: 'd', label: 'Ø mm', num: true }, { key: 'l', label: 'Long, mm', num: true },
+        { key: 'what', label: shaft.marks ? 'From the left' : 'From the top' }, { key: 'd', label: 'Ø mm', num: true }, { key: 'l', label: 'Long, mm', num: true },
       ], stepRows(design).steps),
       design.cuts.length ? table([
         { key: 'what', label: 'Cut into it' }, { key: 'size', label: 'mm', num: true }, { key: 'at', label: 'Starts at', num: true },
       ], stepRows(design, nameOf).cuts) : null,
-    ], { key: 'steps', group: 'shaft', info: 'Measured from the top end of the shaft.' }),
+    ], { key: 'steps', group: 'shaft', info: `Measured from the ${topEnd} of the shaft.` }),
 
     section('Loads', [
       buttonRow([button(graph.pressed ? 'Back to the shaft' : 'Show the force diagrams', forces, { small: true, primary: !graph.pressed, key: 'show-forces' })]),
@@ -317,7 +318,7 @@ export function render(ctx) {
       duty.bearings.length ? table([
         { key: 'side', label: shaft.still ? 'End' : 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
-        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in', motor: `, the ${wordFor(shaft.motor)}` }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
+        side: `${endOf(shaft, b.side)}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in', motor: `, the ${wordFor(shaft.motor)}` }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
       }))) : el('p', { class: 'field__hint', text: stuck ? STUCK[shaft.fast ? 'fast' : 'floats'] : 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
@@ -414,7 +415,7 @@ function beamPanel(beam, nameOf) {
       '',
       b && gears.every((p) => Math.abs(p.along) < 1e-6) ? `Standing at F1: F2 = −(${gears.map((p) => `${n(p.f)} × ${mm(p.z - a.z)}`).join(' + ')}) / ${mm(b.z - a.z)} = ${n(b.f)} N\n` : '',
       `Most shear     ${n(Math.abs(shear.most.v))} N`,
-      `Most bending   ${n(Math.abs(moment.most.v))} N·m, ${mm(moment.most.z - beam.z0)} mm from the top end`,
+      `Most bending   ${n(Math.abs(moment.most.v))} N·m, ${mm(moment.most.z - beam.z0)} mm from the left end`,
       `Most torque    ${n(Math.abs(twist.most.v))} N·m`,
     ].join('\n'),
   };

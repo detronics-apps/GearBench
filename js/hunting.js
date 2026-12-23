@@ -35,7 +35,7 @@ export function toothHits(z1, z2, turns) {
 /** The gears whose teeth run in the teeth of this one, and which of the two is the ring, if any. */
 export function partnersOf(model, id) {
   const node = nodeById(model, id);
-  const meshes = (n) => n.link === 'mesh' || n.link === 'internal';
+  const meshes = (n) => ['mesh', 'internal', 'bevel'].includes(n.link);
   // Teeth that are not there meet nothing.
   if (node?.kind !== 'gear' || missesTeeth(node) || isShaped(node)) return [];
   return model.nodes.filter((n) => n.kind === 'gear' && !missesTeeth(n) && ((n.parent === id && meshes(n)) || (node.parent === n.id && meshes(node))))

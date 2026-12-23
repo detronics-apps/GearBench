@@ -86,6 +86,7 @@ export const defaults = () => ({
     borePlay: HEX_PLAY,
     features: [],
     gone: [],
+    mate: 0,               // teeth on the other one, for a gear that turns a corner
     series: 'I',
     width: 20,
     material: 'steel',
@@ -247,6 +248,7 @@ function otherTools(incoming, base) {
       borePlay: gear('borePlay', 0, 5),
       features: featuresFrom(incoming.gear?.features).filter((f) => f.kind !== 'dowel'),
       gone: goneFrom(incoming.gear?.gone),
+      mate: gearWhole('mate', 0, 400),
       series: gearPick('series', ['I', 'II', 'any']),
       width: gear('width', 0.1, 5000),
       material: gearPick('material', Object.keys(MATERIALS)),

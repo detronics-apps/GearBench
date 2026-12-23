@@ -179,7 +179,9 @@ test('no preset opens on a gearbox problem', () => {
     for (const model of [preset.build(), wrap(preset.build())]) {
       // The handle of the ring drive needs the open air, and says so if you put a box round it.
       const boxed = preset === PRESETS.ring && model.box.mode === 'wrap';
-      assert.equal(boxOf(model).problems.length, boxed ? 1 : 0, `${preset.label}: ${JSON.stringify(boxOf(model).problems)}`);
+      // Something to know is not a problem: round a corner a shaft is held at one end.
+      const problems = boxOf(model).problems.filter((p) => p.level !== 'info');
+      assert.equal(problems.length, boxed ? 1 : 0, `${preset.label}: ${JSON.stringify(problems)}`);
     }
   }
 });

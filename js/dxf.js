@@ -17,6 +17,7 @@
 import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
 import { curveOf } from './oval.js';
+import { bevelBlank } from './bevel.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
 import { ringMount } from './stages.js';
@@ -110,7 +111,8 @@ export function gearEntities(geometry, outline, {
   const sin = Math.sin(angle);
   const place = (p) => ({ x: cx + p.x * cos - p.y * sin, y: cy + p.x * sin + p.y * cos });
 
-  const entities = [polyline(outline.map(place), { layer: DXF_LAYERS.profile.name })];
+  // A cone cannot be cut out of a plate, so its teeth are only there to look at.
+  const entities = [polyline(outline.map(place), { layer: (geometry.cone ? DXF_LAYERS.reference : DXF_LAYERS.profile).name })];
 
   if (geometry.internal && rim) {
     entities.push(circle(cx, cy, rim, { layer: DXF_LAYERS.profile.name }));
@@ -145,6 +147,20 @@ export function gearEntities(geometry, outline, {
     entities.push(line(cx, cy - mark, cx, cy + mark));
   }
   return entities;
+}
+
+/** A bevel gear before its teeth are cut, seen from the side with its shaft lying down: what to turn on a lathe. The crossing is at 0. */
+export function blankEntities(geometry, { bore = 0 } = {}) {
+  const { cone } = geometry;
+  const side = bevelBlank(cone);
+  const at = (way) => ({ a, r }) => ({ x: a, y: way * r });
+  return [
+    polyline([...side.map(at(1)), ...[...side].reverse().map(at(-1))], { layer: DXF_LAYERS.profile.name }),
+    ...(bore > 0 ? [1, -1].map((way) => line(cone.front, way * bore, cone.back, way * bore, { layer: DXF_LAYERS.bore.name })) : []),
+    // The pitch cone, all the way to where the shafts cross.
+    ...[1, -1].map((way) => line(0, 0, cone.pitch, way * geometry.r, { layer: DXF_LAYERS.pitch.name })),
+    line(-geometry.m, 0, cone.back + geometry.m, 0),
+  ];
 }
 
 /** A bare shaft seen from the side, its key slots as seen from above, and its centre line. */

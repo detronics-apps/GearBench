@@ -17,6 +17,7 @@
  */
 
 import { gearOutline } from './involute.js';
+import { bevelVolume } from './bevel.js';
 import { boreOutline, resolveBore, ARM_PLAY } from './bore.js';
 import { materialOf } from './strength.js';
 
@@ -243,6 +244,8 @@ const areaOf = (loop) => Math.abs(loop.reduce((sum, p, i) => {
 /** About how many grams a gear is. Flanges and grooves are left out. */
 export function gramsOf(geometry, { width, bore = null, features = [], material }) {
   const hole = bore && bore.diameter > 0 ? boreOutline(bore) : null;
+  // ponytail: the hole as long as the whole gear, though near the narrow end there is a little less round it.
+  if (geometry.cone) return ((bevelVolume(geometry.cone) - (hole ? areaOf(hole) * (geometry.cone.back - geometry.cone.front) : 0)) / 1000) * materialOf(material).density;
   const flat = areaOf(gearOutline(geometry, { flankSteps: 6, tipSteps: 2, rootSteps: 3 })) - (hole ? areaOf(hole) : 0);
   const hollow = hole?.pocket ? (areaOf(hole.pocket.loop) - areaOf(hole)) * hole.pocket.depth : 0;
   const round = features.reduce((sum, f) => sum + (f.kind === 'pin' ? f.height : -width) * f.count * Math.PI * (f.d / 2) ** 2, 0);

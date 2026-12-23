@@ -13,7 +13,7 @@ import { nodeById, geometryOf } from './train.js';
 import { gcd } from './format.js';
 import { swungBy } from './halves.js';
 
-const touching = (model) => model.nodes.filter((n) => ['mesh', 'internal'].includes(n.link) && nodeById(model, n.parent)?.kind === 'gear');
+const touching = (model) => model.nodes.filter((n) => ['mesh', 'internal', 'bevel'].includes(n.link) && nodeById(model, n.parent)?.kind === 'gear');
 const did = (what) => ({ events }) => events.includes(what);
 
 export const FINDS = [
@@ -49,6 +49,12 @@ export const FINDS = [
     what: 'These two tooth counts share no divisor, so every tooth meets every other one before the pattern repeats. That is why real gearboxes are full of odd numbers like 11 and 41.',
     hint: 'Find two tooth counts that nothing divides into both of.',
     earn: ({ model }) => touching(model).some((n) => gcd(n.z, nodeById(model, n.parent).z) === 1),
+  },
+  {
+    id: 'corner', name: 'Turned a corner', group: 'What gears really do',
+    what: 'Two cones roll on each other just as well as two tins, as long as their points come together. That is where the two shafts would cross.',
+    hint: 'Not every shaft lies beside the last one. Add a gear that goes round a corner.',
+    earn: ({ model }) => model.nodes.some((n) => n.link === 'bevel'),
   },
   {
     id: 'uneven', name: 'Left the circle behind', group: 'What gears really do',

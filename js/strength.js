@@ -15,6 +15,7 @@
  * Units: mm, N, N·m, MPa, rpm.
  */
 
+import { bevelForces } from './bevel.js';
 import { gearGeometry, involute, tangentialForce, pitchLineVelocity, DEG } from './gearmath.js';
 
 /**
@@ -99,11 +100,13 @@ export const speedFactor = (v) => 6.1 / (6.1 + Math.abs(v));
  */
 export function toothCapacity(spec, { width, material, rpm = 0 }) {
   const beta = (spec.betaDeg || 0) * DEG;
-  const mn = spec.mn ?? spec.m;
-  const d = spec.m * spec.z;
+  // The teeth of a bevel gear get thinner towards the crossing, so it goes by the middle of them.
+  const { cone } = spec;
+  const mn = cone ? (2 * cone.mean.r) / spec.z : spec.mn ?? spec.m;
+  const d = cone ? 2 * cone.mean.r : spec.m * spec.z;
   const { sigma } = materialOf(material);
   // The thinnest tooth of one that is not round is at its sharpest corner, and that is like one on a much smaller gear.
-  const Y = lewisY(spec.shape ? (2 * spec.shape.sharpest) / spec.m : spec.z / Math.cos(beta) ** 3, { alphaDeg: spec.alphaN ?? spec.alphaDeg, x: spec.xn ?? spec.x ?? 0 });
+  const Y = lewisY(cone ? cone.like.z : spec.shape ? (2 * spec.shape.sharpest) / spec.m : spec.z / Math.cos(beta) ** 3, { alphaDeg: spec.alphaN ?? spec.alphaDeg, x: spec.xn ?? spec.x ?? 0 });
   const v = pitchLineVelocity(d, Number.isFinite(rpm) ? rpm : 0);
   const force = sigma * Math.max(0, width) * mn * Y * speedFactor(v);
   return { force, torque: (force * d) / 2000 / (spec.shape?.peak ?? 1), sigma, Y, v, speed: speedFactor(v), d, mn };
@@ -117,6 +120,7 @@ export function toothCapacity(spec, { width, material, rpm = 0 }) {
  * cancels inside the gear and the bearings never see it.
  */
 export function meshForces(spec, torqueNm) {
+  if (spec.cone) return bevelForces(spec, torqueNm);
   const tangential = Math.abs(tangentialForce(torqueNm, spec.m * spec.z)) * (spec.shape?.peak ?? 1);
   return {
     tangential,

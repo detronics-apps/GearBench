@@ -400,6 +400,9 @@ export function partNote(part, { fixed = null, alone = false } = {}) {
   }
 }
 
+/** What the one or the other end of a shaft is called in a drawing of it alone. */
+export const endMark = (shaft, side) => shaft.marks?.[side] ?? side;
+
 /** The order it goes together in, as instructions. */
 function assembly({ shaft, flat, parts, cuts, stop, seat, length, thickest }) {
   const nut = parts.find((p) => p.kind === 'nut');
@@ -423,7 +426,7 @@ function assembly({ shaft, flat, parts, cuts, stop, seat, length, thickest }) {
       const key = cuts.find((c) => c.for === part.id);
       if (key) out.push(`Put ${key.count > 1 ? 'both keys' : 'the key'} for ${part.name} in ${key.count > 1 ? 'their slots' : 'its slot'}: ${[key.width, key.height, key.length].map((v) => Number(v.toFixed(1))).join(' × ')} mm.`);
       if (part.loose) out.push(`Press the bush into ${part.name}, and put a drop of oil in it.`);
-      out.push(shaft.floats && !i ? `Press ${part.name} on, flush with the end.` : `Slide ${part.name} on from the ${shaft.floats ? 'other end' : free}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
+      out.push(shaft.floats && !i ? `Press ${part.name} on, flush with the end.` : `Slide ${part.name} on from the ${shaft.floats ? 'other end' : endMark(shaft, free)}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
       if (part.id.endsWith('.carrier')) out.push('Push its pins into their holes, flush with the back, and put a planet on each with a drop of oil.');
     } else if (part.kind === 'spacer') out.push(`Slide the ${Number((part.z1 - part.z0).toFixed(1))} mm spacer up against it.`);
     else if (part.kind === 'collar') out.push('Slide the collar up tight and turn its grub screw in.');
@@ -437,7 +440,7 @@ function assembly({ shaft, flat, parts, cuts, stop, seat, length, thickest }) {
   else if (bearings && parts.some((p) => p.bush)) out.push(`Press ${bearings > 1 ? 'a bush into each wall' : 'the bush into the wall'}, oil ${bearings > 1 ? 'them' : 'it'}, and slide the shaft in up to the step.`);
   else if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
   if (shaft.floats) out.push('It goes into the box together with the planetary sets at both ends of it.');
-  if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');
+  if (shaft.exit !== 'none') out.push(`${shaft.marks ? 'Put it out through the wall' : 'Lower it into the box'}, and fit whatever it drives to the end that sticks out.`);
   return out;
 }
 

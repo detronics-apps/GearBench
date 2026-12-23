@@ -12,7 +12,7 @@
 
 import { svg } from './dom.js';
 import { gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { shaftOutline, slotOutline, nutOutline, partLabel, partKey } from '../shaft.js';
+import { shaftOutline, slotOutline, nutOutline, partLabel, partKey, endMark } from '../shaft.js';
 import { spread } from './force-view.js';
 import { fmtNum } from '../format.js';
 
@@ -181,7 +181,7 @@ export function buildShaftView(shaft, {
     root.appendChild(scaleBar(scale, { x: 10, y: H - 20, grid: showGrid ? gridStep(scale) : 0 }));
     // Which end is which, in the words the box uses.
     for (const [side, x, anchor] of [['top', px(design.z0) - 7, 'end'], ['bottom', px(design.z1) + 7, 'start']]) {
-      root.appendChild(svg('text', { x, y: axis + reach * scale + 55, 'text-anchor': anchor, 'font-size': 11, 'font-weight': '600', fill: 'var(--text-dim)', ...FONT }, side));
+      root.appendChild(svg('text', { x, y: axis + reach * scale + 55, 'text-anchor': anchor, 'font-size': 11, 'font-weight': '600', fill: 'var(--text-dim)', ...FONT }, endMark(shaft, side)));
     }
   }
   if (onPick) {

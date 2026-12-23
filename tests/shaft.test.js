@@ -163,7 +163,8 @@ test('teeth push each gear the way it turns, with the torque it carries', () => 
     }
     // Every push has an equal one back. Gears with missing teeth take turns, and only the first of those counts for what they push.
     // What a rack pushes back against is outside the box.
-    if (model.nodes.some((n) => n.also) || model.racks?.length) continue;
+    // Round a corner they have to be folded up first: see corner.test.js.
+    if (model.nodes.some((n) => n.also) || model.racks?.length || box.corner) continue;
     for (const axis of ['fx', 'fy', 'fz']) near(loads.reduce((sum, l) => sum + l[axis], 0), 0, 1e-6);
   }
 });

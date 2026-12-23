@@ -109,55 +109,20 @@ needs to turn back.
 
 ---
 
-## Bevel gears, and shafts at an angle
+## More for the corners
 
-*Asked for on 2026-12-23: "add like different angles. Which then also adjusts the
-angle at which the gearbox would be, because it needs to be perpendicular to the
-shaft for that gear. So for example, we can start making like 90-degree gears.
-That mesh with each other."*
+*Bevel gears at 90° shipped in 2.16.0, asked for on 2026-12-23: "add like different angles.
+Which then also adjusts the angle at which the gearbox would be."* What is left:
 
-**Where:** Gear train, as a way to attach the next gear under *Add* ("Round a
-corner"), with the angle between the shafts at Advanced. 90° to start with.
-
-Ordinary gears roll on each other like two cylinders. Bevel gears roll like two
-cones that touch along a line, with their tips in one point. That point is where
-the two shafts would cross, and everything is measured from it.
-
-**This is the biggest item on the list.** Everything now assumes that all shafts
-are parallel: positions are `x` and `y`, and the third direction is only which
-plane a gear is in. A shaft that goes round a corner touches the layout, all
-three views, the box, the forces and the exports. So in steps, each one useful
-by itself:
-
-1. **A pair by itself**, on its own tab or in Single gear: two tooth counts, the
-   angle, the module. In 3D and as STL. No train, no box.
-2. **In the train, at 90° only.** Each shaft gets a direction as well as a place.
-   What hangs on the second shaft is drawn flat as now, in a view square to that
-   shaft, with a way to step from one side of the corner to the other.
-3. **The box round the corner:** every wall with a bearing in it stands square to
-   its own shaft. For a rectangle that is one more wall; shrink-wrap follows a
-   flat outline now and needs a new idea.
-4. **Other angles.** The sums do not change, only the walls. Stop where a cone
-   angle reaches 90°: past that the big gear turns inside out, like a ring.
-
-What it has to do:
-
-- **Cone angles** follow from the teeth and the angle `Σ` between the shafts:
-  `tan δ₁ = sin Σ / (z₂/z₁ + cos Σ)` and `δ₂ = Σ − δ₁`. At 90° with equal teeth
-  both are 45°, which are called mitre gears. The ratio is still `z₂/z₁`.
-- **Teeth** shrink towards the tip of the cone. The module is the one at the wide
-  end. Drawn as an ordinary gear with `z / cos δ` teeth on the back of the cone,
-  which is the usual approximation (Tredgold) and good enough to print; say so.
-- **Width:** no more than a third of the length of the cone, or the teeth at the
-  narrow end get too thin to carry or to print.
-- **Forces:** a bevel gear also pushes along its shaft, even with straight teeth.
-  `js/loads.js` can carry that already, for helical gears.
-- **Mounting:** both gears have to sit at the right distance from the crossing
-  point, so show that distance. It is the number somebody building it needs.
-- **DXF** cannot show a cone. Give the blank from the side instead of the teeth.
-
-Straight teeth first. Curved ones (spiral bevel) run quieter, and are a good deal
-harder to draw. Worm gears need step 2 as well, so they become possible after it.
+- **Other angles.** The sums hardly change: `tan δ₁ = sin Σ / (z₂/z₁ + cos Σ)` and `δ₂ = Σ − δ₁`. The box does:
+  its walls would not be square to each other any more. Stop where a cone reaches 90°, because past
+  that the big gear turns inside out, like a ring.
+- **Screws, feet and a split** round a corner. Shafts come out of the sides, right where those go now.
+- **Openings for a rack** in a box that goes round a corner.
+- **Two bearings side by side.** A shaft at a corner is held at one end only, and one ball bearing lets it
+  wobble. It needs a thicker piece of wall there. Now it is only said.
+- **Holes** in the back of a big bevel gear, to make it lighter.
+- **Slanted and curved teeth** (spiral bevel). They run quieter, and are a good deal harder to draw.
 
 ---
 
@@ -165,8 +130,7 @@ harder to draw. Worm gears need step 2 as well, so they become possible after it
 
 *Asked for on 2026-12-23: "add something like a worm gear."*
 
-**Where:** Gear train, under *Add*, once a shaft can lie at a right angle (step 2 of the
-bevel gears above). A pair by itself can come before that, on its own tab.
+**Where:** Gear train, under *Add*. A shaft can lie at a right angle since 2.16.0 (js/corner.js).
 
 A worm is a screw that turns a gear. One turn of a worm with a single thread moves the
 wheel by one tooth, so 40 teeth is 40:1 in one step.

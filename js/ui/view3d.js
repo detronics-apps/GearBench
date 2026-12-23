@@ -10,13 +10,14 @@
 import { el } from './dom.js';
 import { normalOf } from '../solid.js';
 import { poseOf } from '../assembly.js';
+import { FLAT } from '../corner.js';
 import { partIsRed } from '../clash.js';
 import { note } from './moments.js';
 
-const VERT = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 view; uniform vec4 pose; uniform vec2 spin; varying vec3 vn; varying vec3 vp;
+const VERT = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 view; uniform mat4 fold; uniform vec4 pose; uniform vec2 spin; varying vec3 vn; varying vec3 vp;
 void main() {
-  vec3 q = vec3(p.x*spin.x - p.y*spin.y, p.x*spin.y + p.y*spin.x, p.z) + pose.xyz;
-  vec3 m = vec3(n.x*spin.x - n.y*spin.y, n.x*spin.y + n.y*spin.x, n.z);
+  vec3 q = (fold * vec4(vec3(p.x*spin.x - p.y*spin.y, p.x*spin.y + p.y*spin.x, p.z) + pose.xyz, 1.0)).xyz;
+  vec3 m = mat3(fold) * vec3(n.x*spin.x - n.y*spin.y, n.x*spin.y + n.y*spin.x, n.z);
   vn = mat3(view) * m; vp = (view * vec4(q, 1.0)).xyz; gl_Position = mvp * vec4(q, 1.0);
 }`;
 const FRAG = `precision mediump float; uniform vec4 colour; uniform float flat_; varying vec3 vn; varying vec3 vp;
@@ -48,7 +49,7 @@ function start() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl = null; return false; }
   for (const name of ['p', 'n']) at[name] = gl.getAttribLocation(program, name);
-  for (const name of ['mvp', 'view', 'pose', 'spin', 'colour', 'flat_']) at[name] = gl.getUniformLocation(program, name);
+  for (const name of ['mvp', 'view', 'fold', 'pose', 'spin', 'colour', 'flat_']) at[name] = gl.getUniformLocation(program, name);
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); meshes.clear(); gl = null; canvas = null; });
   listen();
   return true;
@@ -179,6 +180,8 @@ function paint(ids = false) {
     gl.vertexAttribPointer(at.n, 3, gl.FLOAT, false, 24, 12);
     const pose = poseOf(part, scene.phases);
     gl.uniform4f(at.pose, pose.x, pose.y, pose.z, 0);
+    const { X, Y, Z, O } = pose.frame ?? FLAT;
+    gl.uniformMatrix4fv(at.fold, false, [...X, 0, ...Y, 0, ...Z, 0, ...O, 1]);
     gl.uniform2f(at.spin, Math.cos(pose.angle), Math.sin(pose.angle));
     const chosen = scene.selected && scene.selected(part);
     const plain = chosen ? scene.chosen : scene.colours[part.kind];

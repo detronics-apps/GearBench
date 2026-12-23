@@ -18,6 +18,8 @@ import { hexagon, cornersOf, flatted } from './bore.js';
 import { possible, spotsOf } from './holes.js';
 import { rackOutline } from './rack.js';
 import { cutOut } from './wrap.js';
+import { bevelOutline } from './bevel.js';
+import { fold } from './corner.js';
 
 const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
@@ -89,8 +91,8 @@ export class Skin {
   }
 
   /** A flat piece of wall with holes in it. `outer` is anticlockwise from outside, in directions of its own that `put` turns into a place. */
-  panel(outer, holes, put) {
-    for (const corners of triangulate(outer, holes)) this.tri(...corners.map(put));
+  panel(outer, holes, put, inside = false) {
+    for (const corners of triangulate(outer, holes)) this.tri(...(inside ? corners.reverse() : corners).map(put));
   }
 
   /** A flat face with any number of holes in it. */
@@ -174,6 +176,7 @@ function grooved(heights, cut, { ra, rf }, width, fine) {
  *        the holes and pins of js/holes.js. Pins at the top stick out below z = 0.
  */
 export function gearSolid(geometry, { width, hand = 1, bore = null, features = [], fine = false }) {
+  if (geometry.cone) return bevelSolid(geometry, { bore, fine });
   const outline = tidy(gearOutline(geometry, fine ? { flankSteps: 14, tipSteps: 4, rootSteps: 6 } : { flankSteps: 6, tipSteps: 2, rootSteps: 3 }));
   const twist = twistAt(geometry, width, hand);
   // Enough layers that the slant looks and prints smooth, and a crease at the
@@ -277,6 +280,34 @@ function sided(skin, { ends, under, root, hole, pocket = null, width, features, 
   for (const loop of rounds.filter((f) => f.kind === 'hole').flatMap((f) => f.loops)) skin.wall(lift(loop, 0), lift(loop, width), true);
   const [low, high] = [pocket?.side === 'top' ? pocket.depth : 0, pocket?.side === 'bottom' ? width - pocket.depth : width];
   if (hole) skin.wall(lift(hole, low), lift(hole, high), true);
+  return skin.out;
+}
+
+/**
+ * A bevel gear lying on its back, with its teeth up. `geometry.tip` is -1 for one that is
+ * used the other way up: that comes out turned over, so its narrow end is at z = 0.
+ */
+function bevelSolid({ cone, z, tip = 1 }, { bore, fine }) {
+  const { k, back, front, heel, core, length } = cone;
+  const up = tip > 0;
+  const c = Math.cos(cone.delta);
+  const outline = bevelOutline({ cone, z }, fine ? { flankSteps: 14, tipSteps: 4, rootSteps: 6 } : { flankSteps: 6, tipSteps: 2, rootSteps: 3 });
+  const [wide, narrow] = [1, k].map((by) => outline.map((p) => [p.x * by, p.y * by, back - p.a * by]));
+  // One point under each point of the teeth, so that both ends join up with them.
+  const ring = (r, at) => outline.map(({ x, y }) => { const n = r / Math.hypot(x, y); return [x * n, y * n, at]; });
+  const [bottom, top] = [ring(heel, 0), ring(k * cone.like.rf * c * 0.99, back - front)];
+  const hole = bore && farthest(bore) < core * 0.97 ? tidy(up ? bore : bore.map(({ x, y }) => ({ x, y: -y }))) : null;
+  const skin = new Skin();
+  skin.wall(wide, narrow);
+  skin.strip(wide, bottom, false);
+  skin.strip(narrow, top, true);
+  const middle = hole ?? circleLoop(core * 0.01, 3);
+  skin.zip(bottom, lift(middle, 0), false);
+  skin.zip(top, lift(middle, back - front), true);
+  if (hole) skin.wall(lift(hole, 0), lift(hole, back - front), true);
+  else { skin.face(lift(middle, 0), [], false); skin.face(lift(middle, back - front), [], true); }
+  // Turned over about the x axis, which every tooth is the same on both sides of.
+  if (!up) for (let i = 0; i < skin.out.length; i += 3) { skin.out[i + 1] *= -1; skin.out[i + 2] = length - skin.out[i + 2]; }
   return skin.out;
 }
 
@@ -512,6 +543,7 @@ function shrunk(loop, inner) {
  * and no screw bosses, seals or split line. It is where a housing starts.
  */
 export function housingSolids(box) {
+  if (box.corner && !box.open) return cornerSolids(box);
   if (box.open || !box.side.outer.length) return null;
   const { full, bands } = pierce(box);
   const [outer, inner] = [tidy(full[0]), tidy(full[1])];
@@ -546,6 +578,44 @@ export function housingSolids(box) {
   tray.face(lift(outer, z0 + wall), [inner, ...threads].map((h) => lift(h, z0 + wall)), false);
   return { tray: tray.out, lid: block(box.side.lid[0], z0, z0 + wall, [...holes('top'), ...screwHoles(screws?.hole)]) };
 }
+
+/**
+ * The same for a train that goes round a corner: a plain box with six flat walls, each with the
+ * holes of the shafts that are square to it. The lid is the one of the first side.
+ */
+function cornerSolids(box) {
+  const { wall, corner: { sides, inner, outer } } = box;
+  const keys = ['x', 'y', 'z'];
+  // Every wall seen from outside, in two directions of its own: `u` to the right and `v` up.
+  const walls = [0, 1, 2].flatMap((i) => [-1, 1].map((way) => ({ i, way, u: way > 0 ? (i + 1) % 3 : (i + 2) % 3, v: way > 0 ? (i + 2) % 3 : (i + 1) % 3, holes: [] })));
+  for (const { id, frame, room } of sides) {
+    const i = frame.Z.findIndex((n) => Math.abs(n) > 0.5);
+    const own = { ...box, shafts: box.shafts.filter((s) => s.side === id), fixings: (box.fixings ?? []).filter((h) => h.on === id) };
+    for (const [end, way] of [['top', -frame.Z[i]], ['bottom', frame.Z[i]]]) {
+      const it = walls.find((w) => w.i === i && w.way === Math.sign(way));
+      for (const loop of seatsOf(own, end, corners4(room))) {
+        it.holes.push(tidy(loop.map((p) => { const at = fold(frame, [p.x, p.y, 0]); return { x: at[it.u], y: at[it.v] }; })));
+      }
+    }
+  }
+  const put = (it, at) => ([a, b]) => { const p = [0, 0, 0]; p[it.i] = at; p[it.u] = a; p[it.v] = b; return p; };
+  const edge = (r, it) => (it.way > 0 ? r[`${keys[it.i]}1`] : r[`${keys[it.i]}0`]);
+  const face = (r, it) => { const [u, v] = [keys[it.u], keys[it.v]]; return [[r[`${u}0`], r[`${v}0`]], [r[`${u}1`], r[`${v}0`]], [r[`${u}1`], r[`${v}1`]], [r[`${u}0`], r[`${v}1`]]]; };
+  const flat = (loop) => loop.map(({ x, y }) => [x, y]);
+  const [lid, ...rest] = [walls.find((w) => w.i === 2 && w.way < 0), ...walls.filter((w) => w.i !== 2 || w.way > 0)];
+  const body = { ...outer, z0: outer.z0 + wall };
+  const tray = new Skin();
+  for (const it of rest) {
+    const holes = it.holes.map(flat);
+    tray.panel(face(body, it), holes, put(it, edge(body, it)));
+    tray.panel(face(inner, it), holes, put(it, edge(inner, it)), true);
+    for (const h of holes) tray.wall(h.map(put(it, edge(inner, it))), h.map(put(it, edge(body, it))), true);
+  }
+  tray.face(lift(corners4(outer), body.z0), [lift(corners4(inner), body.z0)], false);
+  // Seen from outside the lid has its left and right the other way round.
+  return { tray: tray.out, lid: block(corners4(outer), outer.z0, outer.z0 + wall, lid.holes.map((h) => tidy(h.map(({ x, y }) => (lid.u === 0 ? { x, y } : { x: y, y: x }))))) };
+}
+const corners4 = (r) => [{ x: r.x0, y: r.y0 }, { x: r.x1, y: r.y0 }, { x: r.x1, y: r.y1 }, { x: r.x0, y: r.y1 }];
 
 /**
  * The holes through the feet, and the flat sides they come out of: the bottom of the
@@ -685,13 +755,14 @@ function triangulate(level, cuts) {
 /* ---------------------------------------------------------------- STL -- */
 
 /** Move and turn a shape: `angle` about its own axis first, then to its place. */
-export function placed(triangles, { x = 0, y = 0, z = 0, angle = 0 }) {
+export function placed(triangles, { x = 0, y = 0, z = 0, angle = 0, frame = null }) {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   const out = new Array(triangles.length);
   for (let i = 0; i < triangles.length; i += 3) {
     out[i] = x + triangles[i] * c - triangles[i + 1] * s;
     out[i + 1] = y + triangles[i] * s + triangles[i + 1] * c;
     out[i + 2] = z + triangles[i + 2];
+    if (frame) [out[i], out[i + 1], out[i + 2]] = fold(frame, [out[i], out[i + 1], out[i + 2]]);
   }
   return out;
 }

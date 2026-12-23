@@ -174,7 +174,7 @@ export const LESSONS = [
     wrong: 'Each pair of gears loses a little to rubbing, one to three percent, and it goes into heat. Many small steps add up, and the box gets hot.',
     instead: 'Use as few stages as the size allows, and count about 2% for each. The heat matters more than the lost power: it is what ages the oil.',
     numbers: ({ model }) => {
-      const n = model.nodes.filter((x) => ['mesh', 'internal'].includes(x.link)).length;
+      const n = model.nodes.filter((x) => ['mesh', 'internal', 'bevel'].includes(x.link)).length;
       return `Yours has ${n} pair${n === 1 ? '' : 's'} of gears.\n0.98${n > 1 ? `^${n}` : ''} = ${fmtNum(0.98 ** n * 100, 3)}% comes out, if every one is in the path.`;
     },
   },

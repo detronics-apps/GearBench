@@ -30,6 +30,7 @@ import { sideOn, MOST_RING_HOLES } from './stages.js';
 import { racksOn, dropRacks, racksFrom } from './rack.js';
 import { motorFrom } from './motor.js';
 import { mountFrom, screwOf } from './mount.js';
+import { coneOf, MOST_FACE } from './bevel.js';
 
 export const MODEL_VERSION = 6;
 
@@ -58,6 +59,13 @@ export const LINKS = {
     short: 'Ring',
     summary: 'A pinion running inside a ring gear. Keeps direction.',
     detail: 'The teeth still roll at the same rim speed, but the pinion is inside, so both turn the same way: n₂ = +n₁·z₁/z₂. Internal meshes are also quieter and stronger, because the flanks curve the same way and share more contact.',
+  },
+  bevel: {
+    id: 'bevel',
+    label: 'Round a corner',
+    short: 'Round the corner from',
+    summary: 'Two gears shaped like cones, with their shafts square to each other. It turns the drive round a corner.',
+    detail: 'The two roll on each other like cones whose points meet, and that is where the shafts would cross. Speeds go by the teeth as always: n₂ = n₁·z₁/z₂. The front drawing is laid flat, as if you had folded the corner open, so there they turn opposite ways like any two gears.',
   },
   shaft: {
     id: 'shaft',
@@ -197,6 +205,12 @@ export function gearSpec(model, node) {
   if (node.belt) return pulleyGeometry(node.belt, node.z, { flange: node.flange, smooth: isSmooth(node) });
   const mn = node.m ?? model.defaults.m;
   const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
+  const mate = mateOf(model, node);
+  if (mate) {
+    const play = model.defaults.backlash || 0;
+    const base = { z: node.z, m: mn, mn, alphaDeg: alphaN, alphaN, x: 0, xn: 0, helix: 'spur', betaDeg: 0, internal: false, play };
+    return { ...base, cone: coneOf({ z: node.z, mate: mate.z, m: mn, alphaDeg: alphaN, play, width: node.width ?? model.defaults.width ?? 10 * mn, own: !!node.width }), tip: tipOf(model, node) };
+  }
   const shape = isShaped(node) ? shapeOf(node.shape, mn) : null;
   const xn = shape ? 0 : node.x ?? 0;
   const helix = TOOTH_CUTS[node.helix] && !shape ? node.helix : 'spur';
@@ -230,6 +244,14 @@ export function geometryOf(model, node) {
     const [ra, rf] = [spec.shape.most + round.addendum, spec.shape.least - round.dedendum];
     return { ...round, mn: spec.mn, alphaN: spec.alphaN, xn: 0, helix: 'spur', betaDeg: 0, shape: spec.shape, ra, da: 2 * ra, rf, df: 2 * rf, undercut: false, pointed: false };
   }
+  if (spec.cone) {
+    // As it is seen from the front, at its wide end. `core` is how thin the body gets, which is what a hole has to stay inside.
+    const { cone } = spec;
+    return {
+      ...gearGeometry(spec), ...spec, core: cone.core, ra: cone.tip, da: 2 * cone.tip, rf: cone.foot, df: 2 * cone.foot,
+      zMin: cone.like.zMin * Math.cos(cone.delta), undercut: cone.like.undercut, pointed: cone.like.pointed,
+    };
+  }
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
   const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
   if (missesTeeth(node)) {
@@ -262,13 +284,94 @@ const isSmooth = (node) => node.link === 'tension' && !node.chain && !node.insid
 /** A wheel cut to suit something you buy, a chain or a belt, so its teeth are not yours to design. */
 export const isWheel = (node) => !!(node?.chain || node?.belt);
 
-export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : node.belt ? pulleyWidth(node) : null) ??
+export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : node.belt ? pulleyWidth(node) : null) ?? coneFor(model, node)?.length ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
 /** The width of tooth that carries the load: all of it, less any groove round the middle. */
 export const faceOf = (model, node) => {
+  const cone = coneFor(model, node);
+  if (cone) return cone.face;
   const width = widthOf(model, node);
   return width - (node.groove ? grooveOf(geometryOf(model, node), width)?.lost ?? 0 : 0);
 };
+
+/* ----------------------------------------------------- round a corner -- */
+
+/*
+ * A `bevel` link turns the drive through a right angle. What hangs on the far gear stands square to
+ * what came before, but it is laid out flat with the rest, as if the corner were folded open: both
+ * gears are then seen from the crossing, side by side, like any two that mesh. js/corner.js folds it.
+ */
+
+/** One of the gears this one meets round a corner, or null. All of them have as many teeth. */
+export const mateOf = (model, node) => (node?.kind !== 'gear' ? null : node.mate ? { z: node.mate } : (node.link === 'bevel' && nodeById(model, node.parent)) || model.nodes.find((n) => n.link === 'bevel' && n.parent === node.id) || null);
+export const isBevel = (model, node) => !!mateOf(model, node);
+const coneFor = (model, node) => (isBevel(model, node) ? gearSpec(model, node).cone : null);
+
+/** Which end of its shaft the narrow end of a bevel gear points to: 1 to the bottom of the box, -1 to the top. The gears it meets go by the first. */
+export function tipOf(model, node) {
+  let first = node;
+  while (first.link === 'bevel' && nodeById(model, first.parent)) first = nodeById(model, first.parent);
+  if (first.tip) return first.tip;
+  // Away from the other gears on its shaft, or they would be in the way of the shaft it meets.
+  const sides = model.nodes.filter((n) => n.link === 'shaft' && n.parent === first.id).map((n) => (n.side === 'below' ? -1 : 1));
+  if (first.link === 'shaft') sides.push(first.side === 'below' ? 1 : -1);
+  return sides.length && sides.every((s) => s > 0) ? -1 : 1;
+}
+
+/** The first gear on the same side of every corner as this one. Whatever has the same answer lies in one flat drawing. */
+export function sideOf(model, id) {
+  const above = (n) => (n?.parent ? nodeById(model, n.parent) : null);
+  let node = nodeById(model, id);
+  while (above(node) && node.link !== 'bevel') node = above(node);
+  // What a spoiled file has cut loose lies flat with the rest.
+  return above(node) ? node.id : model.nodes.find((n) => !above(n))?.id ?? null;
+}
+export const hasCorner = (model) => model.nodes.some((n) => n.link === 'bevel');
+
+const FLAT_LINKS = ['mesh', 'internal', 'belt', 'chain', 'tension'];
+/** Could this gear turn a corner itself? If not it gets one beside it on its shaft that does. */
+export const canBevel = (model, node) => node?.kind === 'gear' && !isWheel(node) && !FLAT_LINKS.includes(node.link)
+  && !model.nodes.some((n) => (n.parent === node.id && FLAT_LINKS.includes(n.link)) || n.also === node.id) && !(model.racks ?? []).some((r) => r.parent === node.id)
+  && !node.shape && !node.left && !node.gone && !node.also && !node.features?.length;
+
+/** All that mesh round corners with this one, and with those: an even and an odd half, and within a half all have as many teeth. */
+function coneGroup(model, id) {
+  const half = { [id]: 0 };
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of model.nodes) if (n.link === 'bevel' && (n.id in half) !== (n.parent in half)) {
+      if (n.id in half) half[n.parent] = 1 - half[n.id]; else half[n.id] = 1 - half[n.parent];
+      grew = true;
+    }
+  }
+  return half;
+}
+
+/** Keep the corners such that they can be made. Changes `model`. */
+function settleCorners(model) {
+  if (!hasCorner(model)) return;
+  for (const node of parentFirst(model)) {
+    const parent = nodeById(model, node.parent);
+    if (node.link === 'bevel' && (!parent || !canBevel(model, parent))) node.link = parent?.kind === 'gear' ? 'mesh' : parent ? 'shaft' : null;
+    // What would run on a cone with ordinary teeth becomes a cone too.
+    if (parent && ['mesh', 'internal', 'belt'].includes(node.link) && isBevel(model, parent)) { node.link = 'bevel'; delete node.over; }
+  }
+  const seen = new Set();
+  for (const node of model.nodes) {
+    if (!isBevel(model, node)) { delete node.tip; continue; }
+    if (node.link === 'bevel') {
+      // The walls of a box are square to each other, so there are four ways to go.
+      node.angle = ((Math.round((Number(node.angle) || 0) / 90) * 90 + 540) % 360) - 180;
+      if (node.angle === -180) node.angle = 180;
+      delete node.tip;
+    }
+    for (const key of ['x', 'helix', 'betaDeg', 'groove', 'grooveW', 'shape', 'gone', 'left', 'from', 'also', 'over', 'features', 'rim', 'distance', 'belt', 'beltW', 'flange', 'chain', 'on', 'same', 'around']) delete node[key];
+    if (seen.has(node.id)) continue;
+    const half = coneGroup(model, node.id);
+    const first = [0, 1].map((k) => model.nodes.find((n) => half[n.id] === k));
+    for (const id of Object.keys(half)) { seen.add(id); nodeById(model, id).z = first[half[id]].z; }
+  }
+}
 
 /**
  * The belts on a wheel, its own first. Two belts cannot run on the same teeth, so a
@@ -347,7 +450,7 @@ function askedHost(model, node) {
   // One step only: a shaft that is itself somewhere else's guest has none.
   if (!host || host === node || host.kind !== 'gear' || host.over) return null;
   const beside = homeOf(model, node.parent);
-  const between = host !== beside && meshBetween(model, host, beside);
+  const between = host !== beside && sideOf(model, host.id) === sideOf(model, beside.id) && meshBetween(model, host, beside);
   return between && between !== node ? { host, far: meshDistance(model, between) } : null;
 }
 
@@ -426,7 +529,7 @@ export function turnsWith(model) {
 /* --------------------------------------------------------------- chains -- */
 
 /** Links that are teeth of the ordinary kind, which a sprocket has not got. */
-const TOOTHED = ['mesh', 'internal', 'belt'];
+const TOOTHED = ['mesh', 'internal', 'bevel', 'belt'];
 
 /** Could this be a sprocket? Not while anything meshes with it. */
 export const canSprocket = (model, node) => node?.kind === 'gear' && !TOOTHED.includes(node.link)
@@ -437,7 +540,7 @@ export const sprocketsBeside = (model, id) => model.nodes.filter((n) => n.chain 
 
 /* --------------------------------------------------------------- belts -- */
 
-const MESHING = ['mesh', 'internal'];
+const MESHING = ['mesh', 'internal', 'bevel'];
 const BELTED = ['belt', 'tension'];
 const meshed = (model, id) => model.nodes.some((n) => n.parent === id && MESHING.includes(n.link));
 
@@ -579,6 +682,7 @@ export function settleChains(model) {
     else node.on = [front.id, rear.id];
   }
   settleBelts(model);
+  settleCorners(model);
   return model;
 }
 
@@ -597,7 +701,7 @@ export function handOf(model, node) {
 }
 
 /** Every gear that has to share a tooth size with this one, itself included. */
-export function meshGroup(model, id, links = ['mesh', 'internal', 'belt', 'tension']) {
+export function meshGroup(model, id, links = ['mesh', 'internal', 'bevel', 'belt', 'tension']) {
   const group = new Set([id]);
   for (let grew = true; grew;) {
     grew = false;
@@ -654,6 +758,7 @@ function roundFor(model, n) {
   const on = model.nodes.filter((o) => o.parent === n.id).map((o) => o.link);
   if (isWheel(n) || [n.link, ...on].some((link) => ['tension', 'belt', 'chain'].includes(link))) return 'A chain or a belt needs a round wheel.';
   if ([n.link, ...on].includes('internal')) return 'A gear in a ring has to be round.';
+  if ([n.link, ...on].includes('bevel')) return 'A gear that turns a corner has to be round.';
   if ((model.racks ?? []).some((r) => r.parent === n.id)) return 'A gear that moves a rack has to be round.';
   if (n.also || model.nodes.some((o) => o.also === n.id)) return 'It takes turns with a gear that has missing teeth, so it has to be round.';
   return null;
@@ -930,7 +1035,7 @@ export function buildSystem(model) {
         why: 'Same shaft: nothing is geared, so the speeds are identical.',
       });
     } else {
-      const sign = link === 'mesh' ? 1 : -1;         // external meshes reverse
+      const sign = ['mesh', 'bevel'].includes(link) ? 1 : -1;         // external meshes reverse, and so do cones seen from where they meet
       coefficients[i] = zParent;
       coefficients[j] = sign * zChild;
       add(coefficients, 0, {
@@ -1172,6 +1277,7 @@ export function trainProblems(model, solution, standing = []) {
 
     const parent = nodeById(model, node.parent);
     if (!parent || parent.kind === 'planetary') continue;
+    if (node.link === 'bevel') { problems.push(...coneProblems(model, node)); continue; }
     for (const problem of meshProblems(geometryOf(model, parent), geometryOf(model, node), {
       internal: node.link === 'internal',
     })) {
@@ -1179,6 +1285,20 @@ export function trainProblems(model, solution, standing = []) {
     }
   }
   return problems;
+}
+
+function coneProblems(model, node) {
+  const first = nodeById(model, node.parent);
+  // Several gears can meet the same one, and that one only has to be mentioned once.
+  const both = model.nodes.find((n) => n.link === 'bevel' && n.parent === first.id) === node && first.link !== 'bevel' ? [first, node] : [node];
+  return both.flatMap((n) => {
+    const { cone, undercut, zMin } = geometryOf(model, n);
+    const name = n.name || n.id;
+    return [
+      undercut ? { level: 'warn', nodeId: n.id, text: `${name} has ${n.z} teeth, and on a cone like this fewer than ${Math.ceil(zMin)} are cut away at the bottom, which makes them weaker. Give it more teeth.` } : null,
+      cone.face > cone.R * MOST_FACE + 1e-6 ? { level: 'warn', nodeId: n.id, text: `The teeth of ${name} are ${Number(cone.face.toFixed(1))} mm long. That is more than a third of the way to the point of the cone, and so close to it they are too thin to carry much. Up to ${Math.floor(cone.R * MOST_FACE * 10) / 10} mm is useful.` } : null,
+    ].filter(Boolean);
+  });
 }
 
 /* ---------------------------------------------------------------- edits -- */
@@ -1197,6 +1317,20 @@ export function addGear(model, parentId, link, spec = {}) {
     const { model: ready, id: pulley } = addGear(model, parentId, 'shaft', { z: spec.z, belt: spec.belt, name: spec.name });
     return addGear(ready, pulley, 'belt', spec);
   }
+  if (host?.kind === 'gear' && !host.chain && !host.belt && (link === 'bevel' ? !isBevel(model, host) && !canBevel(model, host) : ['mesh', 'internal', 'belt'].includes(link) && isBevel(model, host))) {
+    // The teeth of a cone and those of an ordinary gear do not go together: a second gear beside it, of the right kind.
+    const { model: ready, id: beside } = addGear(model, parentId, 'shaft', { z: link === 'bevel' ? spec.z : host.z });
+    return addGear(ready, beside, link, spec);
+  }
+  if (link === 'bevel') {
+    // The four ways are taken one by one, and never the one the gear itself came from.
+    const taken = model.nodes.filter((n) => n.link === 'bevel' && n.parent === parentId).map((n) => n.angle).concat(host.link === 'bevel' ? [host.angle <= 0 ? host.angle + 180 : host.angle - 180] : []);
+    const asked = Math.round((spec.angle ?? 0) / 90) * 90;
+    const free = [asked, 0, 180, 90, -90].find((a) => !taken.some((t) => (a - t) % 360 === 0));
+    spec = { ...spec, angle: free ?? asked };
+  }
+  // Behind a corner the next gear goes on the end of the shaft that is not at the crossing.
+  const cone = link === 'shaft' && host?.kind === 'gear' ? model.nodes.filter((n) => isBevel(model, n) && shaftIdOf(model, n.id) === shaftIdOf(model, parentId)) : [];
   const chain = link === 'chain' || (link === 'shaft' && spec.chain === undefined && !spec.belt) ? host?.chain : spec.chain;
   const belt = (['belt', 'shaft'].includes(link) && !chain && host?.belt) || spec.belt;
   const next = copy(model);
@@ -1211,6 +1345,7 @@ export function addGear(model, parentId, link, spec = {}) {
     link,
     angle: spec.angle ?? 0,
     ...(link === 'belt' || link === 'chain' ? { distance: spec.distance ?? null } : {}),
+    ...(cone.length === 1 && tipOf(model, cone[0]) > 0 ? { side: 'below' } : {}),
     ...(host?.kind === 'planetary' ? onPart(model, host, spec.parentMember ?? 'carrier') : {}),
     ...(link === 'tension' ? { run: spec.run === 1 ? 1 : -1, along: spec.along ?? 0.5 } : {}),
     ...(spec.m ? { m: spec.m } : {}),
@@ -1326,6 +1461,8 @@ export function updateNode(model, id, patch) {
   if (!node) return model;
   Object.assign(node, patch);
   if (node.kind === 'planetary') node.zRing = ringTeeth(node.zSun, node.zPlanet);
+  // Two gears that meet the same cone are the same cone.
+  if (patch.z && isBevel(next, node)) for (const [other, half] of Object.entries(coneGroup(next, id))) if (!half) nodeById(next, other).z = patch.z;
   return settleChains(patch.link ? matchParent(next, id) : next);
 }
 
@@ -1562,6 +1699,7 @@ export function migrateTrain(incoming) {
       ...(positive(raw.grooveW) ? { grooveW: positive(raw.grooveW) } : {}),
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
+      ...(raw.tip === 1 || raw.tip === -1 ? { tip: raw.tip } : {}),
       ...(ownId(raw.over) ? { over: raw.over } : {}),
       ...(goneFrom(raw.gone).length ? { gone: goneFrom(raw.gone) } : positive(raw.left) ? { left: Math.round(positive(raw.left, 1, TEETH[1])) } : {}),
       ...(within(raw.from, -1e9, 1e9, 0) % 360 ? { from: within(raw.from, -1e9, 1e9, 0) % 360 } : {}),
@@ -1815,6 +1953,19 @@ export const PRESETS = {
       nodes: [['g1', 'First', null], ['g2', 'Middle', 'g1'], ['g3', 'Last', 'g2']].map(([id, name, parent]) => ({
         id, kind: 'gear', name, z: 36, parent, link: parent ? 'mesh' : null, angle: 0, shape: { n: 2, per: 18, flat: 0.8, by: 0 },
       })),
+      nextId: 4,
+    }),
+  },
+  corner: {
+    label: 'Round a corner',
+    hint: 'One shaft in, and two out of the sides, in one line. Look along that line and they turn opposite ways: in a boat, coupling to the one or the other makes it go ahead or back. Have a look in 3D and from above.',
+    build: () => settleChains({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Ahead', z: 27, parent: 'g1', link: 'bevel', angle: 0 },
+        { id: 'g3', kind: 'gear', name: 'Back', z: 27, parent: 'g1', link: 'bevel', angle: 180 },
+      ],
       nextId: 4,
     }),
   },

@@ -45,7 +45,7 @@ const wayAt = (phases, body) => phases.ways?.[String(body ?? '').split('.')[0]] 
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, geometry.shape?.n, geometry.shape?.by, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.cone?.delta, geometry.cone?.R, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, geometry.shape?.n, geometry.shape?.by, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -77,7 +77,7 @@ function toothPath(geometry, steps) {
 
 /** Hub size: big enough to look like a part, never bigger than the root. */
 export const boreRadius = (geometry) =>
-  Math.max(0.8, Math.min(geometry.d * 0.11, Math.max(1, geometry.rf - 2.2 * geometry.m)));
+  Math.max(0.8, Math.min(geometry.d * 0.11, Math.max(1, (geometry.core ?? geometry.rf) - 2.2 * geometry.m)));
 
 /* ------------------------------------------------------------ one gear -- */
 
@@ -99,6 +99,7 @@ export function gearGroup(geometry, {
   boreProfile = null,
   shaftD = 0,
   features = [],
+  from = 1,                       // seen from the high end of the shaft, or -1 for the other
 } = {}) {
   const group = svg('g', { class: 'gear' });
   const { path } = outlineFor(geometry, steps);
@@ -142,6 +143,17 @@ export function gearGroup(geometry, {
     group.appendChild(svg('path', {
       d: path, fill, stroke, 'stroke-width': strokeWidth, 'stroke-linejoin': 'round',
     }));
+    // Of a bevel gear you see its narrow end, with the teeth running out from there, or its back.
+    const { cone } = geometry;
+    if (cone && geometry.tip * from > 0) {
+      group.append(
+        svg('path', { d: path, transform: `scale(${cone.k.toFixed(5)})`, fill: 'var(--panel)', 'fill-opacity': 0.55, stroke, 'stroke-width': (strokeWidth * 0.8) / cone.k, 'stroke-linejoin': 'round' }),
+        svg('path', {
+          d: Array.from({ length: geometry.z }, (_, i) => { const [x, y] = [Math.cos((i * 2 * Math.PI) / geometry.z) * cone.tip, -Math.sin((i * 2 * Math.PI) / geometry.z) * cone.tip]; return `M${(x * cone.k).toFixed(3)} ${(y * cone.k).toFixed(3)}L${x.toFixed(3)} ${y.toFixed(3)}`; }).join(''),
+          fill: 'none', stroke, 'stroke-width': strokeWidth * 0.6, opacity: 0.7,
+        }),
+      );
+    } else if (cone) group.appendChild(svg('circle', { r: cone.heel, fill, stroke, 'stroke-width': strokeWidth * 0.8 }));
     if (showBore) {
       // A keyway or a spline is a shape rather than a hole, so it is drawn as
       // a path when one is supplied. It sits inside the gear group so it turns
@@ -168,7 +180,7 @@ export function gearGroup(geometry, {
     }
     // A pin on the far side is dashed, as anything hidden is on a drawing.
     for (const f of features) for (const { x, y } of spotsOf(f)) {
-      const look = f.kind === 'hole' ? { fill: 'var(--panel)' } : f.side === 'bottom' ? { fill: 'var(--border-strong)' }
+      const look = f.kind === 'hole' ? { fill: 'var(--panel)' } : (f.side === 'bottom') === (from > 0) ? { fill: 'var(--border-strong)' }
         : { fill: 'none', 'stroke-dasharray': `${(strokeWidth * 3).toFixed(3)} ${(strokeWidth * 2).toFixed(3)}` };
       group.appendChild(svg('circle', { cx: x.toFixed(4), cy: (-y).toFixed(4), r: f.d / 2, stroke, 'stroke-width': strokeWidth * 0.8, ...look }));
       // The end of the loose pin that goes through it.
@@ -613,6 +625,23 @@ export function buildTrainScene(model, layout, result, {
       class: 'clash', cx: px(s.x).toFixed(2), cy: py(s.y).toFixed(2), r: Math.max(5, ((s.design.body || s.d) / 2) * scale).toFixed(2),
       fill: RED, stroke: 'var(--danger)', 'stroke-width': 2, 'pointer-events': 'none',
     }));
+  }
+
+  // Where a corner is folded. The drawing is laid flat, so both gears of it are seen from where their shafts cross.
+  for (const node of model.nodes.filter((n) => n.link === 'bevel' && layout.positions[n.id])) {
+    const [a, b] = [layout.positions[node.parent], layout.positions[node.id]];
+    const [r1, r2] = [node.parent, node.id].map((id) => geometryOf(model, nodeById(model, id)).r);
+    const [ux, uy] = [(b.x - a.x) / (r1 + r2), (b.y - a.y) / (r1 + r2)];
+    const [x, y, long] = [px(a.x + ux * r1), py(a.y + uy * r1), Math.max(r1, r2) * 1.25 * scale];
+    overlay.appendChild(svg('path', {
+      class: 'fold', d: `M${(x - uy * long).toFixed(1)} ${(y - ux * long).toFixed(1)}L${(x + uy * long).toFixed(1)} ${(y + ux * long).toFixed(1)}`,
+      stroke: 'var(--accent)', 'stroke-width': 1.6, 'stroke-dasharray': '9 4 2 4', fill: 'none', 'pointer-events': 'none',
+    }));
+    if (showLabels && !small) overlay.appendChild(svg('text', {
+      // Beside a line that stands up, or above one that lies down.
+      x: (x + (Math.abs(ux) > 0.5 ? 6 : long - 4)).toFixed(1), y: (y - (Math.abs(ux) > 0.5 ? long - 8 : 6)).toFixed(1), 'text-anchor': Math.abs(ux) > 0.5 ? 'start' : 'end', 'font-size': 10.5, fill: 'var(--accent-strong)',
+      'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5, 'pointer-events': 'none',
+    }, 'folds 90° here'));
   }
 
   // Direction arrows and labels sit in an overlay, because they must stay

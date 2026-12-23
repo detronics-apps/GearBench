@@ -62,7 +62,8 @@
 .paper__facts small { font-size: 8pt; color: var(--text-faint); }
 .paper__facts.is-small { font-size: 8.5pt; }
 .paper__facts.is-small > div { padding: 0.65mm 0; }
-.paper__facts.is-small dt { max-width: none; }
+.paper__facts.is-small dt { max-width: none; flex-shrink: 1; }
+.paper__facts.is-small dd { flex: none; }
 
 .paper__grid { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 8.5pt; }
 .paper__grid th { padding: 1mm 1.5mm; text-align: left; vertical-align: bottom; font-weight: 600; color: var(--text-dim); border-bottom: 1.5px solid var(--border-strong); }

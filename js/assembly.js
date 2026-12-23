@@ -6,7 +6,7 @@
  * one gear rebuilds nothing at all.
  */
 
-import { geometryOf, nodeById, handOf } from './train.js';
+import { geometryOf, nodeById, handOf, sideOf } from './train.js';
 import { partById } from './stages.js';
 import { boreSpecOf, cupFloor } from './gearbox.js';
 import { boreOutline, armOutline } from './bore.js';
@@ -184,7 +184,11 @@ export function assemblyOf(model, layout, box) {
       build: () => screws.spots.flatMap((at) => [...tube(0, screws.d, screws.head / 2, 0, at), ...tube(screws.d, screws.d + screws.length, screws.d / 2, 0, at)]),
     });
   }
-  return parts;
+  if (!box.corner) return parts;
+  // Round a corner every part keeps the place it has in the flat drawing, and `frame` says how that is folded. The box is made folded.
+  const { sides } = box.corner;
+  const onSide = (p) => (p.shaftId ? box.shafts.find((s) => s.id === p.shaftId)?.side : sideOf(model, p.band ?? box.racks.find((r) => r.id === p.nodeId)?.parent ?? p.nodeId));
+  return parts.map((p) => (p.kind === 'box' || p.ofBox ? p : { ...p, frame: sides.find((s) => s.id === onSide(p)).frame }));
 }
 
 /** Cap screws all in one go, with their heads at `head` and pointing out of the box at `side`. A head is as high as its thread is thick. */
@@ -239,6 +243,7 @@ function carrierParts(model, box, gear, at) {
 
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
+  if (box.corner) return box.corner.reach;
   const ends = [...box.shafts.map((s) => s.design), ...box.shafts.flatMap((s) => s.design.parts.filter((p) => p.kind === 'motor')), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
   const all = [...ends, ...(box.split?.pads ?? [])];
   return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0 - (box.mount?.screws?.d ?? 0), ...all.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...all.map((d) => d.z1)) };
@@ -257,6 +262,10 @@ export function printList(parts) {
 
 /** Where a part is and how far it has turned, at one moment. */
 export function poseOf(part, phases) {
+  const pose = flatPose(part, phases);
+  return part.frame ? { ...pose, frame: part.frame } : pose;
+}
+function flatPose(part, phases) {
   const { x = 0, y = 0, z = 0, orbit, rack } = part;
   if (rack) {
     const s = phases?.racks?.[rack.id] ?? 0;

@@ -14,7 +14,7 @@
  * the pinion. Drawn on its own its teeth point up, so there x is `s` and y is -`n`.
  */
 
-import { nodeById, geometryOf, turnsWith, widthOf, missesTeeth, shaftIdOf, updateShaft, solveTrain } from './train.js';
+import { nodeById, geometryOf, turnsWith, widthOf, missesTeeth, shaftIdOf, updateShaft, solveTrain, isBevel } from './train.js';
 import { swungBy } from './halves.js';
 import { screwOf, rimOf } from './mount.js';
 import { motorOf } from './motor.js';
@@ -37,7 +37,7 @@ export const HOLES_AT = { all: 'All along it', start: 'At one end', end: 'At the
 /* --------------------------------------------------------------- the list -- */
 
 /** Only a gear with ordinary teeth on the outside can push one. */
-export const canRack = (model, node) => node?.kind === 'gear' && !node.chain && !node.belt && !missesTeeth(node) && !['internal', 'tension', 'belt', 'chain'].includes(node.link);
+export const canRack = (model, node) => node?.kind === 'gear' && !isBevel(model, node) && !node.chain && !node.belt && !missesTeeth(node) && !['internal', 'tension', 'belt', 'chain'].includes(node.link);
 
 export const racksOf = (model) => (model.racks ?? []).filter((r) => canRack(model, nodeById(model, r.parent)));
 export const racksOn = (model, id) => racksOf(model).filter((r) => r.parent === id);

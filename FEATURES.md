@@ -128,6 +128,13 @@ carry a load for a living still needs ISO 6336.
 **Show it:** Planetary set → Planets fitted → 8.
 **For the skill:** a message about something on the screen should say where that is, and take you there.
 
+### Round a corner            (v2.16.0, 2026-12-24)
+**What it does:** bevel gears at 90°, anywhere in a train and as often as you like, with a box, bearings, forces, 3D files, a parts list and a report that all go round the corner.
+**Why it is there:** "Which then also adjusts the angle at which the gearbox would be, because it needs to be perpendicular to the shaft for that gear. So for example, we can start making like 90-degree gears. That mesh with each other."
+**How it was decided:** the front drawing stays flat, as if you had folded the corner open, so everything that worked in it still works. Only where something really is gets folded up: for the box, the view from above, 3D and what is in the way. The walls of a box are square to each other, so there are four ways to go and no slider. A cone cannot also carry ordinary teeth, so it goes beside the gear on its shaft, and it says so.
+**What it says out loud:** how far each gear has to sit from the crossing, that a shaft at a corner is held at one end only, that nothing holds a shaft whose way to the wall is blocked, and that screws, feet and a split are not there yet.
+**Show it:** Start from → Round a corner. Swap the front drawing for the one from above, or 3D. Then change which way Ahead goes.
+
 ### Gears that are not round            (v2.15.0, 2026-12-23)
 **What it does:** off centre, oval, three-sided or square gears, and what they mesh with gets a shape that fits. The next gear goes faster and slower on every turn while the shafts stay where they are.
 **Why it is there:** "different shape gears for example the type of gears in these images, like elliptical gears or square gears."

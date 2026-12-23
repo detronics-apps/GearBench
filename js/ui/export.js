@@ -6,7 +6,7 @@
 
 import { download, toast } from './dom.js';
 import { standaloneSvg } from './patterns.js';
-import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities, sheetEntities } from '../dxf.js';
+import { dxfDocument, dxfFilename, gearEntities, trainEntities, shaftEntities, blankEntities, sheetEntities } from '../dxf.js';
 import { gearOutline, rimRadius } from '../involute.js';
 import { stlBinary, placed, onBed } from '../solid.js';
 import { printList, poseOf } from '../assembly.js';
@@ -72,6 +72,13 @@ export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference =
     new Blob([dxfDocument(entities)], { type: 'application/dxf' }),
     dxfFilename([name, `m${Number((geometry.mn ?? geometry.m).toFixed(3))}`, `z${geometry.z}`]),
   );
+  toast('DXF saved');
+  note('export');
+}
+
+/** A bevel gear from the side, before its teeth are cut. */
+export function downloadBlankDxf(geometry, bore = 0) {
+  download(new Blob([dxfDocument(blankEntities(geometry, { bore }))], { type: 'application/dxf' }), dxfFilename(['bevel-blank', `m${Number(geometry.m.toFixed(3))}`, `z${geometry.z}`]));
   toast('DXF saved');
   note('export');
 }

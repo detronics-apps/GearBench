@@ -18,7 +18,8 @@ import { isLoop, loopOf } from './loop.js';
 import { racksOf, placeRack } from './rack.js';
 import { ringMount } from './stages.js';
 import { closingOf } from './halves.js';
-import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
+import { fold } from './corner.js';
+import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf, sideOf, hasCorner } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -211,6 +212,7 @@ function boundsOf(model, positions, radii, planets, racks) {
  */
 export function collisionsIn(model, positions, radii, planes = {}) {
   const out = [];
+  const corner = hasCorner(model);
   const related = new Set();
   for (const node of model.nodes) {
     if (node.parent && node.link !== 'tension') related.add(key(node.parent, node.id));
@@ -222,6 +224,8 @@ export function collisionsIn(model, positions, radii, planes = {}) {
       const a = model.nodes[i];
       const b = model.nodes[j];
       if (related.has(key(a.id, b.id))) continue;
+      // Round a corner is somewhere else altogether. js/corner.js looks at what can run into what there.
+      if (corner && sideOf(model, a.id) !== sideOf(model, b.id)) continue;
       const [from, to] = [planes[a.id] ?? 0, planes[b.id] ?? 0];
       if (from + rowsOf(model, a) <= to || to + rowsOf(model, b) <= from) continue;   // different plane, no contact
 
@@ -353,7 +357,10 @@ export function setLock(model, id, on) {
  * Coordinates are millimetres, x right and y **up**, as in every other pure
  * module. The renderer flips y; these numbers do not.
  */
-export function coordinateTable(model, layout, originId = null) {
+export function coordinateTable(model, layout, originId = null, box = null) {
+  // Behind a corner the flat drawing says nothing about where a gear is. Folded up, it has three sizes.
+  const real = box?.corner && ((id) => { const g = box.gears.find((it) => it.id === id || it.set === id); return fold(box.corner.sides.find((s) => s.id === g.side).frame, [g.x, g.y, (g.z0 + g.z1) / 2]); });
+  const from = real?.(originId ?? model.nodes[0].id);
   const origin = layout.positions[originId] || layout.positions[model.nodes[0]?.id] || { x: 0, y: 0 };
 
   return model.nodes.map((node) => {
@@ -370,8 +377,9 @@ export function coordinateTable(model, layout, originId = null) {
       id: node.id,
       name: node.name || node.id,
       kind: node.kind,
-      x: position.x - origin.x,
-      y: position.y - origin.y,
+      x: real ? real(node.id)[0] - from[0] : position.x - origin.x,
+      y: real ? real(node.id)[1] - from[1] : position.y - origin.y,
+      ...(real ? { z: real(node.id)[2] - from[2] } : {}),
       plane: layout.planes[node.id] ?? 0,
       parentId: parent?.id ?? null,
       parentName: parent ? (parent.name || parent.id) : null,

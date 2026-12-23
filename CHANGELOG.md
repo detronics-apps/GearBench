@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.16.0
+
+**Round a corner.** Add a bevel gear and the drive turns square to where it came from. Choose which
+way the corner goes: right, up, left or down. Everything you add behind it goes along, another
+corner too. If the gear you start from already has ordinary teeth, the bench puts a cone beside it
+on the same shaft.
+
+**The box goes round the corner as well.** It becomes one rectangle around everything, with a
+bearing in the right wall for every shaft. The view from above and the one in 3D show it as it
+really is. The front drawing is laid flat, with a dashed line where it folds.
+
+**It says how far from the crossing each gear has to sit**, which is what makes bevel gears run or
+jam. *How this works* has a picture of the pair with those two sizes in it. The push along the
+shaft, the strength in the middle of the teeth and the shaft that is held at one end only are all
+worked out. What comes from round the corner and is in the way turns red.
+
+There is an example, *Round a corner*: one shaft in, and two out of the sides that turn opposite
+ways, as in a boat that can go ahead and back.
+
+A single bevel gear can be designed under *Single gear* too. It prints with its wide end down. A cone
+cannot be cut from a plate, so its DXF is the shape from the side, for a lathe.
+
+**Not there yet round a corner:** screws, feet and a split in the box, openings for racks, slanted
+teeth, and any angle but 90°.
+
 ## 2.15.0
 
 **Gears that are not round.** Pick a gear, open *Shape* at Advanced and make it off centre, oval,

@@ -12,7 +12,7 @@
  */
 
 import {
-  nodeById, childrenOf, subtree, shaftIdOf, removeNode, setGroup, setBelt, setChain, settleChains, isWheel, geometryOf, meshApart, SHARED,
+  nodeById, childrenOf, subtree, shaftIdOf, removeNode, isBevel, setGroup, setBelt, setChain, settleChains, isWheel, geometryOf, meshApart, SHARED,
 } from './train.js';
 import { MEMBERS } from './stages.js';
 import { MAX_FEATURES } from './holes.js';
@@ -39,7 +39,8 @@ export const likenessOptions = (model, id) => {
   const node = nodeById(model, id);
   const kind = kindOf(node);
   // A loose tensioning wheel belongs to its own belt.
-  return kind && kind !== 'tension' ? model.nodes.filter((n) => n !== node && kindOf(n) === kind && !(n.same && n.same === node.same)) : [];
+  if (isBevel(model, node)) return [];                                    // its teeth go by the one round the corner
+  return kind && kind !== 'tension' ? model.nodes.filter((n) => n !== node && kindOf(n) === kind && !isBevel(model, n) && !(n.same && n.same === node.same)) : [];
 };
 
 /* ----------------------------------------------------- what they share -- */

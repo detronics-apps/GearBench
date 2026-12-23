@@ -16,6 +16,7 @@ import { sprocketOutline } from './sprocket.js';
 import { pulleyOutline } from './pulley.js';
 import { involute, involuteInverse } from './gearmath.js';
 
+import { bevelOutline } from './bevel.js';
 import { ovalOutline } from './oval.js';
 
 const TAU = Math.PI * 2;
@@ -220,6 +221,7 @@ export function filletArc(geometry, rho, { steps = 6 } = {}) {
  */
 export function gearOutline(geometry, options = {}) {
   if (geometry.shape) return ovalOutline(geometry, options);
+  if (geometry.cone) return bevelOutline(geometry, options);
   if (geometry.sprocket) return sprocketOutline(geometry, options);
   if (geometry.smooth) return Array.from({ length: 120 }, (_, i) => ({ x: geometry.r * Math.cos((i * TAU) / 120), y: geometry.r * Math.sin((i * TAU) / 120) }));
   if (geometry.pulley) return pulleyOutline(geometry, options);
@@ -283,6 +285,9 @@ export function gearOutline(geometry, options = {}) {
       push(tooth, polar(rootR, rootStart + ((rootEnd - rootStart) * i) / rootSteps));
     }
   }
+
+  // Only the one, and the gap behind it, for a gear that lays its teeth round a cone.
+  if (options.tooth) return tooth;
 
   // -- repeat it around the gear ----------------------------------------
   const points = [];

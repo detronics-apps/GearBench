@@ -19,7 +19,7 @@
 
 import {
   nodeById, geometryOf, gearSpec, planetarySpec, widthOf, rowsOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, tipOf, sideOf, mateOf, MODEL_VERSION,
 } from './train.js';
 import { MEMBERS, ringMount, partById, partName, sidesOf, throughOf, torquesOf, buildOf, discGeometry, carrierProblems, sideProblems as setProblems, setStrength, setFix } from './stages.js';
 import { layoutTrain } from './layout.js';
@@ -38,6 +38,7 @@ import { pocketIn } from './servo.js';
 import { bandsOf } from './loop.js';
 import { nearestTo } from './clash.js';
 import { roomOn, sideProblems, nameOf as named, dowelTorque, pinLengths, pinLength, stockOf, PIN_PLAY } from './holes.js';
+import { sidesOf as cornersOfTrain, foldBox, unfoldBox, blockedEnds, cornerProblems, shutBy, wallsAt, heldOnce } from './corner.js';
 import { toothCapacity, meshForces, shaftForTorque, factorsOf } from './strength.js';
 
 /* ------------------------------------------------------------ bearings -- */
@@ -148,6 +149,9 @@ export function shaftsOf(model, result = null) {
     const members = gears.filter((g) => g.of).map((g) => ({ set: nodeById(model, g.of), member: g.member }));
     const shut = { top: false, bottom: false };
     for (const { set, member } of members) shut[sidesOf(model, set)[member] === 'top' ? 'bottom' : 'top'] = true;
+    // So does a corner: past the crossing is the shaft that it turns the drive to.
+    const corners = shutBy(model, gears);
+    for (const side of corners) shut[side] = true;
     const floats = shut.top && shut.bottom;
     const open = shut.top ? 'bottom' : 'top';
     const fast = members.some(({ set, member }) => (model.grounds ?? []).includes(`${set.id}.${member}`));
@@ -163,7 +167,7 @@ export function shaftsOf(model, result = null) {
     // A motor has bearings of its own, and its own shaft goes straight into the gears.
     const canMotor = isInput && grip && !slots && !floats && !fast;
     const motor = canMotor ? motorOf(setting.motor) : null;
-    if (motor) motor.side = members.length ? open : setting.exit === 'top' ? 'top' : 'bottom';
+    if (motor) motor.side = members.length || corners.length ? open : setting.exit === 'top' ? 'top' : 'bottom';
     if (motor?.servo) Object.assign(motor, armOn(model, gears.filter((g) => !loose.includes(g)), motor, result));
     const cannot = (setting.bearing === 'slot' && !slots) || (['press', 'bolt'].includes(setting.bearing) && grip);
     const series = motor ? 'motor' : floats || fast ? 'none' : (!cannot && setting.bearing) || (slots ? 'slot' : grip ? 'standard' : 'press');
@@ -171,7 +175,8 @@ export function shaftsOf(model, result = null) {
     const auto = isInput ? 'bottom' : !grip || feeds.has(id) || gears.some((g) => g.link === 'tension') ? 'none' : 'top';
     const exit = motor ? motor.side : still ? 'none'
       : members.length ? (floats || fast || setting.exit === 'none' || (!setting.exit && !isInput && (inside || feeds.has(id))) ? 'none' : open)
-        : SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
+        : corners.length ? (setting.exit === 'none' || (!setting.exit && !isInput && feeds.has(id)) ? 'none' : open)
+          : SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
     const body = result?.bodies.find((b) => turning.some((g) => g.id === b.id));
     const twist = (list) => Math.max(...(result?.bodies ?? []).filter((b) => list.some((g) => g.id === b.id)).map((b) => Math.abs(b.torque ?? 0)), 0);
     // What stands still still has to hold on: a held sun is twisted as hard as the others push.
@@ -217,7 +222,7 @@ export function shaftsOf(model, result = null) {
       // Clamped in its slot, or fixed in the wall, so it stands still and the wheel turns on it.
       still,
       // Which sides a planetary set shuts off, whether that is both, and whether it is held.
-      shut, floats, fast, members: members.map(({ set, member }) => ({ setId: set.id, member })),
+      shut, floats, fast, cornered: corners.length > 0, members: members.map(({ set, member }) => ({ setId: set.id, member })),
       settings: setting,
     };
     } };
@@ -269,7 +274,7 @@ function armOn(model, gears, motor, result) {
     return room(build.arm - build.pin.d / 2, build.disc.z1 - build.disc.z0);
   }
   const geometry = geometryOf(model, node);
-  return room(geometry.internal ? 0 : geometry.rf, widthOf(model, node.of ? nodeById(model, node.of) : node));
+  return room(geometry.internal ? 0 : geometry.core ?? geometry.rf, widthOf(model, node.of ? nodeById(model, node.of) : node));
 }
 
 /** Gears that are meant to be the same, one of them on a motor that needs another hole. */
@@ -460,7 +465,9 @@ export function gearboxOf(model, layout, result = null) {
     for (const set of mates) sets.splice(sets.indexOf(set), 1);
     sets.push([gear, ...mates.flat()]);
   }
-  const wrapped = box.mode === 'wrap';
+  // Round a corner nothing is laid out flat any more, so there the box is always a rectangle.
+  const corner = sidesOfBox(model, gears, shafts);
+  const wrapped = box.mode === 'wrap' && !corner;
   for (const shaft of shafts.filter((s) => s.still)) {
     shaft.bearing = { ...shaft.bearing, B: wall };
     if (shaft.bearingSeries !== 'slot') continue;
@@ -504,18 +511,36 @@ export function gearboxOf(model, layout, result = null) {
       else room.z0 = Math.min(z0 - reach + wall, Math.min(...sets[k].map((g) => g.z0)) - least);
     });
   }
-  // The two ends of the box are flat, so every room is as deep as the deepest and every shaft reaches the wall that is really there.
-  const { z0: front, z1: back } = spanning(hollow);
-  for (const room of hollow) Object.assign(room, { z0: front, z1: back });
+  if (corner) {
+    // One box round all of it, folded up. Then every side looks at that from its own direction.
+    const own = (side) => spanning(hollow.filter((_, k) => sets[k][0].side === side.id));
+    corner.inner = spanning(corner.sides.map((side) => foldBox(side.frame, own(side))));
+    corner.outer = grown(corner.inner, wall);
+    for (const side of corner.sides) Object.assign(side, { room: unfoldBox(side.frame, corner.inner), flat: own(side) });
+    hollow.forEach((room, k) => { const { room: { z0, z1 } } = corner.sides.find((side) => side.id === sets[k][0].side); Object.assign(room, { z0, z1 }); });
+  } else {
+    // The two ends of the box are flat, so every room is as deep as the deepest and every shaft reaches the wall that is really there.
+    const { z0: front, z1: back } = spanning(hollow);
+    for (const room of hollow) Object.assign(room, { z0: front, z1: back });
+  }
   // Where a shaft counts as passing through a room, whatever shape its wall is.
   const spans = wrapped ? hollow : [spanning(hollow)];
+  const spansAt = ({ x, y, side }) => (corner ? [corner.sides.find((s) => s.id === side).room] : spans.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1));
   for (const shaft of shafts) {
     const { x, y } = gearOf(shaft.gearIds[0]);
-    Object.assign(shaft, { x, y, spans: spans.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) });
+    Object.assign(shaft, { x, y });
+    shaft.spans = spansAt(shaft);
   }
+  for (const s of shafts) {
+    const side = corner?.sides.find((it) => it.id === s.side);
+    s.ends = wallsAt(side?.frame);
+    // In a drawing of the shaft alone. One that stops at the corner is the same whichever wall it comes out of.
+    if (side?.from) s.marks = s.cornered ? { [s.shut.top ? 'top' : 'bottom']: 'corner', [s.shut.top ? 'bottom' : 'top']: 'outside' } : s.ends;
+  }
+  const stuck = corner ? blockedEnds({ sides: corner.sides, gears, shafts, ownOf: (s) => spanning(s.gearIds.map(gearOf)) }) : {};
 
   const circles = sets.map((set, k) => [...placesOf(set).map(({ x, y, r }) => ({ x, y, r })), ...bridges(model, set), ...bosses(set, hollow[k])]);
-  const rooms = !wrapped ? spans : hollow.map((room, k) => ({
+  const rooms = corner ? corner.sides.map(({ flat, room: { z0, z1 } }) => ({ ...flat, z0, z1 })) : !wrapped ? spans : hollow.map((room, k) => ({
     ...room, ...grown({ ...spanning(circles[k].map(squareRound)), z0: 0, z1: 0 }, clearance), z0: room.z0, z1: room.z1,
   }));
   const outsides = rooms.map((room) => grown(room, wall));
@@ -549,8 +574,12 @@ export function gearboxOf(model, layout, result = null) {
     const ringAround = shaft.gearIds.map((id) => ringAroundPinion(model, id)).find(Boolean);
     const closed = ringAround ? cupSide(shaftOf(shafts, ringAround)) : null;
 
-    const reaches = (side) => (shaft.members.length ? !shaft.shut[side] : cup ? cup === side || shaft.exit === 'both' : closed !== side)
-      || shaft.exit === side || shaft.exit === 'both';
+    // An end with something from round a corner in front of it can neither reach its wall nor come out of it.
+    const no = stuck[shaft.id] ?? {};
+    const wanted = { both: ['top', 'bottom'], top: ['top'], bottom: ['bottom'] }[shaft.exit] ?? [];
+    if (wanted.some((side) => no[side])) shaft.exit = [...wanted, 'top', 'bottom'].find((side) => !no[side] && !shaft.shut[side]) ?? 'none';
+    const reaches = (side) => !no[side] && ((shaft.members.length || shaft.cornered ? !shaft.shut[side] : cup ? cup === side || shaft.exit === 'both' : closed !== side)
+      || shaft.exit === side || shaft.exit === 'both');
     const { motor } = shaft;
     // A motor's shaft is held at the motor, and nothing holds the other end.
     shaft.reach = motor ? { bottom: motor.side === 'bottom', top: motor.side === 'top' } : { bottom: reaches('bottom'), top: reaches('top') };
@@ -590,12 +619,13 @@ export function gearboxOf(model, layout, result = null) {
     });
   }
 
-  const unheld = holdParts(gears, shafts, open ? null : (g) => {
-    const here = spans.filter((r) => g.x >= r.x0 && g.x <= r.x1 && g.y >= r.y0 && g.y <= r.y1);
+  const wallAt = (g) => {
+    const here = spansAt(g);
     return { top: Math.min(...here.map((r) => r.z0)), bottom: Math.max(...here.map((r) => r.z1)) };
-  });
+  };
+  const unheld = holdParts(gears, shafts, open ? null : wallAt);
 
-  const ringed = holesInRings({ model, layout, gears, shafts, open, wall, outer });
+  const ringed = holesInRings({ model, layout, gears, shafts, open, wall, wallAt });
 
   // One blend for both lines keeps the wall the same thickness round every bend.
   const blend = clearance + wall + 2 * (clearance + wall);
@@ -607,12 +637,13 @@ export function gearboxOf(model, layout, result = null) {
     : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) };
   const stands = wrapped && box.base !== null;
   // What else goes through the walls that the shafts are in: the screws of a motor.
-  const fixings = open ? [] : [...ringed.fixings, ...shafts.filter((s) => s.motor).flatMap(({ x, y, motor }) => [
-    ...motor.spots.map((p) => ({ side: motor.side, x: x + p.x, y: y + p.y, r: motor.screw.hole / 2 })),
-    ...(motor.servo ? [{ side: motor.side, x: x + motor.middle.x, y: y + motor.middle.y, r: 0, loop: motor.servo.window.map((p) => ({ x: x + p.x, y: y + p.y })) }] : []),
+  const fixings = open ? [] : [...ringed.fixings, ...shafts.filter((s) => s.motor).flatMap(({ x, y, motor, side: on }) => [
+    ...motor.spots.map((p) => ({ side: motor.side, on, x: x + p.x, y: y + p.y, r: motor.screw.hole / 2 })),
+    ...(motor.servo ? [{ side: motor.side, on, x: x + motor.middle.x, y: y + motor.middle.y, r: 0, loop: motor.servo.window.map((p) => ({ x: x + p.x, y: y + p.y })) }] : []),
   ])];
   // Screws round the lid and feet, or a split with bolts round it, if it has any. They come on top of the box and leave the hollow in it alone.
-  const mount = (box.screws || box.feet || box.split) && bare.outer.length ? mountOf(bare.outer[0], {
+  // ponytail: not round a corner, where shafts come out of the sides that those need.
+  const mount = (box.screws || box.feet || box.split) && bare.outer.length && !corner ? mountOf(bare.outer[0], {
     screws: box.screws, feet: box.feet, split: box.split, inner: bare.inner[0], shafts, fixings, rings: gears.filter((g) => g.screws?.side).map((g) => g.node.name), quads: racks.map((r) => opening(r.place)),
     floor: !wrapped || stands ? outer.y0 : null, stands, z0: outer.z0, z1: outer.z1, wall, racks,
   }) : null;
@@ -626,7 +657,7 @@ export function gearboxOf(model, layout, result = null) {
     ...(split ? [...split.flanges.map((rect) => ({ rect, z0: outer.z0, z1: outer.z1 })), ...split.pads] : []).map(({ rect, z0, z1 }) => ({ x0: Math.min(...rect.map((p) => p.x)), x1: Math.max(...rect.map((p) => p.x)), z0, z1 })),
   ];
   // Where racks go through the wall. Gears in one plane are level, so their racks share one height.
-  const openings = open ? [] : racks.reduce((list, r) => {
+  const openings = open || corner ? [] : racks.reduce((list, r) => {
     const quad = opening(r.place);
     const same = list.find((o) => r.z0 - SLIDE < o.z1 && o.z0 < r.z1 + SLIDE);
     // Two racks through one place is reported as wrong. The first of them gets its opening.
@@ -635,10 +666,21 @@ export function gearboxOf(model, layout, result = null) {
     else Object.assign(same, { z0: Math.min(same.z0, r.z0 - SLIDE), z1: Math.max(same.z1, r.z1 + SLIDE), quads: [...same.quads, quad] });
     return list;
   }, []);
+  const drawn = { length: all.x1 - all.x0, height: all.y1 - all.y0, width: Math.max(outer.z1, ...(split?.pads ?? []).map((p) => p.z1)) - Math.min(outer.z0, ...(split?.pads ?? []).map((p) => p.z0)) };
+  // Everything there is, with what sticks out of the box, or with what there is if it has no box.
+  if (corner) corner.reach = spanning([corner.outer, ...corner.sides.flatMap(({ id, frame }) => [
+    ...gears.filter((g) => g.side === id), ...racks.filter((r) => gearOf(r.parent).side === id).map((r) => ({ ...r, ...spanning(r.place.corners.map(({ x, y }) => ({ x0: x, x1: x, y0: y, y1: y, z0: r.z0, z1: r.z1 }))) })),
+    ...shafts.filter((s) => s.side === id).flatMap((s) => [
+      { x0: s.x - s.d / 2, x1: s.x + s.d / 2, y0: s.y - s.d / 2, y1: s.y + s.d / 2, z0: s.design.z0, z1: s.design.z1 },
+      ...s.design.parts.filter((p) => p.kind === 'motor').map((p) => ({ ...spanning(s.motor.face.map((q) => ({ x0: s.x + q.x, x1: s.x + q.x, y0: s.y + q.y, y1: s.y + q.y, z0: 0, z1: 0 }))), z0: p.z0, z1: p.z1 })),
+    ]),
+  ].map((r) => foldBox(frame, r)))]);
+  const parts = corner ? corner.sides.map(({ id, room }) => ({ gears: gears.filter((g) => g.side === id), shafts: shafts.filter((s) => s.side === id), walls: grown(room, wall) })) : [{ gears, shafts, walls: outer }];
   return {
-    ...box, gap, shafts, gears, racks, openings, dowels, rooms, outer, open, mount, split, fixings, loops: layout.loops ?? {},
+    ...box, gap, corner, drawn, shafts, gears, racks, openings, dowels, rooms, outer, open, mount, split, fixings, loops: layout.loops ?? {},
     // Length along the train, height as seen from the side, width along the shafts.
-    size: { length: all.x1 - all.x0, height: all.y1 - all.y0, width: Math.max(outer.z1, ...(split?.pads ?? []).map((p) => p.z1)) - Math.min(outer.z0, ...(split?.pads ?? []).map((p) => p.z0)) },
+    // The drawing of a corner is laid flat, and then `drawn` is the size of that.
+    size: corner ? { length: corner.outer.x1 - corner.outer.x0, height: corner.outer.y1 - corner.outer.y0, width: corner.outer.z1 - corner.outer.z0 } : drawn,
     top: open ? NO_WALLS : { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat([...outsides, ...extra], 'z', 'z')) },
     side,
     // The same walls with the openings in them, for a drawing: every edge has its material on the left.
@@ -651,8 +693,21 @@ export function gearboxOf(model, layout, result = null) {
     // All of it, with everywhere a rack ever gets.
     // And the motors.
     reach: [...racks.flatMap((r) => r.place.corners), ...shafts.flatMap((s) => (s.motor?.face ?? []).map((p) => ({ x: s.x + p.x, y: s.y + p.y })))].reduce((all, p) => ({ x0: Math.min(all.x0, p.x), x1: Math.max(all.x1, p.x), y0: Math.min(all.y0, p.y), y1: Math.max(all.y1, p.y) }), { x0: all.x0, x1: all.x1, y0: all.y0, y1: all.y1 }),
-    problems: [...(mount ? mountProblems(mount, box.feet, racks) : []), ...boxProblems({ model, shafts, gears, clearance, wall }), ...unheld, ...ringed.problems, ...motorProblems({ shafts, gears, open, wall, clearance, outer, stands, mount }), ...unlikeHoles(model, shafts), ...pinProblems({ model, shafts, gears, dowels, loops: layout.loops ?? {}, inside: open ? null : { z0: outer.z0 + wall, z1: outer.z1 - wall } })],
+    problems: [...(mount ? mountProblems(mount, box.feet, racks) : []), ...parts.flatMap((p) => boxProblems({ model, shafts: p.shafts, gears: p.gears, clearance, wall })), ...unheld, ...ringed.problems, ...parts.flatMap((p) => motorProblems({ shafts: p.shafts, gears: p.gears, open, wall, clearance, outer: p.walls, stands, mount })), ...unlikeHoles(model, shafts),
+      ...parts.flatMap((p) => pinProblems({ model, shafts: p.shafts, gears: p.gears, dowels: dowels.filter((d) => p.gears.some((g) => g.id === d.owner)), loops: layout.loops ?? {}, inside: open ? null : { z0: p.walls.z0 + wall, z1: p.walls.z1 - wall } })),
+      ...(corner ? cornerProblems(model, { corner, gears, shafts }) : []),
+      ...(corner && !open && (box.screws || box.feet || box.split) ? [{ level: 'info', text: 'A box that goes round a corner gets no screws, feet or split yet, so they are left out. Shafts come out of its sides, right where those would go.' }] : []), ...(corner && !open ? heldOnce(shafts) : []),
+      ...(corner && !open ? racks.map((r) => ({ level: 'warn', nodeId: r.id, text: `${r.name} has to come out through a wall, and a box that goes round a corner gets no opening for that yet. Cut one yourself where the rack comes through.` })) : [])],
   };
+}
+
+/** The sides of a train that turns a corner, with the name of its side put on every gear and shaft. Null for one that is flat. */
+function sidesOfBox(model, gears, shafts) {
+  const sides = cornersOfTrain(model, gears);
+  if (!sides) return null;
+  for (const g of gears) g.side = sideOf(model, g.set ?? g.id);
+  for (const s of shafts) s.side = sideOf(model, s.gearIds[0].split('.')[0]);
+  return { sides };
 }
 
 /** The outline of a wall as loops with their material on the left: round the outside one way, and round the inside the other. */
@@ -771,7 +826,7 @@ function holdParts(gears, shafts, wallAt) {
  * The screws that hold a ring to the wall: through all of its length, and on into the motor
  * if they are the motor's as well. Puts the holes on the gear and says which go through the wall.
  */
-function holesInRings({ model, layout, gears, shafts, open, wall, outer }) {
+function holesInRings({ model, layout, gears, shafts, open, wall, wallAt }) {
   const [fixings, problems] = [[], []];
   for (const gear of gears.filter((g) => g.member === 'ring' && g.tube)) {
     const hole = ringMount(model, nodeById(model, gear.set));
@@ -786,7 +841,7 @@ function holesInRings({ model, layout, gears, shafts, open, wall, outer }) {
       problems.push({ level: 'warn', text: `${name}: the screws of the motor are ${mm(hole.far)} from the middle, and this ring would need them at ${mm(hole.least)} or more, or they come out in its teeth. Give it holes of its own, or make the set smaller: ${Math.floor((hole.far * gear.geometry.m * 100) / hole.least) / 100} mm module would do.` });
       continue;
     }
-    const side = open ? null : gear.tube.z1 > outer.z1 - wall - 1e-3 ? 'bottom' : gear.tube.z0 < outer.z0 + wall + 1e-3 ? 'top' : null;
+    const side = open ? null : gear.tube.z1 > wallAt(gear).bottom - 1e-3 ? 'bottom' : gear.tube.z0 < wallAt(gear).top + 1e-3 ? 'top' : null;
     const long = gear.tube.z1 - gear.tube.z0;
     const shaft = shafts.find((s) => s.motor?.side === side && Math.hypot(s.x - gear.x, s.y - gear.y) < 1e-6);
     const both = hole.motor && side && !!shaft;
@@ -805,7 +860,7 @@ function holesInRings({ model, layout, gears, shafts, open, wall, outer }) {
       continue;
     }
     if (!side) continue;
-    fixings.push(...hole.spots.map((p) => ({ side, x: gear.x + p.x, y: gear.y + p.y, r: hole.hole / 2 })));
+    fixings.push(...hole.spots.map((p) => ({ side, on: gear.side, x: gear.x + p.x, y: gear.y + p.y, r: hole.hole / 2 })));
     const near = Math.hypot(hole.spots[0].x, hole.spots[0].y);
     const bearing = shafts.find((s) => !s.motor && s.reach[side] && Math.hypot(s.x - gear.x, s.y - gear.y) < 1e-6)?.bearing;
     if (bearing && bearing.D / 2 + 1 > near - hole.hole / 2) problems.push({ level: 'warn', text: `${name}: its holes run into the one for the bearing. Use a lighter bearing or a thinner shaft.` });
@@ -834,7 +889,8 @@ export function setCuts(model, box, setId) {
 }
 
 /** A gear with a flat side to put things on: a wheel of its own, with teeth outside. */
-const hasSides = (gear) => gear.node.kind === 'gear' && !gear.internal && !gear.set;
+// A cone has no flat side to put them in, except at its back, and that is where its strength is.
+const hasSides = (gear) => gear.node.kind === 'gear' && !gear.internal && !gear.set && !gear.geometry.cone;
 
 /** The gears right beside this one on its shaft, nearest first on each side. */
 export function besideOnShaft(gears, shafts, id) {
@@ -911,7 +967,8 @@ function addSides(gears, shafts) {
 }
 
 const NO_WALLS = Object.freeze({ inner: [], outer: [] });
-const joined = (a, b) => (a.of && a.of === b.of) || (a.parent === b.id && a.link !== 'shaft') || (b.parent === a.id && b.link !== 'shaft');
+const APART = ['shaft', 'bevel'];
+const joined = (a, b) => (a.of && a.of === b.of) || (a.parent === b.id && !APART.includes(a.link)) || (b.parent === a.id && !APART.includes(b.link));
 const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, z0: 0, z1: 0 });
 
 /**
@@ -959,6 +1016,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
   const nameOf = (id) => partName(model, id);
   for (const node of model.nodes.filter((n) => n.kind === 'planetary')) {
     const gear = gears.find((g) => g.id === `${node.id}.carrier`);
+    if (!gear) continue;                                                  // it is round a corner, and gets its own turn
     const shaft = shafts.find((s) => s.gearIds.includes(gear.id));
     problems.push(...setProblems(model, node), ...carrierProblems(model, node, gear.build, shaft ? boreSpecOf(gear.node, shaft) : { type: 'plain', diameter: gear.hole }));
   }
@@ -1150,12 +1208,13 @@ export function gearSettings(model, nodeId, result = null) {
   const node = nodeById(model, nodeId);
   const spec = gearSpec(model, node);
   const bore = boreSpecOf(node, shaftOf(shaftsOf(model, result), nodeId));
+  const mate = mateOf(model, node);
   return {
     m: spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
     boreSlotDepth: bore.slotDepth, borePocket: bore.pocket ?? null, boreCount: bore.count, boreMajor: bore.majorDiameter, borePlay: bore.play ?? HEX_PLAY, boreCut: !!bore.cut,
     features: node.features ?? [],
-    width: widthOf(model, node), material: materialIdOf(model, node),
+    width: mate ? faceOf(model, node) : widthOf(model, node), material: materialIdOf(model, node), ...(mate ? { mate: mate.z, tip: tipOf(model, node) } : {}),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
     ...(missesTeeth(node) ? { left: node.left, gone: node.gone, from: node.from } : {}), ...(isShaped(node) ? { shape: node.shape } : {}),
   };
@@ -1197,7 +1256,7 @@ export function soloTrain(g) {
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
       fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor, play: g.borePlay },
-      features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}), ...(g.shape ? { shape: g.shape } : {}),
+      features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}), ...(g.shape ? { shape: g.shape } : {}), ...(g.mate ? { mate: g.mate, tip: g.tip ?? 1, width: g.width } : {}),
     }],
     drives: {}, grounds: [], inputTorque: 0,
     shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none', ...(g.boreCut ? { hex: 'cut' } : {}) } },
@@ -1221,7 +1280,7 @@ export function trainStrength(model, result) {
   const meshes = model.nodes.flatMap((n) => {
     const parent = n.parent && nodeById(model, n.parent);
     return [
-      ...(parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal'].includes(n.link) ? [n] : []),
+      ...(parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal', 'bevel'].includes(n.link) ? [n] : []),
       // The second gear that one with missing teeth pushes.
       ...(n.also ? [{ ...n, link: 'mesh', parent: n.also }] : []),
     ];
@@ -1271,6 +1330,11 @@ export function trainStrength(model, result) {
     if (!push) continue;
     const way = Math.sign(body(driver.id)?.rpm || 0) * handOf(model, driver);
     const add = (id, value) => { thrust[id] = (thrust[id] || 0) + value; };
+    // Cones push each other away from where they meet, whichever way they turn. What pushes one along pushes the other sideways.
+    if (mesh.link === 'bevel') {
+      for (const n of pair) add(shaftIdOf(model, n.id), -tipOf(model, n) * (gears[driver.id].forces[n === driver ? 'axial' : 'radial']));
+      continue;
+    }
     add(shaftIdOf(model, driver.id), way * push);
     if (follower) add(shaftIdOf(model, follower.id), -way * push);
   }

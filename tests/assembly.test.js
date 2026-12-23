@@ -29,8 +29,10 @@ test('every part of every preset builds, keeps to its box and has a key of its o
       if (shapes.has(part.key)) assert.equal(shapes.get(part.key), t.length, `${id} ${part.key}`);
       shapes.set(part.key, t.length);
       const pose = poseOf(part, phases);
-      assert.ok(Object.values(pose).every(Number.isFinite), `${id} ${part.name} ${JSON.stringify(pose)}`);
-      if (box.open) continue;
+      const { frame, ...flat } = pose;
+      assert.ok(Object.values(flat).every(Number.isFinite), `${id} ${part.name} ${JSON.stringify(pose)}`);
+      // What is folded round a corner is looked at in corner.test.js.
+      if (box.open || frame) continue;
       for (let i = 2; i < t.length; i += 3) assert.ok(t[i] + pose.z > reach.z0 - 1e-6 && t[i] + pose.z < reach.z1 + 1e-6, `${id} ${part.name} sticks out`);
     }
     assert.ok(parts.length < 65535);

@@ -11,7 +11,8 @@
  *   { kind: 'draw', what, id }        gears, box, solid, gear, shaft or forces
  */
 
-import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, isShaped, TOOTH_CUTS } from './train.js';
+import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, isShaped, TOOTH_CUTS, tipOf, sideOf } from './train.js';
+import { fold, wallsAt } from './corner.js';
 import { boreSpecOf } from './gearbox.js';
 import { partById, partName, outputBody } from './stages.js';
 import { gearPart, rackPart, shaftPart } from './assembly.js';
@@ -154,6 +155,10 @@ function gearBlocks(work, sheet) {
     ['Teeth', g.z], ['For chain', CHAINS[node.chain]?.label], ['Pitch diameter', `${mm(g.d)} mm`], ['Over the teeth', `${mm(g.da)} mm`], ['Between the teeth', `${mm(g.df)} mm`], ['Thickness', `${mm(width)} mm`],
   ] : g.smooth ? [['Smooth roller', `Ø${mm(g.d)} mm`], ['Width', `${mm(width)} mm`]] : g.pulley ? [
     ['Teeth', `${g.z}${g.rows ? `, in ${g.rows.length} rows` : ''}`], ['For belt', BELTS[node.belt]?.label], ['Pitch diameter', `${mm(g.d)} mm`], ['Over the teeth', `${mm(g.da)} mm`], ['Width, with flanges', `${mm(width)} mm`],
+  ] : g.cone ? [
+    ['Teeth', `${g.z}, for one with ${g.cone.mate}`], ['Module, at the wide end', `${fmtNum(g.cone.m, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`], ['Teeth are', 'straight, on a cone'],
+    ['Slope of the cone', `${fmtNum(g.cone.deltaDeg, 4)}°`], ['Widest, over the tips', `${mm(2 * g.cone.tip)} mm`], ['Length of the teeth', `${mm(g.cone.face)} mm`], ['Along its shaft', `${mm(g.cone.length)} mm`],
+    ['From its back to where the shafts cross', `${mm(g.cone.back)} mm`],
   ] : [
     ['Teeth', `${g.z}${g.internal ? ', on the inside' : ''}${g.cut ? `, of which only ${g.cut.left} ${g.cut.left > 1 ? 'are' : 'is'} there${node?.gone ? `: ${teethText(g.cut.teeth)}, counted anticlockwise` : g.cut.left > 1 ? ', side by side' : ''}` : ''}`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
     g.shape ? ['Shape', `${SHAPES[g.shape.n].toLowerCase()}, ${mm(g.shape.least)} mm from its middle at the narrowest and ${mm(g.shape.most)} mm at the widest`] : null,
@@ -167,7 +172,7 @@ function gearBlocks(work, sheet) {
     const body = result.bodies.find((b) => b.id === id);
     const s = strength.gears[id];
     return {
-      name: partName(model, id), x: member === 'planet' || !at ? '—' : mm(at.x - origin(work).x), y: member === 'planet' || !at ? '—' : mm(at.y - origin(work).y),
+      name: partName(model, id), ...(member === 'planet' || !at ? { x: '—', y: '—', z: '—' } : placeIn(work, sideOf(model, id.split('.')[0]), at, middleOf(work, id))),
       rpm: Number.isFinite(result.speeds[id]) ? fmtNum(result.speeds[id], 4) : '—', torque: body && Number.isFinite(body.torque) ? fmtNum(Math.abs(body.torque), 3) : s ? fmtNum(s.load, 3) : '—',
       push: s ? fmtNum(s.forces.tangential, 3) : '—', use: s ? `${Math.round(s.use * 100)}%` : '—',
     };
@@ -187,7 +192,7 @@ function gearBlocks(work, sheet) {
       wheel || g.internal || g.disc ? null : ['Weight, about', `${fmtNum(gramsOf(g, { width, bore: sheet.bore, features: sheet.features, material: sheet.material }), 2)} g`],
     ]),
     model.nodes.length > 1 || member ? head('In the gearbox') : null,
-    model.nodes.length > 1 || member ? grid([['name', 'Gear'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ...(rows.some((r) => r.use !== '—') ? [['push', 'Push on the teeth, N', 1], ['use', 'Of what it takes', 1]] : [])], rows) : null,
+    model.nodes.length > 1 || member ? grid([['name', 'Gear'], ...PLACES(work), ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ...(rows.some((r) => r.use !== '—') ? [['push', 'Push on the teeth, N', 1], ['use', 'Of what it takes', 1]] : [])], rows) : null,
     g.shape && model.nodes.length > 1 ? text('What turns with a gear that is not round goes faster and slower on every turn. The speeds and torques here are the average, and the push on the teeth is the hardest there is in a turn.') : null,
     near.length ? grid([['name', `${partName(model, sheet.ids[0])} turns with`], ['z', 'Teeth', 1], ['a', 'Shafts apart, mm', 1]], near) : null,
     wheel || g.disc ? null : head('Every dimension, in mm'),
@@ -198,13 +203,29 @@ function gearBlocks(work, sheet) {
 /** Where the drawings are measured from: the gear that is driven. */
 const origin = ({ model, layout }) => layout.positions[originNode(model)] ?? { x: 0, y: 0 };
 
+/**
+ * Where something is, as three sizes in mm: X and Y from the middle of the driven gear, and Z from the outside of
+ * the lid. Only round a corner are there three, and then the one along the shaft itself is left out.
+ */
+function placeIn(work, side, { x, y }, z = null) {
+  const from = origin(work);
+  const { corner } = work.box;
+  if (!corner) return { x: mm(x - from.x), y: mm(y - from.y) };
+  const { frame } = corner.sides.find((s) => s.id === side);
+  const [first, at] = [[from.x, from.y, corner.outer.z0], fold(frame, [x, y, z ?? 0])];
+  return Object.fromEntries(['x', 'y', 'z'].map((key, i) => [key, z === null && Math.abs(frame.Z[i]) > 0.5 ? '—' : mm(at[i] - first[i])]));
+}
+/** Where the middle of a gear is along its own shaft. */
+const middleOf = ({ box }, id) => { const g = box.gears.find((it) => it.id === id); return (g.z0 + g.z1) / 2; };
+const PLACES = ({ box }) => [['x', 'X, mm', 1], ['y', 'Y, mm', 1], ...(box.corner ? [['z', 'Z, mm', 1]] : [])];
+
 /** The gears this one touches, or shares a chain or belt with, and how far away they are. */
 function neighbours({ model, layout }, id) {
   if (id.includes('.')) return [];
-  return model.nodes.filter((n) => ['mesh', 'internal', 'belt', 'chain'].includes(n.link) && (n.id === id || n.parent === id)).map((n) => {
+  return model.nodes.filter((n) => ['mesh', 'internal', 'bevel', 'belt', 'chain'].includes(n.link) && (n.id === id || n.parent === id)).map((n) => {
     const other = nodeById(model, n.id === id ? n.parent : n.id);
     const [a, b] = [layout.positions[id], layout.positions[other.id]];
-    return { name: other.name || other.id, z: other.kind === 'planetary' ? `${planetarySpec(model, other).zSun}/${planetarySpec(model, other).zRing}` : other.z, a: a && b ? mm(Math.hypot(a.x - b.x, a.y - b.y)) : '—' };
+    return { name: other.name || other.id, z: other.kind === 'planetary' ? `${planetarySpec(model, other).zSun}/${planetarySpec(model, other).zRing}` : other.z, a: n.link === 'bevel' ? 'they cross' : a && b ? mm(Math.hypot(a.x - b.x, a.y - b.y)) : '—' };
   });
 }
 
@@ -271,7 +292,7 @@ function shaftBlocks(work, { shaft, names }) {
       ['Works at', `${Math.round((duty.worst.stress / limit) * 100)}% of what the steel takes`],
       pushed && shaft.bearing.C ? ['Bearings last', duty.hours === Infinity ? 'Longer than the rest' : fmtHours(duty.hours)] : null,
     ]),
-    head('Every step, from the top end'),
+    head(shaft.marks ? 'Every step, from left to right' : 'Every step, from the top end'),
     grid([['what', 'Step'], ['d', 'Ø mm', 1], ['l', 'Long, mm', 1]], rows.steps),
     rows.cuts.length ? grid([['what', 'Cut into it'], ['size', 'mm', 1], ['at', 'Starts at, mm', 1]], rows.cuts) : null,
     head('Putting it together'),
@@ -284,7 +305,12 @@ function shaftBlocks(work, { shaft, names }) {
 /* ------------------------------------------------------- the whole gearbox -- */
 
 /** What the two ends of the box are called. Two halves have no lid, and the front is the side you look at in the first drawing. */
-const wallName = ({ split }, side) => (split ? `${side === 'top' ? 'front' : 'back'} wall` : side === 'top' ? 'lid' : 'closed side of the box');
+const wallName = ({ split, corner }, side, on = null) => {
+  const frame = corner?.sides.find((s) => s.id === on && s.from)?.frame;
+  return frame ? wallWord(wallsAt(frame)[side]) : endName(split, side);
+};
+const wallWord = (word) => (word.includes('side') ? `${word} of the box` : `${word} wall`);
+const endName = (split, side) => (split ? `${side === 'top' ? 'front' : 'back'} wall` : side === 'top' ? 'lid' : 'closed side of the box');
 
 function gearboxBlocks(work) {
   const { model, box, layout, chains, belts, problems } = work;
@@ -294,11 +320,12 @@ function gearboxBlocks(work) {
   const { split } = box;
   // What else is drilled in the walls, seen from the front like everything else.
   const through = box.open ? [] : [
-    ...box.shafts.filter((s) => s.motor).map(({ x, y, name, motor }) => ({ what: `Holes for the ${wordFor(motor)} on ${name}`, corners: motor.servo?.window.map((p) => ({ x: x + p.x, y: y + p.y })), side: motor.side, d: motor.screw.hole, spots: motor.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
-    ...box.gears.filter((g) => g.screws?.side && !g.screws.both).map(({ x, y, node, screws: s }) => ({ what: `Holes for ${node.name}`, side: s.side, d: s.hole, spots: s.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
+    ...box.shafts.filter((s) => s.motor).map(({ x, y, name, motor, side: on }) => ({ on, what: `Holes for the ${wordFor(motor)} on ${name}`, corners: motor.servo?.window.map((p) => ({ x: x + p.x, y: y + p.y })), side: motor.side, d: motor.screw.hole, spots: motor.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
+    ...box.gears.filter((g) => g.screws?.side && !g.screws.both).map(({ x, y, node, screws: s, side: on }) => ({ on, what: `Holes for ${node.name}`, side: s.side, d: s.hole, spots: s.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
   ];
   return [
     draw('gears'),
+    box.corner ? text('This drawing is laid flat, as if the paper were folded at every dashed line. The next one, from above, shows where everything really is.') : null,
     draw('box'),
     facts([
       [`${box.open ? 'Over everything' : 'Outside'} (L × H × W)`, `${mm(box.size.length)} × ${mm(box.size.height)} × ${mm(box.size.width)} mm`],
@@ -314,16 +341,16 @@ function gearboxBlocks(work) {
       ['Turned with', `${fmtNum(model.inputTorque, 3)} N·m`],
     ]),
     head('Shafts, and where they go'),
-    grid([['name', 'Shaft'], ['role', 'It is the'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ['hole', 'Hole in the wall, mm', 1]], box.shafts.map((s) => ({
-      name: s.name, role: s.role === 'idler' && box.racks.some((r) => s.gearIds.includes(r.parent)) ? 'shaft for the racks' : s.role, x: mm(s.x - from.x), y: mm(s.y - from.y),
+    grid([['name', 'Shaft'], ['role', 'It is the'], ...PLACES(work), ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ['hole', 'Hole in the wall, mm', 1]], box.shafts.map((s) => ({
+      name: s.name, role: s.role === 'idler' && box.racks.some((r) => s.gearIds.includes(r.parent)) ? 'shaft for the racks' : s.role, ...placeIn(work, s.side, s),
       rpm: s.still ? 'still' : Number.isFinite(s.rpm) ? fmtNum(s.rpm, 4) : '—', torque: s.torque === null ? '—' : fmtNum(s.torque, 3),
-      hole: s.motor?.servo ? `${mm(s.motor.servo.caseLong + 0.4)} × ${mm(s.motor.servo.caseWide + 0.4)}, ${s.motor.side}` : s.motor ? `Ø${mm(s.motor.hole)}, ${s.motor.side}` : s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
+      hole: s.motor?.servo ? `${mm(s.motor.servo.caseLong + 0.4)} × ${mm(s.motor.servo.caseWide + 0.4)}, ${s.ends[s.motor.side]}` : s.motor ? `Ø${mm(s.motor.hole)}, ${s.ends[s.motor.side]}` : s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
     }))),
-    text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.`),
-    ...through.flatMap(({ what, side, d, spots, corners = [] }) => [
+    text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.${box.corner ? ' Z goes down into the box from the outside of its lid. A shaft that comes out of a side has a place along that wall, and the size along the shaft itself is left out.' : ''}`),
+    ...through.flatMap(({ what, side, d, spots, corners = [], on }) => [
       head(what),
-      text(`${spots.length} holes Ø${mm(d)} mm in the ${wallName(box, side)}${corners.length ? ', and an opening with four corners for its case' : ''}.`),
-      grid([['nr', 'Hole'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1]], [...spots.map((s, i) => ({ ...s, nr: i + 1 })), ...corners.map((s, i) => ({ ...s, nr: `Corner ${i + 1}` }))].map(({ nr, x, y }) => ({ nr, x: mm(x - from.x), y: mm(y - from.y) }))),
+      text(`${spots.length} holes Ø${mm(d)} mm in the ${wallName(box, side, on)}${corners.length ? ', and an opening with four corners for its case' : ''}.`),
+      grid([['nr', 'Hole'], ...PLACES(work)], [...spots.map((s, i) => ({ ...s, nr: i + 1 })), ...corners.map((s, i) => ({ ...s, nr: `Corner ${i + 1}` }))].map(({ nr, ...p }) => ({ nr, ...placeIn(work, on, p) }))),
     ]),
     split ? head('Where the bolts and pins of the box go') : null,
     split ? text(`Along the split, from its ${Math.abs(split.line.dx) < 1e-9 ? 'lowest point' : 'left end'}, and back from the outside of the front wall. With a minus it is in front of that wall. Both halves get the same holes.`) : null,
@@ -335,7 +362,7 @@ function gearboxBlocks(work) {
     model.nodes.length > 1 ? grid([['name', 'Gear'], ['z', 'Teeth', 1], ['on', 'Turned by'], ['a', 'Shafts apart, mm', 1]], coordinateTable(model, layout, originNode(model)).map((row) => {
       const node = nodeById(model, row.id);
       const spec = node.kind === 'planetary' ? planetarySpec(model, node) : null;
-      return { name: row.name, z: spec ? `${spec.zSun}/${spec.zPlanet}/${spec.zRing}` : node.z, on: row.parentName ?? 'the input', a: row.centreDistance > 1e-6 ? mm(row.centreDistance) : '—' };
+      return { name: row.name, z: spec ? `${spec.zSun}/${spec.zPlanet}/${spec.zRing}` : node.z, on: row.parentName ?? 'the input', a: row.link === 'bevel' ? 'they cross' : row.centreDistance > 1e-6 ? mm(row.centreDistance) : '—' };
     })) : null,
     chains.length + belts.length ? head('Chains and belts') : null,
     chains.length + belts.length ? grid([['what', 'From and to'], ['size', 'Size'], ['long', 'Length'], ['pull', 'Pull, N', 1]], [
@@ -350,7 +377,19 @@ function gearboxBlocks(work) {
 /** The order to put all of it together in. What goes on each shaft is on that shaft's own page. */
 export function buildSteps({ model, layout, box, chains, belts, upkeep, result }) {
   const sets = model.nodes.filter((n) => n.kind === 'planetary');
-  const [loose, motors] = [box.shafts.filter((s) => !s.motor), box.open ? [] : box.shafts.filter((s) => s.motor)];
+  // What is round a corner goes in through another wall than the open one.
+  const front = (s) => !box.corner || s.side === box.corner.sides[0].id;
+  const [loose, motors] = [box.shafts.filter((s) => !s.motor && front(s)), box.open ? [] : box.shafts.filter((s) => s.motor && front(s))];
+  const round = box.corner && !box.open ? box.shafts.filter((s) => !front(s)) : [];
+  const cones = model.nodes.filter((n) => n.link === 'bevel').map((n) => [nodeById(model, n.parent), n]);
+  // Coming down from the open side, a cone that points down goes onto the other one. One that points up has to be there first.
+  const conesLast = cones.some(([a]) => tipOf(model, a) < 0 && front(box.shafts.find((s) => s.gearIds.includes(a.id))));
+  const corners = round.map((s) => {
+    const [names, wall] = [list(s.gearIds.map((id) => partName(model, id))), wallName(box, s.motor?.side ?? (s.shut.top ? 'bottom' : 'top'), s.side)];
+    return s.motor ? `Put the ${wordFor(s.motor)} flat against the outside of the ${wall}, with its screws. Then put ${names} on its shaft, from inside the box.`
+      : s.bearings.length > 1 ? `Round the corner: push the shaft of ${s.name} in from outside through the ${wall}, and put ${s.gearIds.length > 1 ? 'its gears' : names} on it inside the box, on the way to the wall across. Then press its bearings in from outside.`
+        : `Round the corner: hold the finished shaft of ${s.name} inside the box, put its end out through the ${wall}, and press its bearing into the hole there.`;
+  });
   const { split } = box;
   const [low, up] = (split?.names ?? []).map((name) => name.toLowerCase());
   const [below, onLid] = ['bottom', 'top'].map((side) => (split ? [] : motors.filter((s) => s.motor.side === side)));
@@ -388,7 +427,10 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
     ...screwed.map((g) => `Screw ${g.node.name} to the ${wallName(box, g.screws.side)} with ${g.screws.count} screws M${g.screws.d}${g.screws.length ? ` × ${g.screws.length} mm` : g.screws.most ? ` of at most ${mm(g.screws.most)} mm` : ''}${g.screws.both ? `. They go through the wall and into the motor, so hold that against the outside, with the rim round its shaft in the big hole` : ', from the inside, with the nuts on the outside'}.`),
     held.length ? `Fix ${list(held.map((id) => partName(model, id)))} to the box so that ${held.length > 1 ? 'they cannot' : 'it cannot'} turn. This design does not say how: screws, a press fit or a printed key all do.` : null,
     ...(split ? motors : []).map((s) => (servo ? `Lay the servo in its place, with its case in the opening of the ${low}, its ears against the outside and ${s.name} on its arm. Put in the bolts that go through this half.` : `Lay the motor in its place, flat against the outside of the ${low}, with the rim round its shaft in the half-round hole and ${s.name} on its shaft. Put in the screws that go through this half, from the inside with a short key.`)),
+    ...(conesLast ? [] : corners),
     box.open || !loose.length ? null : loose.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time.' + (model.nodes.some((n) => ['mesh', 'internal'].includes(n.link) || n.kind === 'planetary') ? ' Turn them until the teeth drop in between each other.' : '') + ' Never force one.' : 'Lower the shaft in with its bearings.',
+    ...(conesLast ? corners : []),
+    ...cones.map(([a, b]) => { const [ca, cb] = [a, b].map((n) => geometryOf(model, n).cone); return `Look at the corner between ${partName(model, a.id)} and ${partName(model, b.id)}. The back of ${partName(model, a.id)} has to be ${mm(ca.back)} mm from the middle of the other shaft, and that of ${partName(model, b.id)} ${mm(cb.back)} mm. Put thin rings behind them until they turn with a little play and no more.`; }),
     sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
     chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
     above.length ? `Slide ${list(above.map((r) => r.name))} into the ${up}, teeth to where the gear will be. ${above.length > 1 ? 'They go' : 'It goes'} on together with it.` : null,
@@ -401,7 +443,7 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
     split ? `Wipe both flat faces clean${split.seal ? `, and lay the gasket on the ${low}` : oil?.fill ? ', and put a thin line of sealing paste all round, on the inside of the bolts' : ''}.${split.pins.length ? ` Push the ${split.pins.length > 1 ? 'pins' : 'pin'} into the ${low}.` : ''} Put the ${up} straight down over ${split.pins.length ? 'them' : 'it'}, and check that every bearing lies in its seat.` : null,
     split ? `Put in the ${split.bolts.length} bolts, M${split.d}${split.length ? ` × ${split.length} mm` : ''}, with a washer on both sides and a nut underneath. Do them all up loosely first and then tight, the ones beside the shafts before the ones at the corners.` : null,
     split && above.length ? `Turn the input until ${above.length > 1 ? 'those racks are' : `${above[0].name} is`} half-way. If the teeth do not drop in between each other, pull it back a little and try one tooth over.` : null,
-    box.open || split ? null : `Put the ${flipped ? 'box over it' : 'lid on'} and press it down evenly${box.shafts.some((s) => !s.motor) ? ', so that every bearing goes into its hole straight' : ''}.` + (screws ? ` ${flipped ? 'Turn it over, and' : 'Then'} put in the ${screws.spots.length} screws, M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}. Do them all up loosely first and then tight, each time going to the one across. In a printed box they cut their own thread, so stop as soon as they are tight. In metal, cut the thread first.` : ' This design has no screws in the lid, so use clamps or glue, or add some under Screws and feet.'),
+    box.open || split ? null : `Put the ${flipped ? 'box over it' : 'lid on'} and press it down evenly${box.shafts.some((s) => !s.motor) ? ', so that every bearing goes into its hole straight' : ''}.` + (screws ? ` ${flipped ? 'Turn it over, and' : 'Then'} put in the ${screws.spots.length} screws, M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}. Do them all up loosely first and then tight, each time going to the one across. In a printed box they cut their own thread, so stop as soon as they are tight. In metal, cut the thread first.` : ` This design has no screws in the lid, so use clamps or glue${box.corner ? '' : ', or add some under Screws and feet'}.`),
     feet ? `Bolt it down by its feet with ${feet.holes.length} M${feet.d} bolts and a washer under each head. If it rocks before you tighten them, put something thin under the foot that is up, or the box bends and the shafts run stiff.` : null,
     servo ? 'Let the servo go slowly to one end, and then all the way back. It should sound the same everywhere. If it growls or stops, switch it off and look for what is in the way: a servo that cannot get where it wants to be gets hot.'
       : box.racks.length ? 'Turn the input by hand until the racks are at one end of their travel, and then all the way back. It should turn just as easily everywhere. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.' : turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
