@@ -20,6 +20,7 @@ import { buildTrainScene } from '../gear-svg.js';
 import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
+import { redOf } from '../../clash.js';
 import { gearboxOf, setCuts, trainStrength } from '../../gearbox.js';
 import { addStage, carrierProblems, partName } from '../../stages.js';
 import { MAX_STAGES } from '../../state.js';
@@ -84,9 +85,10 @@ export function render(ctx) {
 
   /* -- drawing --------------------------------------------------------- */
 
+  const red = redOf(result.problems);
   const draw = (room) => {
     const drawn = buildTrainScene(model, layout, result, {
-      ...ctx.drawing, box, front: stages[at].id, ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
+      ...ctx.drawing, box, front: stages[at].id, red: room === FILE ? null : red, ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
     });
     return { node: drawn.svg, apply: (phases) => drawn.apply(phases, result) };
   };
@@ -97,7 +99,7 @@ export function render(ctx) {
     gears: { label: 'Gears', aspect: 1, draw },
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
-      draw: (room) => buildView3d(parts(), { room, of: 'planetary', bounds: reachOf(box) }),
+      draw: (room) => buildView3d(parts(), { room, of: 'planetary', bounds: reachOf(box), red }),
     },
   };
   const shown = placeViews(ctx, views);

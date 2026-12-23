@@ -195,7 +195,8 @@ export function motorProblems({ shafts, gears, open, wall, clearance, outer, sta
   const seen = shafts.filter((s) => s.motor);
   for (const [i, shaft] of seen.entries()) {
     const { motor, name } = shaft;
-    const say = (level, text) => out.push({ level, text: `${name}: ${text}` });
+    const own = `motor ${shaft.id}`;
+    const say = (level, text, ...others) => out.push({ level, text: `${name}: ${text}`, hits: level === 'info' ? [] : [own, ...others] });
     if (open) { say('info', 'there is no box round the gears, so nothing holds the motor.'); continue; }
     const from = (p) => ({ x: p.x - shaft.x, y: p.y - shaft.y });
     const low = shaft.y + Math.min(...motor.face.map((p) => p.y));
@@ -206,21 +207,21 @@ export function motorProblems({ shafts, gears, open, wall, clearance, outer, sta
       const second = other.motor && other.motor.side === motor.side ? other.motor : null;
       const away = besideMotor(motor, from(other));
       if (second) {
-        if (seen.indexOf(other) > i && second.face.some((p) => besideMotor(motor, from({ x: other.x + p.x, y: other.y + p.y })) < 1e-9)) say('warn', `this motor and the one on ${other.name} are in each other's way. Put one of them on the other side.`);
-      } else if (['both', motor.side].includes(other.exit) && away < other.d / 2) say('warn', `the shaft of ${other.name} comes out right where the motor is. Send one of them out of the other side.`);
+        if (seen.indexOf(other) > i && second.face.some((p) => besideMotor(motor, from({ x: other.x + p.x, y: other.y + p.y })) < 1e-9)) say('warn', `this motor and the one on ${other.name} are in each other's way. Put one of them on the other side.`, `motor ${other.id}`);
+      } else if (['both', motor.side].includes(other.exit) && away < other.d / 2) say('warn', `the shaft of ${other.name} comes out right where the motor is. Send one of them out of the other side.`, `shaft ${other.id}`);
       else if (Math.min(...[{ x: 0, y: 0, r: motor.hole / 2 }, ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))].map((h) => Math.hypot(from(other).x - h.x, from(other).y - h.y) - h.r)) < (other.bearing?.D ?? other.d) / 2 + 1) {
-        say('warn', `a hole for the motor runs into the one for the shaft of ${other.name}. Turn the motor, put it on the other side, or use bigger gears.`);
+        say('warn', `a hole for the motor runs into the one for the shaft of ${other.name}. Turn the motor, put it on the other side, or use bigger gears.`, `shaft ${other.id}`);
       }
     }
-    if (motor.side === 'top' && mount?.screws?.spots.some((p) => besideMotor(motor, from(p)) < mount.screws.head / 2)) say('warn', 'the motor covers a screw of the lid. Turn the motor, or put it on the other side.');
+    if (motor.side === 'top' && mount?.screws?.spots.some((p) => besideMotor(motor, from(p)) < mount.screws.head / 2)) say('warn', 'the motor covers a screw of the lid. Turn the motor, or put it on the other side.', 'box');
     // The ring of a planetary set that is held stands against this wall.
     const ring = gears.find((g) => g.internal && g.tube && Math.hypot(g.x - shaft.x, g.y - shaft.y) < 1e-6 && (motor.side === 'bottom' ? g.tube.z1 > outer.z1 - wall - 1e-3 : g.tube.z0 < outer.z0 + wall + 1e-3));
     if (ring && !ring.screws?.both && !ring.misfit) {
       const [near, far] = [Math.min, Math.max].map((most) => most(...motor.spots.map((p) => Math.hypot(p.x, p.y))));
       if (far + motor.screw.head / 2 > (ring.geometry.reach ?? ring.geometry.ra) && near - motor.screw.head / 2 < rimRadius(ring.geometry)) {
-        say('warn', `the screws of the motor come out where ${ring.node.name || ring.id} stands against the wall. Give the ring holes that match the motor, and they go through both.`);
+        say('warn', `the screws of the motor come out where ${ring.node.name || ring.id} stands against the wall. Give the ring holes that match the motor, and they go through both.`, ring.id);
       } else if (ring.screws && Math.min(...ring.screws.spots.map((p) => besideMotor(motor, p))) < ring.screws.washer / 2) {
-        say('warn', `the motor covers the nuts of ${ring.node.name || ring.id}. Give the ring holes that match the motor, and the same screws hold both.`);
+        say('warn', `the motor covers the nuts of ${ring.node.name || ring.id}. Give the ring holes that match the motor, and the same screws hold both.`, ring.id);
       }
     }
   }

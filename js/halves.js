@@ -677,14 +677,14 @@ export function lineUp(model, { way, halves: [first, second], middle }) {
 export function halvesProblems(model, layout, result) {
   const out = [];
   for (const n of model.nodes.filter((x) => x.also && !missesTeeth(x))) {
-    out.push({ level: 'error', nodeId: n.id, text: `${nameOf(model, n.id)} also turns ${nameOf(model, n.also)}, which something else turns already. With all of its teeth they lock. Take some out, under Missing teeth.` });
+    out.push({ level: 'error', nodeId: n.id, hits: [n.id, n.also], text: `${nameOf(model, n.id)} also turns ${nameOf(model, n.also)}, which something else turns already. With all of its teeth they lock. Take some out, under Missing teeth.` });
   }
   for (const n of model.nodes.filter((x) => missesTeeth(x) && straight(x) && !pushesOf(model).some((p) => p.by === x))) {
     out.push({ level: 'info', nodeId: n.id, text: `${nameOf(model, n.id)} misses teeth, and no gear runs on the ones that are left.` });
   }
   for (const move of movesOf(model, layout, result.speeds)) {
     const [on, by] = [nameOf(model, move.on[0]), nameOf(model, move.by[0])];
-    if (move.error) { out.push({ level: 'error', nodeId: move.by[0], text: move.error }); continue; }
+    if (move.error) { out.push({ level: 'error', nodeId: move.by[0], hits: [...new Set([...move.by, ...move.on])], text: move.error }); continue; }
     if (!move.seconds) continue;
     const turns = turnsPerMove(move, result.speeds[move.on[0]]);
     const per = round(60 / move.cycle, 1);

@@ -31,6 +31,7 @@ import { BELTS } from '../pulley.js';
 import { slotOutline } from '../shaft.js';
 import { spotsOf } from '../holes.js';
 import { racksOn, rackOutline } from '../rack.js';
+import { isRed } from '../clash.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -292,8 +293,12 @@ export function gridLayer(pxPerMm, x, y) {
 /** Fill tint by axial plane; outline colour by what the shaft is doing. */
 export const planeFill = (plane) => `var(--plane-${((plane % 3) + 3) % 3})`;
 
-export function strokeFor({ selected, driven, grounded }) {
+/** What runs into something is tinted red, whatever line is round it: a gear that is picked keeps its own. */
+export const RED = 'var(--danger-soft)';
+
+export function strokeFor({ selected, driven, grounded, clash }) {
   if (selected) return { stroke: 'var(--accent-strong)', width: 2 };
+  if (clash) return { stroke: 'var(--danger)', width: 2 };
   if (grounded) return { stroke: 'var(--warn)', width: 1.6 };
   if (driven) return { stroke: 'var(--ok)', width: 1.6 };
   return { stroke: 'var(--border-strong)', width: 1 };
@@ -384,7 +389,7 @@ const STAGE_MIN_WIDTH = 380;
  */
 export function buildTrainScene(model, layout, result, {
   zoom = 1, selectedId = null, rackId = null, front = null, showPitch = true, showLabels = true, steps = 10,
-  showGrid = false, box = null, showBox = false, boxPicked = false, small = false, canvas = false, hold = null, hands = false,
+  showGrid = false, box = null, showBox = false, boxPicked = false, red = null, small = false, canvas = false, hold = null, hands = false,
   width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
   // With the enclosure drawn, that is the outside edge rather than the gears.
@@ -436,7 +441,7 @@ export function buildTrainScene(model, layout, result, {
   const running = [];
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
-  if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked, box.drills));
+  if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked, box.drills, isRed(red, 'box')));
   // Where it opens, and the flange in front of it.
   if (box?.split && showBox) {
     const { from, to, pads } = box.split;
@@ -450,7 +455,8 @@ export function buildTrainScene(model, layout, result, {
   // What is behind the wall is dashed: a motor, its big hole and its screws.
   for (const { x, y, motor, id } of showBox ? box?.shafts.filter((s) => s.motor) ?? [] : []) {
     const at = (p) => ({ x: px(x + p.x), y: py(y + p.y) });
-    const line = { fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1, 'stroke-dasharray': '5 3' };
+    const hit = isRed(red, `motor ${id}`);
+    const line = { fill: 'none', stroke: hit ? 'var(--danger)' : 'var(--text-dim)', 'stroke-width': hit ? 2 : 1, 'stroke-dasharray': '5 3' };
     overlay.appendChild(svg('g', { class: 'motor', 'data-shaft': id, 'pointer-events': 'none' }, [
       svg('path', { ...line, d: `${motor.face.map((p, i) => `${i ? 'L' : 'M'}${at(p).x.toFixed(2)} ${at(p).y.toFixed(2)}`).join('')}Z` }),
       ...[{ x: 0, y: 0, r: motor.hole / 2 }, ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))].map((h) => svg('circle', { ...line, 'stroke-dasharray': '3 2', cx: at(h).x.toFixed(2), cy: at(h).y.toFixed(2), r: (h.r * scale).toFixed(2) })),
@@ -481,20 +487,21 @@ export function buildTrainScene(model, layout, result, {
 
     if (node.kind === 'planetary') {
       if (inFront(node)) parts.push(...planetaryParts(model, node, layout, {
-        px, py, scale, plane: layout.planes[node.id] ?? 0, selectedId, showPitch, steps, drives, grounds, box,
+        px, py, scale, plane: layout.planes[node.id] ?? 0, selectedId, showPitch, steps, drives, grounds, box, red,
       }, stack));
       continue;
     }
 
     const geometry = geometryOf(model, node);
+    const clash = isRed(red, node.id);
     const look = strokeFor({
-      selected: node.id === selectedId,
+      clash, selected: node.id === selectedId,
       driven: drives[node.id] !== undefined,
       grounded: grounds.has(node.id),
     });
     const holder = svg('g', { class: 'gear-holder', 'data-node': node.id, 'data-body': node.id });
     holder.appendChild(gearGroup(geometry, {
-      fill: planeFill(layout.planes[node.id] ?? 0),
+      fill: clash ? RED : planeFill(layout.planes[node.id] ?? 0),
       stroke: look.stroke,
       strokeWidth: look.width / scale,
       alike: node.same && node.id !== selectedId && node.same === chosen?.same ? 3 / scale : 0,
@@ -519,7 +526,7 @@ export function buildTrainScene(model, layout, result, {
     }
 
     for (const rack of racksOn(model, node.id)) {
-      const drawn = rackGroup(layout.racks[rack.id], { px, py, scale, selected: rack.id === rackId, fill: planeFill(layout.planes[node.id] ?? 0), small, label: showLabels ? rack.name : '', rpm: result?.speeds?.[node.id] });
+      const drawn = rackGroup(layout.racks[rack.id], { px, py, scale, selected: rack.id === rackId, clash: isRed(red, rack.id), fill: planeFill(layout.planes[node.id] ?? 0), small, label: showLabels ? rack.name : '', rpm: result?.speeds?.[node.id] });
       stack.appendChild(drawn.node);
       overlay.appendChild(drawn.mark);
       sliding.push(drawn);
@@ -546,14 +553,14 @@ export function buildTrainScene(model, layout, result, {
           const { pitch, roller } = geometryOf(model, rear);
           // Plates and rollers: a line of links with a dot at every pin.
           const links = [
-            svg('path', { d, stroke: 'var(--text-dim)', 'stroke-width': Math.max(2, roller * 0.9 * scale), 'stroke-dasharray': `${(pitch * 0.86 * scale).toFixed(2)} ${(pitch * 0.14 * scale).toFixed(2)}`, fill: 'none', opacity: '0.45' }),
+            svg('path', { d, stroke: isRed(red, `band ${node.id}`) ? 'var(--danger)' : 'var(--text-dim)', 'stroke-width': Math.max(2, roller * 0.9 * scale), 'stroke-dasharray': `${(pitch * 0.86 * scale).toFixed(2)} ${(pitch * 0.14 * scale).toFixed(2)}`, fill: 'none', opacity: '0.45' }),
             svg('path', { d, stroke: 'var(--text)', 'stroke-width': Math.max(1.2, roller * 0.45 * scale), 'stroke-dasharray': `0 ${(pitch * scale).toFixed(2)}`, 'stroke-linecap': 'round', fill: 'none', opacity: '0.7' }),
           ];
           chains.append(...links);
           running.push({ links, key: front.id, r: geometryOf(model, front).r * scale, pitch: pitch * scale });
         } else {
           belts.appendChild(svg('path', {
-            d, stroke: 'var(--text-faint)', 'stroke-width': Math.max(3, (BELTS[node.belt]?.back ?? 0) * scale), fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
+            d, stroke: isRed(red, `band ${node.id}`) ? 'var(--danger)' : 'var(--text-faint)', 'stroke-width': Math.max(3, (BELTS[node.belt]?.back ?? 0) * scale), fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
           }));
         }
       }
@@ -586,6 +593,14 @@ export function buildTrainScene(model, layout, result, {
       const first = -((group.length - 1) * step) / 2;
       group.forEach((part, index) => { part.labelOffset = { x: 0, y: first + index * step }; });
     }
+  }
+
+  // A shaft is hardly seen from here, so one that is in the way gets a red ring.
+  for (const s of box?.shafts.filter((it) => isRed(red, `shaft ${it.id}`)) ?? []) {
+    overlay.appendChild(svg('circle', {
+      class: 'clash', cx: px(s.x).toFixed(2), cy: py(s.y).toFixed(2), r: Math.max(5, ((s.design.body || s.d) / 2) * scale).toFixed(2),
+      fill: RED, stroke: 'var(--danger)', 'stroke-width': 2, 'pointer-events': 'none',
+    }));
   }
 
   // Direction arrows and labels sit in an overlay, because they must stay
@@ -688,11 +703,11 @@ export function buildTrainScene(model, layout, result, {
  * A rack: it slides along instead of turning. The dashed line is all the room it
  * needs, from one end of its travel to the other.
  */
-function rackGroup(place, { px, py, scale, selected, fill, small, label, rpm }) {
+function rackGroup(place, { px, py, scale, selected, clash, fill, small, label, rpm }) {
   const { id, along, dir, turn, corners, hf, back } = place;
-  const look = strokeFor({ selected });
+  const look = strokeFor({ selected, clash });
   const outline = (points) => `M${points.map((p) => `${px(p.x).toFixed(1)} ${py(p.y).toFixed(1)}`).join('L')}Z`;
-  const body = svg('g', {}, [svg('path', { d: rackPath(place), 'fill-rule': 'evenodd', fill, stroke: look.stroke, 'stroke-width': look.width / scale, 'stroke-linejoin': 'round' })]);
+  const body = svg('g', {}, [svg('path', { d: rackPath(place), 'fill-rule': 'evenodd', fill: clash ? RED : fill, stroke: look.stroke, 'stroke-width': look.width / scale, 'stroke-linejoin': 'round' })]);
   const node = svg('g', { class: 'gear-holder', 'data-node': id, 'data-body': id }, [
     svg('path', { d: outline(corners), fill: 'transparent', stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: small ? 0.5 : 0.9 }),
     body,
@@ -731,22 +746,22 @@ const rackPath = (place) => `${toPath(rackOutline(place))}${(place.holes?.spots 
  * The same shape in both views, which is why it takes the two axes as functions.
  * A wall is thin, so the part of it a finger can hit is wider than the part you see.
  */
-export function enclosurePath({ outer, inner }, px, py, picked = false, holes = []) {
+export function enclosurePath({ outer, inner }, px, py, picked = false, holes = [], clash = false) {
   const path = (loops) => loops.map((loop) =>
     `M ${loop.map((p) => `${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`).join(' L ')} Z`).join(' ');
   const round = holes.map((h) => roundHole(px(h.x), py(h.y), Math.abs(px(h.r) - px(0)))).join('');
   return svg('g', { class: 'enclosure', 'data-box': '' }, [
     svg('path', { d: path(outer), fill: 'none', stroke: 'transparent', 'stroke-width': 26, 'pointer-events': 'stroke' }),
     svg('path', {
-      d: `${path(outer)} ${path(inner)} ${round}`, 'fill-rule': 'evenodd', fill: picked ? 'var(--accent-soft)' : 'var(--panel-3)',
-      stroke: picked ? 'var(--accent-strong)' : 'var(--border-strong)', 'stroke-width': picked ? 2 : 1, 'stroke-linejoin': 'round',
+      d: `${path(outer)} ${path(inner)} ${round}`, 'fill-rule': 'evenodd', fill: clash ? RED : picked ? 'var(--accent-soft)' : 'var(--panel-3)',
+      stroke: picked ? 'var(--accent-strong)' : clash ? 'var(--danger)' : 'var(--border-strong)', 'stroke-width': picked || clash ? 2 : 1, 'stroke-linejoin': 'round',
     }),
   ]);
 }
 
 /** The pieces of one planetary set: ring, carrier arms, planets and sun. */
 function planetaryParts(model, node, layout, ctx, host) {
-  const { px, py, scale, plane, selectedId, showPitch, steps, drives, grounds, box } = ctx;
+  const { px, py, scale, plane, selectedId, showPitch, steps, drives, grounds, box, red } = ctx;
   const sunShaft = box && shaftOf(box.shafts, `${node.id}.sun`);
   const build = box?.gears.find((g) => g.set === node.id).build;
   const holes = !box ? {} : {
@@ -760,14 +775,15 @@ function planetaryParts(model, node, layout, ctx, host) {
   const parts = [];
 
   const add = (geometry, bodyId, extra) => {
+    const clash = isRed(red, bodyId);
     const look = strokeFor({
-      selected,
+      clash, selected,
       driven: drives[bodyId] !== undefined,
       grounded: grounds.has(bodyId),
     });
     const holder = svg('g', { class: 'gear-holder', 'data-node': node.id, 'data-body': bodyId });
     holder.appendChild(gearGroup(geometry, {
-      fill: planeFill(plane + (extra.planetIndex === undefined ? 0 : 1)),
+      fill: clash ? RED : planeFill(plane + (extra.planetIndex === undefined ? 0 : 1)),
       stroke: look.stroke,
       strokeWidth: look.width / scale,
       halo: extra.planetIndex !== undefined, features: extra.features,
@@ -808,7 +824,8 @@ function planetaryParts(model, node, layout, ctx, host) {
   const armWidth = Math.max(1.2, spec.m * 0.85);
   const held = grounds.has(`${node.id}.carrier`);
   // With the box worked out it is a real plate.
-  if (build) arms.appendChild(svg('circle', { r: build.r, fill: 'var(--panel-3)', stroke: held ? 'var(--warn)' : 'var(--border-strong)', 'stroke-width': 1 / scale }));
+  const plate = isRed(red, `${node.id}.carrier`);
+  if (build) arms.appendChild(svg('circle', { r: build.r, fill: plate ? RED : 'var(--panel-3)', stroke: plate ? 'var(--danger)' : held ? 'var(--warn)' : 'var(--border-strong)', 'stroke-width': (plate ? 2 : 1) / scale }));
   for (let i = 0; i < Math.max(1, spec.planets); i += 1) {
     const a = (i * 2 * Math.PI) / Math.max(1, spec.planets);
     arms.appendChild(svg('line', {

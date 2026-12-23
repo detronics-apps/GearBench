@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.13.0
+
+**What runs into something turns red.** Face on, from above and in 3D, on the Gear train, Shafts and
+Planetary set pages and in Interactive: a red line, a light red tint, and a red dot in the list of
+gears. It marks gears, planets, shafts, racks, motors, belts, chains and the walls of the box. Go
+from 7 planets to 8 and you see at once that it is the planets.
+
+**It never stops you.** The train keeps turning and everything can still be changed. *Show*, on the
+message, picks the part it is about. A saved picture or file has no red in it.
+
+**A belt or a chain that runs into something is now found.** That was never checked. The usual one
+is a belt round a gear that also has another gear against it: it needs a wheel of its own, beside
+that gear.
+
 ## 2.12.0
 
 **A box that opens between the shafts.** Under *Screws and feet*, at Advanced, *It opens* now has

@@ -10,6 +10,7 @@
 import { el } from './dom.js';
 import { normalOf } from '../solid.js';
 import { poseOf } from '../assembly.js';
+import { partIsRed } from '../clash.js';
 import { note } from './moments.js';
 
 const VERT = `attribute vec3 p; attribute vec3 n; uniform mat4 mvp; uniform mat4 view; uniform vec4 pose; uniform vec2 spin; varying vec3 vn; varying vec3 vp;
@@ -85,10 +86,10 @@ function rgb(token, from = document.documentElement) {
 
 /**
  * @param {Array} parts from js/assembly.js
- * @param {{room, of:string, bounds, selected?, onPick?}} options
+ * @param {{room, of:string, bounds, selected?, red?, onPick?}} options
  *   `of` names what is being looked at: a new name starts from the usual corner.
  */
-export function buildView3d(parts, { room, of, bounds, selected = null, onPick = null }) {
+export function buildView3d(parts, { room, of, bounds, selected = null, red = null, onPick = null }) {
   if (!gl && !start()) {
     return { node: el('p', { class: 'muted', text: 'This browser cannot draw in 3D. Everything else works, and the STL files are the same.' }) };
   }
@@ -99,7 +100,7 @@ export function buildView3d(parts, { room, of, bounds, selected = null, onPick =
   const wanted = new Set(parts.map((p) => p.key));
   for (const [key, mesh] of meshes) if (!wanted.has(key)) { gl.deleteBuffer(mesh.buffer); meshes.delete(key); }
   const colours = Object.fromEntries(Object.entries(COLOURS).map(([kind, token]) => [kind, rgb(token, room.on)]));
-  scene = { parts, size, middle, colours, chosen: rgb('--accent'), selected, onPick, room, phases: null };
+  scene = { parts, size, middle, colours, chosen: rgb('--accent'), danger: rgb('--danger'), selected, red, onPick, room, phases: null };
 
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   // Full screen it has the whole screen, not the part a flat drawing keeps to.
@@ -130,11 +131,11 @@ export function picture3d(parts, { of, bounds }) {
 
 /** The whole picture as a PNG, on a clear background. */
 export const view3dBlob = () => new Promise((resolve) => {
-  const { selected } = scene;
-  scene.selected = null;                                      // nothing is lit up in a file
+  const { selected, red } = scene;
+  scene.selected = scene.red = null;                                    // nothing is lit up in a file
   paint();
   canvas.toBlob(resolve, 'image/png');
-  scene.selected = selected;
+  Object.assign(scene, { selected, red });
   paint();
 });
 
@@ -180,7 +181,9 @@ function paint(ids = false) {
     gl.uniform4f(at.pose, pose.x, pose.y, pose.z, 0);
     gl.uniform2f(at.spin, Math.cos(pose.angle), Math.sin(pose.angle));
     const chosen = scene.selected && scene.selected(part);
-    const c = ids ? [((i + 1) & 255) / 255, ((i + 1) >> 8) / 255, 0] : chosen ? scene.chosen : scene.colours[part.kind];
+    const plain = chosen ? scene.chosen : scene.colours[part.kind];
+    // Half red, so that a gear that is picked can still be told from the one it runs into.
+    const c = ids ? [((i + 1) & 255) / 255, ((i + 1) >> 8) / 255, 0] : partIsRed(scene.red, part) ? plain.map((v, k) => v * 0.45 + scene.danger[k] * 0.55) : plain;
     gl.uniform4f(at.colour, ...c, ids ? 1 : CLEAR[part.kind] ?? 1);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   };

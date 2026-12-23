@@ -35,6 +35,7 @@ import { trainPhases } from './phase.js';
 import { layShaft, partLabel } from './shaft.js';
 import { motorOf, layMotor, motorRoom, motorProblems, noScrew, HOLD } from './motor.js';
 import { bandsOf } from './loop.js';
+import { nearestTo } from './clash.js';
 import { roomOn, sideProblems, nameOf as named, dowelTorque, pinLengths, pinLength, stockOf, PIN_PLAY } from './holes.js';
 import { toothCapacity, meshForces, shaftForTorque, factorsOf } from './strength.js';
 
@@ -938,7 +939,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
         : away < gear.r + reach;
       if (hits) {
         problems.push({
-          level: 'error',
+          level: 'error', hits: [gear.id, `shaft ${shaft.id}`],
           text: `The shaft of ${shaft.name} runs straight through ${nameOf(gear.id)}. Swing one of them round, or keep that shaft inside the box.`,
         });
       }
@@ -947,7 +948,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
     const closed = ring && cupSide(shaftOf(shafts, ring));
     if (ring && (shaft.exit === closed || shaft.exit === 'both')) {
       problems.push({
-        level: 'error',
+        level: 'error', hits: [`shaft ${shaft.id}`, ring],
         text: `${shaft.name} cannot leave by the ${closed}: ${nameOf(ring)} is closed on that side. Send the two shafts out of opposite sides.`,
       });
     }
@@ -964,7 +965,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
   const deepest = shafts.filter((s) => s.bearing).sort((a, b) => b.bearing.B - a.bearing.B)[0];
   if (deepest && deepest.bearing.B > wall + clearance) {
     problems.push({
-      level: 'warn',
+      level: 'warn', hits: [`shaft ${deepest.id}`],
       text: `The bearings on ${deepest.name} are ${mm(deepest.bearing.B)} wide, more than the wall and the gap beside it together, so they would rub on the gear. Use ${deepest.bearing.kind ? '' : 'a lighter bearing, '}a thinner shaft or a thicker wall.`,
     });
   }
@@ -976,7 +977,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
       const need = ((a.bearing?.D ?? 0) + (b.bearing?.D ?? 0)) / 2;
       if (away < need && a.bearings.some((p) => b.bearings.some((q) => overlapZ(p, q)))) {
         problems.push({
-          level: 'warn',
+          level: 'warn', hits: [`shaft ${a.id}`, `shaft ${b.id}`],
           text: `The bearings on ${a.name} and ${b.name} overlap by ${mm(need - away)}. The shafts are too close for them: use lighter bearings, thinner shafts or bigger gears.`,
         });
       }
@@ -1026,14 +1027,6 @@ export function fitTrain(model) {
 
 /* ------------------------------------------------- one gear at a time -- */
 
-/** How near a closed line of points comes to a place. */
-const nearestTo = ({ x, y }, points) => Math.min(...points.map((p, i) => {
-  const q = points[(i + 1) % points.length];
-  const [dx, dy] = [q.x - p.x, q.y - p.y];
-  const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(p.x + t * dx - x, p.y + t * dy - y);
-}));
-
 /**
  * What is wrong with the holes and pins: whether they fit on their gear, what the
  * pins run into as they go round, and whether they are strong enough.
@@ -1041,35 +1034,36 @@ const nearestTo = ({ x, y }, points) => Math.min(...points.map((p, i) => {
 function pinProblems({ model, shafts, gears, dowels, loops, inside }) {
   const out = [];
   const bands = gears.some((g) => g.features.length) ? bandsOf(model, { gears, loops }) : [];
-  /** What else is in the ring that something on a gear fills as it goes round. */
+  /** What else is in the ring that something on a gear fills as it goes round: the words for it, and the parts it is. */
   const inRing = (gear, f, span, skip = []) => {
-    const hit = [];
+    const [said, hits] = [[], []];
+    const hit = (words, id) => { said.push(words); hits.push(id); };
     const shaft = shaftOf(shafts, gear.id);
     const sweep = f.r + f.d / 2;
     for (const other of gears) {
       if (other === gear || skip.includes(other.id) || !overlapZ(span, other)) continue;
       const away = Math.hypot(other.x - gear.x, other.y - gear.y);
-      if (other.internal ? away + sweep > (other.geometry.reach ?? other.geometry.ra) && away - sweep < rimRadius(other.geometry) : away < sweep + other.r) hit.push(other.node.name || other.id);
+      if (other.internal ? away + sweep > (other.geometry.reach ?? other.geometry.ra) && away - sweep < rimRadius(other.geometry) : away < sweep + other.r) hit(other.node.name || other.id, other.id);
     }
     for (const other of shafts) {
       const { z0, z1, body, parts } = other.design;
       const away = Math.hypot(other.x - gear.x, other.y - gear.y);
-      if (other !== shaft && overlapZ(span, { z0, z1 }) && away < sweep + body / 2) hit.push(`the shaft of ${other.name}`);
+      if (other !== shaft && overlapZ(span, { z0, z1 }) && away < sweep + body / 2) hit(`the shaft of ${other.name}`, `shaft ${other.id}`);
       const loose = other === shaft && parts.find((p) => p.kind !== 'gear' && overlapZ(span, p) && p.D / 2 > f.r - f.d / 2);
-      if (loose) hit.push(`the ${partLabel(loose).split(/ [\dØ]/)[0].toLowerCase()} beside it`);
+      if (loose) hit(`the ${partLabel(loose).split(/ [\dØ]/)[0].toLowerCase()} beside it`, `shaft ${other.id}`);
     }
     for (const { node, ends, size, points } of bands) {
       const middle = ends.map((end) => end.z);
       const flat = { z0: Math.min(...middle) - size.width / 2, z1: Math.max(...middle) + size.width / 2 };
-      if (overlapZ(span, flat) && nearestTo(gear, points) < sweep + size.thick / 2) hit.push(`the ${node.link} to ${node.name || node.id}`);
+      if (overlapZ(span, flat) && nearestTo(gear, points) < sweep + size.thick / 2) hit(`the ${node.link} to ${node.name || node.id}`, `band ${node.id}`);
     }
-    return [...new Set(hit)].join(' and ');
+    return { hit: [...new Set(said)].join(' and '), hits: [gear.id, ...hits] };
   };
 
   for (const gear of gears.filter((g) => g.features.length && !g.internal)) {
     const name = gear.node.name || gear.id;
     const shaft = shaftOf(shafts, gear.id);
-    const say = (level, text) => out.push({ level, nodeId: gear.id, side: true, text });
+    const say = (level, text, hits) => out.push({ level, nodeId: gear.id, side: true, text, ...(hits ? { hits } : {}) });
     for (const p of sideProblems(gear.features, roomOn(gear.geometry, boreSpecOf(gear.node, shaft)))) say(p.level, `${name}: ${p.text}`);
 
     for (const f of gear.features.filter((x) => x.kind === 'pin')) {
@@ -1077,10 +1071,10 @@ function pinProblems({ model, shafts, gears, dowels, loops, inside }) {
       const The = `T${pins.slice(1)}`;
       const verb = f.count > 1 ? '' : 's';
       const span = f.side === 'bottom' ? { z0: gear.z1, z1: gear.z1 + f.height } : { z0: gear.z0 - f.height, z1: gear.z0 };
-      const hit = inRing(gear, f, span);
-      if (hit) say('error', `${The} run${verb} into ${hit}. Make ${verb ? 'it' : 'them'} shorter, or move ${verb ? 'it' : 'them'}.`);
+      const { hit, hits } = inRing(gear, f, span);
+      if (hit) say('error', `${The} run${verb} into ${hit}. Make ${verb ? 'it' : 'them'} shorter, or move ${verb ? 'it' : 'them'}.`, hits);
       const over = inside ? Math.max(inside.z0 - span.z0, span.z1 - inside.z1) : 0;
-      if (over > 1e-6) say('error', `${The} stand${verb} ${mm(over)} into the wall of the box. Make ${verb ? 'it' : 'them'} shorter, leave more gap beside the gears, or take the box away.`);
+      if (over > 1e-6) say('error', `${The} stand${verb} ${mm(over)} into the wall of the box. Make ${verb ? 'it' : 'them'} shorter, leave more gap beside the gears, or take the box away.`, [gear.id, 'box']);
     }
   }
 
@@ -1093,8 +1087,8 @@ function pinProblems({ model, shafts, gears, dowels, loops, inside }) {
     if (p.depth <= 0) { say('error', p.length
       ? `The pins ${between} do not reach: they are ${Number(p.length.toFixed(1))} mm long and the gap is ${mm(p.gap)}. Use ${stockOf(p).cut ? 'longer' : 'thicker'} ones, or less gap.`
       : `Even the shortest Ø${p.d} dowel pin sticks out ${between}. Use a thinner one, or cut pins from rod.`); continue; }
-    const hit = p.gap > 1e-6 && inRing(gear, p, p.at, [p.into]);
-    if (hit) say('error', `The pins ${between} run into ${hit}. Move them further ${/beside it$/.test(hit) ? 'out' : 'in'}, or use thinner ones.`);
+    const { hit, hits } = p.gap > 1e-6 ? inRing(gear, p, p.at, [p.into]) : {};
+    if (hit) out.push({ level: 'error', nodeId: gear.id, side: true, hits, text: `The pins ${between} run into ${hit}. Move them further ${/beside it$/.test(hit) ? 'out' : 'in'}, or use thinner ones.` });
     const { torque, by } = dowelTorque(p, materialIdOf(model, gear.node), materialIdOf(model, other.node));
     const carried = shaftOf(shafts, gear.id)?.torque || 0;
     // With a key in both of them the pins are only there to line them up.

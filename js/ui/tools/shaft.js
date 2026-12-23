@@ -20,10 +20,10 @@ import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
 import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine, exitField, STUCK } from './train.js';
 import { partById, partName } from '../../stages.js';
-import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
-import { layoutTrain } from '../../layout.js';
+import { nodeById, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { trainPhases } from '../../phase.js';
-import { gearboxOf, shaftGroups, applyGearSettings, boreSpecOf } from '../../gearbox.js';
+import { workOut } from '../../bench.js';
+import { shaftGroups, applyGearSettings, boreSpecOf } from '../../gearbox.js';
 import { partLabel, partKey, partNote, PART_NAME, STEP_NAME, stepRows } from '../../shaft.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
 import { bushProblems, BUSH } from '../../loads.js';
@@ -45,9 +45,7 @@ export function render(ctx) {
   const model = own ? state.shaft : state.train;
   const change = (fn) => update((draft) => { const key = own ? 'shaft' : 'train'; draft[key] = fn(draft[key]); });
 
-  const layout = layoutTrain(model);
-  const result = solveTrain(model);
-  const box = gearboxOf(model, layout, result);
+  const { layout, result, box, red } = workOut(model);
   const shaft = box.shafts.find((s) => s.id === (own ? model.nodes[0].id : state.shaftOf)) || box.shafts[0];
   const { design } = shaft;
   const patch = (values) => change((m) => updateShaft(m, shaft.id, values));
@@ -81,7 +79,7 @@ export function render(ctx) {
     onPick: room.small || room === FILE ? null : pickPart,
   });
   const drawBox = (room) => buildTopView(model, layout, box, {
-    selectedShaft: picked ? shaft.id : null, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    selectedShaft: picked ? shaft.id : null, red: room === FILE ? null : red, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
     onPick: room.small || own ? null : (id) => update((draft) => { draft.shaftOf = id; draft.selectedId = id; draft.shaftPart = null; }),
   });
   const views = {
@@ -97,7 +95,7 @@ export function render(ctx) {
       .map((p) => (p.nodeId ? { ...p, nodeId: p.angleKey ?? p.nodeId } : p))
       .filter((p) => p.shaftId === shaft.id || shaft.gearIds.includes(p.nodeId))
       .map((p) => (p.nodeId ? { ...p, kind: 'ghost' } : p)), {
-      room, of: `shaft ${shaft.id}`,
+      room, red, of: `shaft ${shaft.id}`,
       bounds: { x0: shaft.x - near, x1: shaft.x + near, y0: shaft.y - near, y1: shaft.y + near, z0: design.z0, z1: design.z1 },
       selected: (p) => !!picked && (p.part || p.nodeId) === partKey(picked),
       onPick: (p) => { if (!p) clear(); else if (p.part || p.nodeId) pickPart(p.part || p.nodeId); else ctx.openSheet?.('shaft'); },

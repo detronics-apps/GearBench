@@ -559,6 +559,10 @@ export const FAQS = [
     a: 'It is clamped by the wing nuts, so that you can move it. The wheel turns round it on a brass bush. If you would rather have it turn in bearings, change Runs in under Selected, at Advanced.',
   },
   {
+    q: 'Why is a gear red?',
+    a: 'It runs into something: another gear, a shaft, a rack, a belt, a motor or the box. Everything in its way is red as well, and the message says what is wrong. Press Show on the message to pick the part. Nothing is blocked, so go on trying things: the red is gone as soon as it fits.',
+  },
+  {
     q: 'Why does the tensioner jump a little when I let it go?',
     a: 'It settles at the nearest place where the chain has a whole, even number of links, or the belt a whole number of teeth. In between, there is no chain or belt you could buy that fits.',
   },

@@ -1012,7 +1012,7 @@ export function trainProblems(model, solution, standing = []) {
   }
   if (jam) {
     problems.push({
-      level: 'error', nodeId: jam.id,
+      level: 'error', nodeId: jam.id, hits: [jam.id, together[jam.id]],
       text: `${named(jam.id)} and ${named(together[jam.id])} are both fixed to one shaft, and their teeth would turn it at two speeds, so nothing can move. ${jam.link === 'internal' ? 'Take teeth out of both, so that they take turns.' : 'Let one of them turn freely.'}`,
     });
   } else if (solution.status === 'inconsistent') {
@@ -1038,7 +1038,8 @@ export function trainProblems(model, solution, standing = []) {
       for (const problem of planetaryProblems({
         m: spec.m, zSun: spec.zSun, zRing: spec.zRing, zPlanet: spec.zPlanet, count: spec.planets,
       })) {
-        problems.push({ ...problem, nodeId: node.id });
+        const { parts, ...rest } = problem;
+        problems.push({ ...rest, nodeId: node.id, hits: (parts ?? (problem.level === 'error' ? ['planet'] : [])).map((part) => `${node.id}.${part}`) });
       }
       continue;
     }
@@ -1055,7 +1056,7 @@ export function trainProblems(model, solution, standing = []) {
     for (const problem of meshProblems(geometryOf(model, parent), geometryOf(model, node), {
       internal: node.link === 'internal',
     })) {
-      problems.push({ ...problem, nodeId: node.id });
+      problems.push({ ...problem, nodeId: node.id, ...(problem.level === 'error' ? { hits: [node.id, parent.id] } : {}) });
     }
   }
   return problems;

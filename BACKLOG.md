@@ -97,31 +97,6 @@ between the shafts in 2.12.0 (js/split.js, js/box-halves.js). What is left:
 
 ---
 
-## Show in red what runs into what
-
-**In the owner's words (2026-12-23):** "if any gears while rotating interferes with another part,
-it should turn red. [...] I would have liked to see all the gears that interfered with each other
-turn like a subtle red color, or at least get a red line around them [...] So I can still test stuff.
-So the app should not prevent me from testing and designing, but it should indicate to me when
-there's mistakes. And where, so that I know where to start fixing."
-
-What brought it up: a planetary set goes from 7 planets to 8, the planets run into each other, and
-all you get is a line of text under the drawing.
-
-- **Nothing gets blocked.** The train keeps turning and can be changed as before. The red is only
-  a pointer to where to start.
-- **How it looks.** A red line round the part and a light red tint over it, in every picture: face
-  on, from above and in 3D. Not by colour alone: the line is also thicker, and the message
-  names the same parts. Clicking the message picks the part.
-- **What is known already.** `collisionsIn` in js/layout.js has the pairs of gears that overlap,
-  `neighbourClearance` in js/planetary.js the planets, and the messages about shafts, racks, pins and
-  the box carry a `nodeId`. What is missing is one list of *parts* that clash, for the drawings.
-  Each message would name both of its parts, not just one.
-- **While it turns.** Pins and gears with missing teeth only clash at some moments. The first
-  step marks the part all the time. After that it could light up only at the moment itself.
-- In a planetary set the planets are drawn by one part of the code for all of them, so it is
-  the whole lot of planets that turns red, or only the pairs that touch when they are not even.
-
 ## Servos as motors, with the servo's own head in the gear
 
 *Asked for on 2026-12-23: "add to backlog is also to add different servos. As motors, of the
@@ -280,6 +255,8 @@ another at a fixed ratio.
 
 ## Smaller, already noted
 
+- **Red only at the moment itself.** What runs into something is red all the time (2.13.0). A pin or a gear with
+  missing teeth clashes at some angles only, and could light up just then.
 - **Every example its own trick.** Asked for on 2026-12-23: "each example should have
   specific features that's only used in that example." All of them do since 2.5.0. A new
   example needs a trick of its own too. Free to show: pins locking two gears, a spline,

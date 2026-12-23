@@ -146,7 +146,7 @@ export function torqueSplit({ zSun, zRing, member = 'sun', torque = 1 }) {
 /**
  * Everything that is wrong with a proposed set, in plain language.
  * Warnings, not exceptions: a design being edited is allowed to be wrong for a
- * moment.
+ * moment. `parts` says who is in the way, if that is not the planets.
  */
 export function planetaryProblems({ m = 1, zSun, zRing, zPlanet, count = 3 }) {
   const problems = [];
@@ -164,7 +164,7 @@ export function planetaryProblems({ m = 1, zSun, zRing, zPlanet, count = 3 }) {
     });
   }
   if (zRing <= zSun) {
-    problems.push({ level: 'error', text: 'The ring has to have more teeth than the sun — it goes round the outside.' });
+    problems.push({ level: 'error', parts: ['sun', 'ring'], text: 'The ring has to have more teeth than the sun — it goes round the outside.' });
   }
 
   const assembly = assemblyCondition(zSun, zRing, count);
@@ -193,7 +193,7 @@ export function planetaryProblems({ m = 1, zSun, zRing, zPlanet, count = 3 }) {
   }
   if (zRing - planet < 10) {
     problems.push({
-      level: 'warn',
+      level: 'warn', parts: ['planet', 'ring'],
       text: `The ring has only ${zRing - planet} teeth more than the planet. Below about 10, the planet tip fouls the ring tooth going in.`,
     });
   }

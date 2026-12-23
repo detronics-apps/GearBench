@@ -252,19 +252,19 @@ export function rackProblems(model, layout, box, result) {
   const out = [];
   const name = (id) => nodeById(model, id)?.name || id;
   for (const [i, rack] of box.racks.entries()) {
-    const hits = new Set();
-    for (const g of box.gears) if (g.id !== rack.parent && overlapZ(g, rack) && intoRack(rack.place, g) > 1e-6) hits.add(name(g.set ?? g.id));
+    const hits = new Map();
+    for (const g of box.gears) if (g.id !== rack.parent && overlapZ(g, rack) && intoRack(rack.place, g) > 1e-6) hits.set(name(g.set ?? g.id), g.id);
     for (const s of box.shafts) {
       if (s.gearIds.includes(rack.parent) || s.gearIds.some((id) => hits.has(name(id.split('.')[0])))) continue;
-      if (overlapZ({ z0: s.design.z0, z1: s.design.z1 }, rack) && intoRack(rack.place, { x: s.x, y: s.y, r: (s.design.body || s.d || 0) / 2 }) > 1e-6) hits.add(`the shaft of ${s.name}`);
+      if (overlapZ({ z0: s.design.z0, z1: s.design.z1 }, rack) && intoRack(rack.place, { x: s.x, y: s.y, r: (s.design.body || s.d || 0) / 2 }) > 1e-6) hits.set(`the shaft of ${s.name}`, `shaft ${s.id}`);
     }
-    for (const other of box.racks.slice(i + 1)) if (overlapZ(other, rack) && crossed(other.place.corners, rack.place.corners)) hits.add(other.name);
-    if (hits.size) out.push({ level: 'error', text: `${rack.name} runs into ${[...hits].join(' and ')} on its way. Point it another way, let it travel less, or put it on a gear further along the shaft.` });
+    for (const other of box.racks.slice(i + 1)) if (overlapZ(other, rack) && crossed(other.place.corners, rack.place.corners)) hits.set(other.name, other.id);
+    if (hits.size) out.push({ level: 'error', hits: [rack.id, ...hits.values()], text: `${rack.name} runs into ${[...hits.keys()].join(' and ')} on its way. Point it another way, let it travel less, or put it on a gear further along the shaft.` });
     const { holes, geometry } = rack.place;
     if (holes && holes.spots.length < holes.asked) out.push({ level: 'warn', text: `Only ${holes.spots.length} M${holes.d} ${holes.spots.length > 1 ? 'holes fit' : 'hole fits'} in ${rack.name}, not ${holes.asked}.` });
     if (rack.place.block && geometry.helix === 'double' && !box.open) out.push({ level: 'warn', text: `${rack.name} has solid ends, and the teeth of its gear slant both ways. Neither can go into the box past the other. Leave the ends open, or choose teeth that are straight or slant one way.` });
     if (!box.open && box.base !== null && Math.min(...rack.place.corners.map((p) => p.y)) < box.outer.y0 - 1e-6) {
-      out.push({ level: 'warn', text: `${rack.name} comes out underneath the gearbox, which stands on a flat base. Point it another way, or leave the base off.` });
+      out.push({ level: 'warn', hits: [rack.id, 'box'], text: `${rack.name} comes out underneath the gearbox, which stands on a flat base. Point it another way, or leave the base off.` });
     }
   }
 

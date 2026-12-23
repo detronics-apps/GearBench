@@ -21,6 +21,7 @@ import { buildGrips } from '../grips.js';
 import { buildView3d, view3dBlob } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
 import { workOut } from '../../bench.js';
+import { isRed } from '../../clash.js';
 import { showBig } from '../../views.js';
 import { partById, partName, stagesOf, addStage, sendOut, canFlip, outputBody } from '../../stages.js';
 import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
@@ -74,7 +75,7 @@ export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
   const model = state.train;
   const work = workOut(model);
-  const { layout, result, box, strength, chains, belts, upkeep } = work;
+  const { layout, result, box, strength, chains, belts, upkeep, red } = work;
   const turning = bodies(model);
   // Every angle is a speed times the time, so without this a new speed makes all the gears jump.
   const rpm = result.speeds[model.nodes.find((n) => !n.parent)?.id];
@@ -109,7 +110,7 @@ export function render(ctx) {
     const file = room === FILE;
     const hands = !room.small && !file;
     const scene = buildTrainScene(model, layout, result, {
-      ...ctx.drawing, selectedId: file ? null : selectedId, rackId: file ? null : rack?.id, box, showBox: state.view.showBox, boxPicked: boxPicked && !file,
+      ...ctx.drawing, selectedId: file ? null : selectedId, rackId: file ? null : rack?.id, box, showBox: state.view.showBox, boxPicked: boxPicked && !file, red: file ? null : red,
       hands: hands && !!selectedId, hold: hands ? drag?.hold : null,
       ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
     });
@@ -117,7 +118,7 @@ export function render(ctx) {
     return { node: scene.svg, apply: (phases) => scene.apply(phases, result) };
   };
   const drawBox = (room) => buildTopView(model, layout, box, {
-    selectedShaft: room === FILE ? null : shaft?.id, selectedRack: room === FILE ? null : rack?.id, boxPicked: boxPicked && room !== FILE, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    selectedShaft: room === FILE ? null : shaft?.id, selectedRack: room === FILE ? null : rack?.id, boxPicked: boxPicked && room !== FILE, red: room === FILE ? null : red, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
     onPick: room.small ? null : pick,
     onBox: pickBox,
   });
@@ -131,7 +132,7 @@ export function render(ctx) {
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
       draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || !(p.kind === 'box' || p.ofBox)), {
-        room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!(selectedId ?? rack) && p.nodeId === (selectedId ?? rack.id)),
+        room, of: 'train', bounds: reachOf(box), red, selected: (p) => (boxPicked ? p.kind === 'box' : !!(selectedId ?? rack) && p.nodeId === (selectedId ?? rack.id)),
         onPick: (p) => {
           if (p?.kind === 'box' || p?.ofBox) { pickBox(); return; }
           pick(p?.nodeId || p?.shaftId || null);
@@ -188,7 +189,7 @@ export function render(ctx) {
 
   const problems = [...work.problems];
   if (state.kept) problems.push({ level: 'info', text: `${{ link: 'This came from a link', file: 'This came from a file' }[state.kept.from] ?? 'This is an example from a lesson'}. Your own ${state.kept.from ? 'bench' : 'train'} is kept, and “Start from” puts it back.` });
-  banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
+  banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.', onShow: (id) => (id === BOX ? pickBox() : pick(id)) }));
 
   const side = selected ? sideFacts(box, selectedId) : null;
   const putSides = (features) => update((draft) => { draft.train = updateNode(draft.train, selectedId, { features }); });
@@ -198,7 +199,7 @@ export function render(ctx) {
   sidebar.append(
     presetSection(model, update, state.kept),
     trainDefaults(model, update),
-    gearListSection(model, box, result, selectedId, rack?.id, update),
+    gearListSection(model, box, result, selectedId, rack?.id, red, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
@@ -764,8 +765,13 @@ function trainDefaults(model, update) {
  * planetary set gets a row per shaft, because a set has three of them and which
  * one you hold is the entire character of the thing.
  */
-function gearListSection(model, box, result, selectedId, rackId, update) {
+function gearListSection(model, box, result, selectedId, rackId, red, update) {
   const rows = [];
+  // The spot in front of a gear that runs into something is red too, so that it can be found in a long list.
+  const spot = (id, picked) => {
+    const hit = [id, `shaft ${id}`, `motor ${id}`, `band ${id}`, ...['sun', 'planet', 'ring', 'carrier'].map((m) => `${id}.${m}`)].some((it) => isRed(red, it));
+    return el('span', { class: 'node__swatch', title: hit ? 'Runs into something' : null, style: { background: hit ? 'var(--danger)' : `var(--plane-${picked ? 2 : 0})` } });
+  };
 
   for (const node of model.nodes) {
     const isSet = node.kind === 'planetary';
@@ -781,10 +787,7 @@ function gearListSection(model, box, result, selectedId, rackId, update) {
         title: 'Select this gear',
         on: { click: () => update((draft) => { draft.selectedId = node.id; }) },
       }, [
-        el('span', {
-          class: 'node__swatch',
-          style: { background: `var(--plane-${node.id === selectedId ? 2 : 0})` },
-        }),
+        spot(node.id, node.id === selectedId),
         el('span', { class: 'node__name' }, [
           el('span', { text: node.name || node.id }),
           parent ? el('span', {
@@ -812,7 +815,7 @@ function gearListSection(model, box, result, selectedId, rackId, update) {
       el('button', {
         class: 'node', type: 'button', 'aria-selected': rack.id === rackId ? 'true' : 'false', title: 'Select this rack', on: { click: () => update((draft) => { draft.selectedId = rack.id; }) },
       }, [
-        el('span', { class: 'node__swatch', style: { background: `var(--plane-${rack.id === rackId ? 2 : 0})` } }),
+        spot(rack.id, rack.id === rackId),
         el('span', { class: 'node__name' }, [el('span', { text: rack.name }), el('span', { class: 'node__from', text: `rack on ${node.name || node.id}` })]),
         el('span', { class: 'node__meta' }, [el('span', { text: `z${rack.place.teeth}` }), el('span', { class: 'node__dia', text: `↔${fmtNum(rack.place.travel, 4)}` })]),
       ]),

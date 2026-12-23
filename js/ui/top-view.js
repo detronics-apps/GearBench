@@ -12,13 +12,14 @@
  */
 
 import { svg } from './dom.js';
-import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
+import { enclosurePath, planeFill, strokeFor, RED, gridLayer, gridStep, scaleBar } from './gear-svg.js';
 import { handOf, chainEnds, rowOf, nodeById, geometryOf } from '../train.js';
 import { partById } from '../stages.js';
 import { DEG, grooveOf } from '../gearmath.js';
 import { flangeSteps, rowsIn, beltWidthOf } from '../pulley.js';
 import { nutOutline } from '../shaft.js';
 import { spotsOf } from '../holes.js';
+import { isRed } from '../clash.js';
 
 const MARK = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
@@ -27,7 +28,7 @@ const nutsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === '
 const motorsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === 'motor');
 
 export function buildTopView(model, layout, box, {
-  selectedShaft = null, selectedRack = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
+  selectedShaft = null, selectedRack = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false, red = null,
 } = {}) {
   // A bearing can be wider than the box is long. That is a problem, and it is
   // reported; the drawing still has to show it.
@@ -58,7 +59,7 @@ export function buildTopView(model, layout, box, {
   });
   if (showGrid && !small) root.appendChild(gridLayer(scale, px(0), pz(0)));
   // One gear on its own has no box, and nothing is driving it either.
-  if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked, box.bolts));
+  if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked, box.bolts, isRed(red, 'box')));
 
   const turning = [];
   const going = [];
@@ -72,8 +73,9 @@ export function buildTopView(model, layout, box, {
     const { build, set, teeth, x } = ring;
     const wide = geometryOf(model, partById(model, `${set}.planet`)).da;
     const holder = svg('g', { class: 'top-shaft', 'data-shaft': set });
+    const clash = isRed(red, `${set}.planet`);
     const rects = Array.from({ length: build.planets }, () => svg('rect', {
-      y: pz(teeth.z0).toFixed(1), width: (wide * scale).toFixed(1), height: ((teeth.z1 - teeth.z0) * scale).toFixed(1), fill: planeFill((layout.planes[set] ?? 0) + 1), stroke: 'var(--border-strong)', 'stroke-width': 0.8,
+      y: pz(teeth.z0).toFixed(1), width: (wide * scale).toFixed(1), height: ((teeth.z1 - teeth.z0) * scale).toFixed(1), fill: clash ? RED : planeFill((layout.planes[set] ?? 0) + 1), stroke: clash ? 'var(--danger)' : 'var(--border-strong)', 'stroke-width': clash ? 1.6 : 0.8,
     }));
     holder.append(...rects);
     root.appendChild(holder);
@@ -88,11 +90,12 @@ export function buildTopView(model, layout, box, {
     if (gear.within) return;
     const { id } = gear;
     const { z0, z1 } = gear.tube ?? gear;
-    const look = strokeFor({ selected, driven, grounded: (model.grounds || []).includes(id) });
+    const clash = isRed(red, id);
+    const look = strokeFor({ clash, selected, driven, grounded: (model.grounds || []).includes(id) });
     const alike = !selected && chosen.includes(gear.node.same);
     const body = {
       x: px(gear.x0), y: pz(z0), width: gear.r * 2 * scale, height: (z1 - z0) * scale,
-      fill: planeFill(layout.planes[gear.set ?? id] ?? 0), stroke: alike ? 'var(--accent-strong)' : look.stroke, 'stroke-width': alike ? 2 : look.width, 'stroke-dasharray': alike ? '6 4' : null,
+      fill: clash ? RED : planeFill(layout.planes[gear.set ?? id] ?? 0), stroke: alike ? 'var(--accent-strong)' : look.stroke, 'stroke-width': alike ? 2 : look.width, 'stroke-dasharray': alike ? '6 4' : null,
     };
     // A ring is hollow: its rim is drawn, and what runs inside shows through.
     if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });
@@ -131,9 +134,10 @@ export function buildTopView(model, layout, box, {
     const lean = (z) => (place.geometry.helix === 'double' ? Math.abs(z - middle) : z - middle) * twist;
     const teeth = dir.y < -0.5 ? Array.from({ length: place.teeth }, (_, i) => (i - (place.teeth - 1) / 2) * place.pitch)
       .map((s) => [z0, middle, z1].map((z, k) => `${k ? 'L' : 'M'}${((along.x * (s + lean(z))) * scale).toFixed(1)} ${pz(z).toFixed(1)}`).join('')).join('') : '';
-    const look = strokeFor({ selected: id === selectedRack });
+    const clash = isRed(red, id);
+    const look = strokeFor({ selected: id === selectedRack, clash });
     const slide = svg('g', {}, [
-      svg('rect', { x: (from * scale).toFixed(1), y: pz(z0).toFixed(1), width: ((to - from) * scale).toFixed(1), height: ((z1 - z0) * scale).toFixed(1), fill: planeFill(layout.planes[parent] ?? 0), stroke: look.stroke, 'stroke-width': look.width }),
+      svg('rect', { x: (from * scale).toFixed(1), y: pz(z0).toFixed(1), width: ((to - from) * scale).toFixed(1), height: ((z1 - z0) * scale).toFixed(1), fill: clash ? RED : planeFill(layout.planes[parent] ?? 0), stroke: look.stroke, 'stroke-width': look.width }),
       svg('path', { d: teeth, fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75' }),
     ]);
     root.appendChild(svg('g', { class: 'top-shaft', 'data-shaft': id }, [slide]));
@@ -156,16 +160,18 @@ export function buildTopView(model, layout, box, {
     const y0 = asMade ? pz(shaft.design.z0) : pz(shaft.z0) - (out('top') ? MARK : 0);
     const y1 = asMade ? pz(shaft.design.z1) : pz(shaft.z1) + (out('bottom') ? MARK : 0);
 
+    const clash = isRed(red, `shaft ${shaft.id}`);
     holder.appendChild(svg('rect', {
       x: x - half, y: y0, width: half * 2, height: Math.max(1, y1 - y0), rx: Math.min(2, half),
-      fill: selected ? 'var(--accent-soft)' : 'var(--panel-2)',
-      stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': selected ? 1.6 : 1,
+      fill: clash ? RED : selected ? 'var(--accent-soft)' : 'var(--panel-2)',
+      stroke: selected ? 'var(--accent-strong)' : clash ? 'var(--danger)' : 'var(--text-faint)', 'stroke-width': selected || clash ? 1.6 : 1,
     }));
     if (!asMade) for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
     for (const part of motorsOn(shaft)) {
       const [left, right] = [Math.min, Math.max].map((most) => px(shaft.x + most(...shaft.motor.face.map((p) => p.x))));
       const [y, tall] = [pz(part.z0), (part.z1 - part.z0) * scale];
-      holder.appendChild(svg('rect', { x: left.toFixed(1), y: y.toFixed(1), width: (right - left).toFixed(1), height: tall.toFixed(1), rx: 2, fill: 'var(--border-strong)', stroke: selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': selected ? 1.6 : 1 }));
+      const hit = isRed(red, `motor ${shaft.id}`);
+      holder.appendChild(svg('rect', { x: left.toFixed(1), y: y.toFixed(1), width: (right - left).toFixed(1), height: tall.toFixed(1), rx: 2, fill: hit ? RED : 'var(--border-strong)', stroke: hit ? 'var(--danger)' : selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': selected ? 1.6 : 1 }));
       if (!small && showLabels && tall > 16) names.push(svg('text', {
         x: (left + right) / 2, y: y + tall / 2 + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600', fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
       }, shaft.motor.type === 'own' ? 'Motor' : shaft.motor.label));
@@ -204,7 +210,7 @@ export function buildTopView(model, layout, box, {
     const line = { x1: px(a.x), x2: px(b.x), y1: pz(a.rows[rowOf(model, node, a.id)]), y2: pz(b.rows[rowOf(model, node, b.id)]), 'pointer-events': 'none' };
     const wide = Math.max(2, (node.belt ? beltWidthOf(node) : Math.min(a.rowWidth, b.rowWidth) * (node.link === 'chain' ? 1.6 : 0.8)) * scale);
     root.append(
-      svg('line', { ...line, stroke: 'var(--text-dim)', 'stroke-width': wide, opacity: '0.35' }),
+      svg('line', { ...line, stroke: isRed(red, `band ${node.id}`) ? 'var(--danger)' : 'var(--text-dim)', 'stroke-width': wide, opacity: '0.35' }),
       ...(node.link === 'chain' ? [svg('line', { ...line, stroke: 'var(--text)', 'stroke-width': wide * 0.6, 'stroke-dasharray': `2 ${Math.max(2, a.geometry.pitch * scale - 2).toFixed(1)}`, opacity: '0.5' })] : []),
     );
   }

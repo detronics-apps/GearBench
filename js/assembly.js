@@ -149,7 +149,7 @@ export function assemblyOf(model, layout, box) {
   }
   for (const { node, ends, size, points, name } of bandsOf(model, box)) {
     parts.push({
-      kind: node.link, name, print: false,
+      kind: node.link, name, print: false, band: node.id,
       key: `band ${JSON.stringify([...ends, size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, ...ends, size), x: 0, y: 0, z: 0,
     });
   }

@@ -217,6 +217,17 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   outline: 2px solid currentColor; outline-offset: 1px; opacity: 1;
 }
 
+/* What the message is about, one press away. */
+.notice-show {
+  flex: 0 0 auto;
+  border: 1px solid currentColor; border-radius: var(--radius-sm);
+  background: none; color: inherit;
+  padding: 1px var(--space-2);
+  font: inherit; font-size: 11.5px; line-height: 1.5;
+  cursor: pointer;
+}
+.notice-show:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
 /* --- More than one notification folds into a group --------------------- *
  * Several stacked banners push the actual work off the screen, and the reader
  * wants either all of them or none. */

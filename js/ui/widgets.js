@@ -15,6 +15,7 @@
 import { el, field, infoIcon, select, chips, icon, LOCK_CLOSED, LOCK_OPEN } from './dom.js';
 import { parseEng } from '../units.js';
 import { fmtNum } from '../format.js';
+import { placeOf } from '../clash.js';
 import { LEVELS, LEVEL_LABEL, LEVEL_HINT, INTERACTIVE, levelReaches, sectionLevel, CONNECTS } from '../levels.js';
 
 /**
@@ -432,13 +433,14 @@ function closeButton(className, onClose) {
  * be is silently wrong. Every one of them closes — a notification the reader
  * cannot get rid of stops being information and becomes furniture.
  */
-export function banner(level, text, { dismissible = true } = {}) {
+export function banner(level, text, { dismissible = true, show = null } = {}) {
   const node = el('div', {
     class: `banner ${BANNER_CLASS[level] || BANNER_CLASS.info}`,
     'data-banner': bannerId(level, text),
   }, [
     el('span', { class: 'banner__mark', 'aria-hidden': 'true', text: BANNER_MARK[level] || 'i' }),
     el('span', { class: 'banner__text', text }),
+    show,
     dismissible ? closeButton('banner__x', () => {
       dismissed.add(bannerId(level, text));
       node.remove();
@@ -456,7 +458,7 @@ export function banner(level, text, { dismissible = true } = {}) {
  * or none. Errors sort to the top, so the folded summary always names the worst
  * of what is inside.
  */
-export function bannerList(problems, { emptyText = null } = {}) {
+export function bannerList(problems, { emptyText = null, onShow = null } = {}) {
   const sorted = [...problems].sort(
     (a, b) => (BANNER_ORDER[a.level] ?? 9) - (BANNER_ORDER[b.level] ?? 9),
   );
@@ -474,12 +476,17 @@ export function bannerList(problems, { emptyText = null } = {}) {
   const visible = all.filter((p) => !dismissed.has(bannerId(p.level, p.text)));
 
   if (!visible.length) return [];
-  if (visible.length === 1) return [banner(visible[0].level, visible[0].text)];
-  return [noticeGroup(visible)];
+  if (visible.length === 1) return [banner(visible[0].level, visible[0].text, { show: showButton(visible[0], onShow) })];
+  return [noticeGroup(visible, onShow)];
 }
 
+/** Takes you to the part a message is about. */
+const showButton = (problem, onShow) => (onShow && placeOf(problem) ? el('button', {
+  class: 'notice-show', type: 'button', text: 'Show', title: 'Pick the part this is about', on: { click: () => onShow(placeOf(problem)) },
+}) : null);
+
 /** The collapsible form, used as soon as there is more than one. */
-function noticeGroup(items) {
+function noticeGroup(items, onShow) {
   const count = el('span', { class: 'notices__count' });
   const list = el('div', { class: 'notices__list' });
 
@@ -512,6 +519,7 @@ function noticeGroup(items) {
     const row = el('div', { class: `notices__item notices__item--${item.level}` }, [
       el('span', { class: 'notices__dot', 'aria-hidden': 'true' }),
       el('span', { class: 'notices__text', text: item.text }),
+      showButton(item, onShow),
       closeButton('notices__x', () => {
         dismissed.add(bannerId(item.level, item.text));
         row.remove();

@@ -56,6 +56,8 @@ screen.
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
 - **A box that opens between the shafts** — two halves with bolts beside every bearing, two pins, and a gasket
   whose thickness is taken off the halves. As 3D files, and the gasket as a DXF
+- **What runs into what** — anything that is in the way of something else is red in every picture, and nothing
+  is ever blocked because of it.
 - **A motor on the wall** — NEMA 14, 17 and 23, two small geared motors or your own, with its shaft straight
   in the first gear; the holes in the wall, and in the ring of a planetary set that is held.
 - **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
@@ -187,6 +189,7 @@ js/loads.js           tooth forces along a shaft, bearing loads and life
 js/service.js         how the gearbox is used: hours, knocks, heat, oil
 js/upkeep.js          the maintenance plan
 js/bench.js           a whole train worked out: the one answer that the screen and the report share
+js/clash.js           which parts a message is about, so that they turn red; belts that run into something
 js/report.js          what goes on which page of the report
 js/parts.js           the parts list and its CSV
 js/solid.js           watertight solids, and the STL writer

@@ -121,6 +121,13 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### What runs into something turns red            (v2.13.0, 2026-12-23)
+**What it does:** marks every part that is in the way of another one, in all the pictures, and *Show* on the message picks it.
+**Why it is there:** "I would have liked to see all the gears that interfered with each other turn like a subtle red color, or at least get a red line around them. So the app should not prevent me from testing and designing, but it should indicate to me when there's mistakes. And where, so that I know where to start fixing."
+**How it was decided:** both parts turn red, because the app cannot know which of the two you want to move. A light tint and a thicker line, so it is not told by colour alone, and a gear that is picked keeps its blue line on top of the tint. Nothing red goes into a saved picture or a file. All the planets of a set turn red together: they are evenly spaced, so if two touch they all do.
+**Show it:** Planetary set → Planets fitted → 8.
+**For the skill:** a message about something on the screen should say where that is, and take you there.
+
 ### A box that opens between the shafts            (v2.12.0, 2026-12-23)
 **What it does:** the box is two halves that meet in the middle of all the shafts, with bolts and nuts, two pins, and a gasket if you want one.
 **Why it is there:** "perhaps a split between all the shafts through the gearbox. Of like an interface between the lid of the gearbox and the base. And like a mounting pattern and say a gasket or something that goes in between."

@@ -235,7 +235,7 @@ export function carrierProblems(model, set, build, bore) {
   }
   const hole = bore && resolveBore(bore);
   if (hole && build.arm - build.pin.d / 2 - hole.radius - (hole.slotDepth || 0) < 1) {
-    out.push({ level: 'warn', text: `${name}: the shaft is so thick that it runs into the pins. Use a thinner shaft or a bigger sun.` });
+    out.push({ level: 'warn', hits: [`${set.id}.carrier`], text: `${name}: the shaft is so thick that it runs into the pins. Use a thinner shaft or a bigger sun.` });
   }
   return out;
 }
@@ -330,7 +330,7 @@ export function sideProblems(model, set) {
   const { clash, hollow } = sidesOf(model, set);
   const name = set.name || set.id;
   const part = (member) => MEMBER_LABEL[member].toLowerCase();
-  if (clash) return [{ level: 'error', text: `${name}: what is on the shaft of the ${part(clash.member)} is on the wrong side. The planets are in between, so the sun’s shaft leaves on one side and the ${part('carrier')}’s on the other. Move it with Sits.` }];
+  if (clash) return [{ level: 'error', hits: [`${set.id}.${clash.member}`], text: `${name}: what is on the shaft of the ${part(clash.member)} is on the wrong side. The planets are in between, so the sun’s shaft leaves on one side and the ${part('carrier')}’s on the other. Move it with Sits.` }];
   if (hollow) return [{ level: 'warn', text: `${name}: the shaft of the ring has to go round the shaft of the sun, because the carrier’s is in the way on the other side. That takes a hollow shaft, and here it is drawn solid. Hold the ring or the carrier, and you do not need one.` }];
   return [];
 }

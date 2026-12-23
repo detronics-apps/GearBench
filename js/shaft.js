@@ -203,7 +203,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
     if (kind === 'none') return null;
     if (kind === 'ring') return { kind, side, D: body * 1.12, groove: ring.groove, ...beside(side, ring.s) };
     if (collar.w > room[side]) {
-      problems.push({ level: 'warn', text: `${shaft.name}: the collar is ${mm(collar.w)} wide and there is ${mm(Math.max(0, room[side]))} for it. Use a snap ring, or leave more gap beside the gears.` });
+      problems.push({ level: 'warn', hits: [`shaft ${shaft.id}`], text: `${shaft.name}: the collar is ${mm(collar.w)} wide and there is ${mm(Math.max(0, room[side]))} for it. Use a snap ring, or leave more gap beside the gears.` });
     }
     return { kind, side, D: collar.D, exact: collar.exact, ...beside(side, collar.w) };
   };
