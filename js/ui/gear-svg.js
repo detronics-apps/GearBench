@@ -337,7 +337,7 @@ const STAGE_MIN_WIDTH = 380;
  */
 export function buildTrainScene(model, layout, result, {
   zoom = 1, selectedId = null, showPitch = true, showLabels = true, steps = 10,
-  showGrid = false, box = null, showBox = false, small = false, canvas = false,
+  showGrid = false, box = null, showBox = false, boxPicked = false, small = false, canvas = false, hold = null, hands = false,
   width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
   // With the enclosure drawn, that is the outside edge rather than the gears.
@@ -353,30 +353,34 @@ export function buildTrainScene(model, layout, result, {
   //
   // Full screen, the canvas *is* the screen, so the text comes out at its real
   // size on a phone instead of being shrunk along with an 860 px drawing.
-  const MARGIN = small ? 8 : 34;
+  const MARGIN = small ? 8 : hands ? 44 : 34;       // room for the handle beside the outermost gear
   const room = { width: roomWidth, height: roomHeight };
   const fit = Math.min(
     (room.width - MARGIN * 2) / contentWidth,
     (room.height - MARGIN * 2) / contentHeight,
   );
-  const scale = Math.max(0.25, Math.min(9, fit)) * zoom;
+  // While a gear is being moved the picture holds still round the one it swings
+  // about. Refitting on every step would slide the whole train under your hand.
+  const scale = hold?.scale ?? Math.max(0.25, Math.min(9, fit)) * zoom;
 
   // A planetary set hangs two labels outside its rim, so it needs the room.
   const labelPad = showLabels && model.nodes.some((n) => n.kind === 'planetary')
     ? CONCENTRIC_LABEL_GAP + 20
     : 0;
 
-  const width = Math.max(canvas || small ? 0 : STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
-  const height = contentHeight * scale + MARGIN * 2 + (small ? 0 : 16) + labelPad * 2;
+  const width = hold?.width ?? Math.max(canvas || small ? 0 : STAGE_MIN_WIDTH, contentWidth * scale + MARGIN * 2);
+  const height = hold?.height ?? contentHeight * scale + MARGIN * 2 + (small ? 0 : 16) + labelPad * 2;
 
   const root = svg('svg', {
     viewBox: `0 0 ${width.toFixed(1)} ${height.toFixed(1)}`,
     class: 'train-svg', role: 'img', 'aria-label': 'Gear train',
   });
 
-  const offsetX = MARGIN + (width - MARGIN * 2 - contentWidth * scale) / 2;
+  const still = hold && layout.positions[hold.id];
+  const offsetX = still ? hold.x - (still.x - bounds.minX) * scale : MARGIN + (width - MARGIN * 2 - contentWidth * scale) / 2;
+  const offsetY = still ? hold.y - (bounds.maxY - still.y) * scale : MARGIN + labelPad;
   const px = (x) => offsetX + (x - bounds.minX) * scale;
-  const py = (y) => MARGIN + labelPad + (bounds.maxY - y) * scale;
+  const py = (y) => offsetY + (bounds.maxY - y) * scale;
 
   const belts = svg('g', { class: 'belts' });
   const stack = svg('g', { class: 'planes' });
@@ -385,7 +389,7 @@ export function buildTrainScene(model, layout, result, {
   const running = [];
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
-  if (box && showBox) root.appendChild(enclosurePath(box.side, px, py));
+  if (box && showBox) root.appendChild(enclosurePath(box.side, px, py, boxPicked));
   root.append(belts, stack, chains, overlay);
 
   const drives = model.drives || {};
@@ -497,7 +501,7 @@ export function buildTrainScene(model, layout, result, {
   for (const part of parts) {
     part.arrow = directionArrow(Math.max(6, part.radius * 0.46));
     part.arrowHolder = svg('g', {
-      class: 'gear-mark',
+      class: 'gear-mark', 'data-node': part.nodeId,
       transform: `translate(${part.cx.toFixed(2)} ${part.cy.toFixed(2)})`,
     });
     part.arrowHolder.appendChild(part.arrow);
@@ -564,7 +568,7 @@ export function buildTrainScene(model, layout, result, {
   // into millimetres — which is what the drag handler needs to work out what
   // angle a gear has been swung to.
   const unpx = (screenX) => (screenX - offsetX) / scale + bounds.minX;
-  const unpy = (screenY) => bounds.maxY - (screenY - MARGIN - labelPad) / scale;
+  const unpy = (screenY) => bounds.maxY - (screenY - offsetY) / scale;
 
   return { svg: root, apply, scale, width, height, parts, px, py, unpx, unpy };
 }
@@ -572,14 +576,18 @@ export function buildTrainScene(model, layout, result, {
 /**
  * The walls of the box: the space between its outside line and its inside one.
  * The same shape in both views, which is why it takes the two axes as functions.
+ * A wall is thin, so the part of it a finger can hit is wider than the part you see.
  */
-export function enclosurePath({ outer, inner }, px, py) {
+export function enclosurePath({ outer, inner }, px, py, picked = false) {
   const path = (loops) => loops.map((loop) =>
     `M ${loop.map((p) => `${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`).join(' L ')} Z`).join(' ');
-  return svg('path', {
-    class: 'enclosure', d: `${path(outer)} ${path(inner)}`, 'fill-rule': 'evenodd',
-    fill: 'var(--panel-3)', stroke: 'var(--border-strong)', 'stroke-width': 1, 'stroke-linejoin': 'round',
-  });
+  return svg('g', { class: 'enclosure', 'data-box': '' }, [
+    svg('path', { d: path(outer), fill: 'none', stroke: 'transparent', 'stroke-width': 26, 'pointer-events': 'stroke' }),
+    svg('path', {
+      d: `${path(outer)} ${path(inner)}`, 'fill-rule': 'evenodd', fill: picked ? 'var(--accent-soft)' : 'var(--panel-3)',
+      stroke: picked ? 'var(--accent-strong)' : 'var(--border-strong)', 'stroke-width': picked ? 2 : 1, 'stroke-linejoin': 'round',
+    }),
+  ]);
 }
 
 /** The pieces of one planetary set: ring, carrier arms, planets and sun. */

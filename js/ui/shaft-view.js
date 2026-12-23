@@ -12,17 +12,19 @@
 
 import { svg } from './dom.js';
 import { gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { shaftOutline, slotOutline, partLabel } from '../shaft.js';
+import { shaftOutline, slotOutline, partLabel, partKey } from '../shaft.js';
+import { spread } from './force-view.js';
 import { fmtNum } from '../format.js';
 
 const FONT = { 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3 };
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 
 export function buildShaftView(shaft, {
-  wall, width = 860, height = 516, small = false, showGrid = false, selectedId = null, onPick = null,
+  wall, width = 860, height = 516, small = false, canvas = false, showGrid = false, picked = null, onPick = null,
 } = {}) {
   const { design } = shaft;
-  const pad = small ? { x: 8, top: 8, bottom: 8 } : { x: 46, top: 52, bottom: 82 };
+  // Full screen, the buttons for the picked part stand above the numbers.
+  const pad = small ? { x: 8, top: 8, bottom: 8 } : { x: 46, top: canvas ? 86 : 58, bottom: 82 };
   const room = { w: width - pad.x * 2, h: (height - pad.top - pad.bottom) / 2 };
 
   // Tall enough for everything but the gears; those take what is left.
@@ -77,6 +79,13 @@ export function buildShaftView(shaft, {
     }
     root.appendChild(svg('path', { d, stroke: 'var(--accent-strong)', 'stroke-width': 0.8, opacity: '0.7' }));
   }
+  // The end stop is part of the shaft, so it is marked rather than drawn again.
+  for (const part of design.parts.filter((p) => p.kind === 'stop')) {
+    root.appendChild(svg('rect', {
+      'data-part': partKey(part), class: 'shaft-part', x: px(part.z0), y: py(part.D / 2), width: (part.z1 - part.z0) * scale, height: part.D * scale,
+      fill: partKey(part) === picked ? 'var(--accent)' : 'transparent', 'fill-opacity': '0.55', stroke: partKey(part) === picked ? 'var(--accent-strong)' : 'none', 'stroke-width': 2,
+    }, [svg('title', {}, partLabel(part))]));
+  }
   for (const cut of design.cuts) {
     if (cut.kind === 'key') {
       root.appendChild(svg('path', { d: path(slotOutline(cut)), fill: 'var(--panel)', stroke: 'var(--accent-strong)', 'stroke-width': 1 }));
@@ -88,12 +97,12 @@ export function buildShaftView(shaft, {
   // What goes on it.
   for (const part of design.parts) {
     if (part.kind === 'stop') continue;
-    const holder = svg('g', part.id ? { 'data-node': part.id, class: 'shaft-part is-gear' } : { class: 'shaft-part' }, [svg('title', {}, partLabel(part))]);
-    const chosen = part.id && part.id === selectedId;
+    const holder = svg('g', { 'data-part': partKey(part), class: 'shaft-part' }, [svg('title', {}, partLabel(part))]);
+    const chosen = partKey(part) === picked;
     const edge = { stroke: chosen ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': chosen ? 1.8 : 1 };
     const [x0, x1] = [px(part.z0), px(part.z1)];
     if (part.kind === 'bearing') {
-      holder.append(...ring(part.z0, part.z1, part.d / 2, part.D / 2, { fill: 'var(--panel)', ...edge }));
+      holder.append(...ring(part.z0, part.z1, part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent-soft)' : 'var(--panel)', ...edge }));
       for (const s of [1, -1]) {
         const [y0, y1] = [py((s * part.d) / 2), py((s * part.D) / 2)];
         holder.appendChild(svg('path', { d: `M${x0} ${y0}L${x1} ${y1}M${x1} ${y0}L${x0} ${y1}`, stroke: 'var(--text-dim)', 'stroke-width': 0.8 }));
@@ -105,7 +114,12 @@ export function buildShaftView(shaft, {
       for (const s of [1, -1]) {
         const [y0, y1] = [py(s * from), py(s * r)];
         // Cut short: a jagged edge where the rest of the gear was.
-        const teeth = cut ? Array.from({ length: 7 }, (_, i) => `L${(x0 + ((x1 - x0) * i) / 6).toFixed(1)} ${(y1 + (i % 2 ? s * 6 : 0)).toFixed(1)}`).join('') : `L${x0} ${y1}L${x1} ${y1}`;
+        const at = (z, y) => `L${px(z).toFixed(1)} ${y.toFixed(1)}`;
+        const g = part.groove;
+        const middle = (part.z0 + part.z1) / 2;
+        const deep = g ? py(s * (r - g.depth)) : 0;
+        const notch = !g ? '' : at(middle - g.width / 2, y1) + (g.shape === 'vee' ? at(middle, deep) : at(middle - g.width / 2, deep) + at(middle + g.width / 2, deep)) + at(middle + g.width / 2, y1);
+        const teeth = cut ? Array.from({ length: 7 }, (_, i) => `L${(x0 + ((x1 - x0) * i) / 6).toFixed(1)} ${(y1 + (i % 2 ? s * 6 : 0)).toFixed(1)}`).join('') : `L${x0} ${y1}${notch}L${x1} ${y1}`;
         holder.appendChild(svg('path', {
           d: `M${x0} ${y0}${teeth}L${x1} ${y0}Z`, fill: 'var(--panel-2)', 'stroke-linejoin': 'round', ...edge,
         }));
@@ -116,7 +130,7 @@ export function buildShaftView(shaft, {
         holder.appendChild(k);
       }
     } else {
-      holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: 'var(--border-strong, var(--border))', ...edge }));
+      holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong, var(--border))', ...edge }));
     }
     root.appendChild(holder);
   }
@@ -125,7 +139,7 @@ export function buildShaftView(shaft, {
   root.appendChild(svg('line', { x1: 4, x2: W - 4, y1: axis, y2: axis, stroke: 'var(--text-faint)', 'stroke-width': 0.8, 'stroke-dasharray': '14 4 3 4' }));
 
   if (!small) {
-    root.append(...balloons(design.parts, { px, py, reach, W }), ...dimensions(design, { px, W, y: axis + reach * scale }));
+    root.append(...balloons(design.parts, { px, py, reach, W, picked, y: pad.top - 24, named: !canvas }), ...dimensions(design, { px, W, y: axis + reach * scale }));
     root.appendChild(scaleBar(scale, { x: 10, y: H - 20, grid: showGrid ? gridStep(scale) : 0 }));
     // Which end is which, in the words the box uses.
     for (const [side, x, anchor] of [['top', px(design.z0) - 7, 'end'], ['bottom', px(design.z1) + 7, 'start']]) {
@@ -134,29 +148,32 @@ export function buildShaftView(shaft, {
   }
   if (onPick) {
     root.addEventListener('click', (event) => {
-      const id = event.target.closest('[data-node]')?.dataset.node;
-      if (id) onPick(id);
+      const key = event.target.closest('[data-part]')?.dataset.part;
+      if (key) onPick(key);
     });
   }
   return { node: root, scale };
 }
 
-/** Numbers along the top, one for each thing, spread so none sits on another. */
-function balloons(parts, { px, py, reach, W }) {
-  const gap = 21;
+/**
+ * Numbers along the top, one for each thing, spread so none sits on another.
+ * Each is a button for the thing it points at, which may be a ring a millimetre wide.
+ */
+function balloons(parts, { px, py, reach, W, picked, y, named }) {
   const at = parts.map((p) => px((p.z0 + p.z1) / 2));
-  const xs = [...at];
-  for (let i = 1; i < xs.length; i += 1) xs[i] = Math.max(xs[i], xs[i - 1] + gap);
-  xs[xs.length - 1] = Math.min(xs[xs.length - 1], W - 12);
-  for (let i = xs.length - 2; i >= 0; i -= 1) xs[i] = Math.min(xs[i], xs[i + 1] - gap);
-  const y = 30;
-  return parts.flatMap((part, i) => {
+  const xs = spread(at, Math.min(28, (W - 24) / parts.length), 12, W - 12);
+  return parts.map((part, i) => {
+    const chosen = partKey(part) === picked;
     const top = py(Math.min(reach, part.D / 2)) + 3;
-    return [
-      svg('path', { d: `M${xs[i].toFixed(1)} ${y + 9}L${at[i].toFixed(1)} ${Math.max(y + 12, top).toFixed(1)}`, stroke: 'var(--text-faint)', 'stroke-width': 0.8, fill: 'none' }),
-      svg('circle', { cx: xs[i], cy: y, r: 9, fill: 'var(--panel)', stroke: 'var(--text-dim)', 'stroke-width': 1 }),
-      svg('text', { x: xs[i], y: y + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': '600', fill: 'var(--text)', 'font-family': 'var(--font)' }, String(part.n)),
-    ];
+    return svg('g', { 'data-part': partKey(part), 'data-clear': '', class: 'shaft-part balloon' }, [
+      svg('title', {}, partLabel(part)),
+      svg('path', { d: `M${xs[i].toFixed(1)} ${y + 10}L${at[i].toFixed(1)} ${Math.max(y + 12, top).toFixed(1)}`, stroke: chosen ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': chosen ? 1.4 : 0.8, fill: 'none', 'pointer-events': 'none' }),
+      svg('circle', { cx: xs[i], cy: y, r: 18, fill: 'transparent' }),
+      svg('circle', { cx: xs[i], cy: y, r: 10, fill: chosen ? 'var(--accent-strong)' : 'var(--panel)', stroke: chosen ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': 1 }),
+      svg('text', { x: xs[i], y: y + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': '600', fill: chosen ? 'var(--accent-ink)' : 'var(--text)', 'font-family': 'var(--font)' }, String(part.n)),
+      // On the page the name goes over it; full screen it is on a button there.
+      chosen && named ? svg('text', { x: Math.max(70, Math.min(W - 70, xs[i])), y: y - 17, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': '600', fill: 'var(--text)', ...FONT }, partLabel(part)) : null,
+    ].filter(Boolean));
   });
 }
 

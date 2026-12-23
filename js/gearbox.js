@@ -18,12 +18,13 @@
  */
 
 import {
-  nodeById, geometryOf, gearSpec, widthOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
+  nodeById, geometryOf, gearSpec, widthOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
   shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
+import { grooveOf } from './gearmath.js';
 import { wrapOutline, standOn } from './wrap.js';
 import { layShaft } from './shaft.js';
 import { toothCapacity, meshForces, shaftForTorque, factorsOf } from './strength.js';
@@ -333,9 +334,10 @@ export function gearboxOf(model, layout, result = null) {
       shaft.reach.top ? { side: 'top', z0: low - wall, z1: low - wall + B } : null,
       shaft.reach.bottom ? { side: 'bottom', z0: high + wall - B, z1: high + wall } : null,
     ].filter(Boolean);
-    shaft.design = layShaft(shaft, own.map(({ id, node, z0, z1, r, internal }) => ({
+    shaft.design = layShaft(shaft, own.map(({ id, node, geometry, width, z0, z1, r, internal }) => ({
       id, z0, z1, r, name: node.name || id, held: !internal && node.kind !== 'planetary',
       bore: boreSpecOf(node, shaft), material: materialIdOf(model, node),
+      groove: geometry && !internal ? grooveOf(geometry, width) : null,
     })), { wall, twist: factorsOf(model).twist });
   }
 
@@ -503,7 +505,7 @@ export function gearSettings(model, nodeId, result = null) {
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
     boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter,
     width: widthOf(model, node), material: materialIdOf(model, node),
-    helix: spec.helix, betaDeg: node.betaDeg ?? 20, backlash: model.defaults.backlash || 0,
+    helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
   };
 }
 
@@ -512,7 +514,7 @@ const FIX_KEYS = { boreType: 'type', boreSlotWidth: 'slotWidth', boreSlotDepth: 
 /** Put changed settings back where the train keeps them. */
 export function applyGearSettings(model, nodeId, values) {
   const pick = (keys) => Object.fromEntries(keys.filter((k) => k in values).map((k) => [k, values[k]]));
-  let next = setGroup(model, nodeId, pick(['m', 'alphaDeg', 'helix', 'betaDeg']));
+  let next = setGroup(model, nodeId, pick(['m', 'alphaDeg', 'helix', 'betaDeg', 'groove', 'grooveW']));
   const own = pick(['z', 'x', 'width', 'material']);
   const fix = Object.entries(FIX_KEYS).filter(([from]) => from in values).map(([from, to]) => [to, values[from]]);
   if (fix.length) {
@@ -534,7 +536,7 @@ export function soloTrain(g) {
     defaults: { m: g.m, alphaDeg: g.alphaDeg, width: g.width, material: g.material, backlash: g.backlash || 0 },
     nodes: [{
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
-      link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg,
+      link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
       fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor },
     }],
     drives: {}, grounds: [], inputTorque: 0,
@@ -578,7 +580,7 @@ export function trainStrength(model, result) {
         (n.link === 'shaft' && n.parent === node.id) || (n === node && n.link === 'shaft'));
       const spec = gearSpec(model, node);
       const able = toothCapacity(spec, {
-        width: widthOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
+        width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
       });
       const factor = (idler ? factorsOf(model).idler : 1) / factorsOf(model).margin;
       gears[node.id] = {

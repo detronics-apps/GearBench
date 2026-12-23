@@ -252,3 +252,29 @@ export function meshProblems(g1, g2, { internal = false } = {}) {
   }
   return problems;
 }
+
+/**
+ * The groove round the middle of a double helical gear, or null without one.
+ *
+ * It goes down to the foot of the teeth, so the two halves never meet in a
+ * point. A V as wide as it is deep on both sides stands at 45°, which is as flat
+ * as a printer will lay down over nothing.
+ *
+ * @param {object} g geometry from `geometryOf`, with `groove` and `grooveW`
+ * @param {number} width of the gear
+ * @returns {?{shape:string, width:number, depth:number, lost:number, steep:number, prints:boolean}}
+ *          `lost` is the width of tooth it costs, measured where the gears touch;
+ *          `steep` is the width a V needs to be printed without support
+ */
+export function grooveOf(g, width) {
+  if (g.helix !== 'double' || (g.groove !== 'square' && g.groove !== 'vee')) return null;
+  const depth = Math.abs(g.ra - g.rf);
+  const steep = Math.ceil(depth * 4 - 1e-6) / 2;
+  const usual = g.groove === 'vee' ? steep : Math.max(2, Math.ceil((g.mn ?? g.m) * 3) / 2);
+  const w = Math.min(g.grooveW > 0 ? g.grooveW : usual, width * 0.6);
+  return {
+    shape: g.groove, width: w, depth, steep,
+    lost: g.groove === 'vee' ? (w * Math.abs(g.r - g.rf)) / depth : w,
+    prints: g.groove === 'vee' && w >= 2 * depth - 1e-6,
+  };
+}

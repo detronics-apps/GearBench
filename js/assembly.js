@@ -12,7 +12,7 @@ import { boreOutline } from './bore.js';
 import { gearGeometry } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { CHAINS } from './sprocket.js';
-import { partLabel } from './shaft.js';
+import { partLabel, partKey } from './shaft.js';
 import { gearSolid, shaftSolid, tube, keySolid, bandSolid, housingSolids } from './solid.js';
 
 const HOLE = { steps: 48 };
@@ -20,7 +20,7 @@ const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
 export function gearPart(geometry, { width, hand = 1, bore = null, name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.chain, width, hand, bore];
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, width, hand, bore];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), fine }),
@@ -36,11 +36,13 @@ export const shaftPart = (shaft) => ({
 /** What sits on one shaft besides its gears: bearings, collars, spacers and keys. */
 export function fittings(shaft) {
   const out = [];
+  let on = null;                                              // which numbered part these rings make up
   const ring = (kind, name, z0, z1, D, d, print = false) => out.push({
-    kind, name, print, shaftId: shaft.id, z: z0, key: `tube ${[mm(z1 - z0), D, d]}`, build: () => tube(0, z1 - z0, D / 2, d / 2),
+    kind, name, print, shaftId: shaft.id, part: on, z: z0, key: `tube ${[mm(z1 - z0), D, d]}`, build: () => tube(0, z1 - z0, D / 2, d / 2),
   });
   for (const p of shaft.design.parts) {
     const name = partLabel(p);
+    on = partKey(p);
     if (p.kind === 'bearing') {
       // Two rings with a cage sunk between them, which is what a bearing looks like.
       const h = (p.D - p.d) * 0.14;

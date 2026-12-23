@@ -15,7 +15,7 @@
 
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById, sprocketsBeside } from './train.js';
+import { geometryOf, gearSpec, planetarySpec, nodeById, sprocketsBeside, subtree, updateNode } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -222,6 +222,78 @@ export function angleTowards(anchor, point) {
 export function snapAngle(degrees, step = 15) {
   if (!step) return degrees;
   return Math.round(degrees / step) * step;
+}
+
+/* ------------------------------------------------- moving and locking -- */
+
+const coaxial = (model, node) => !!node.parent
+  && (node.link === 'shaft' || node.kind === 'planetary' || nodeById(model, node.parent)?.kind === 'planetary');
+
+/** Everything on one axis. It moves as one, so it is locked as one. */
+export function centreGroup(model, id) {
+  const group = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const node of model.nodes) {
+      if (!coaxial(model, node) || group.has(node.id) === group.has(node.parent)) continue;
+      group.add(node.id).add(node.parent);
+      grew = true;
+    }
+  }
+  return group;
+}
+
+/**
+ * How a gear can be moved, if at all.
+ *
+ * It can only swing round a gear it touches, and everything on its far side
+ * comes along. Which neighbour that is follows from the locks: the way towards
+ * the locked gear has to stay put, so that is the one it swings round. With
+ * nothing locked it goes round the gear it hangs off.
+ *
+ * Swinging is one angle, the one between the two. `edge` is the gear that angle
+ * is kept with, and `turn` is 180 when it is measured from the other end.
+ *
+ * ponytail: a gear with locks on both sides counts as stuck. A chain of two or
+ * more loose gears between two locks could still move as a linkage; solve that
+ * if anybody asks for it.
+ *
+ * @returns {{group:Set, away:?string, why:?string, edge:?string, pivot:?string, turn:?number}}
+ */
+export function moveOf(model, id) {
+  const group = centreGroup(model, id);
+  const edges = model.nodes.filter((n) => n.parent && group.has(n.id) !== group.has(n.parent));
+  const across = (edge) => (group.has(edge.id) ? edge.parent : edge.id);
+  const lockedBeyond = (edge) => {
+    const below = new Set(subtree(model, edge.id).map((n) => n.id));
+    return model.nodes.some((n) => n.locked && below.has(n.id) !== group.has(edge.id));
+  };
+  const usual = edges.find((edge) => group.has(edge.id)) ?? edges[0];
+  const away = usual ? across(usual) : null;
+  if (model.nodes.some((n) => n.locked && group.has(n.id))) return { group, away, why: 'locked' };
+  const held = edges.filter(lockedBeyond);
+  if (held.length > 1) return { group, away, why: 'between' };
+  const edge = held[0] ?? usual;
+  if (!edge) return { group, away, why: 'alone' };
+  return { group, away: across(edge), why: null, edge: edge.id, pivot: across(edge), turn: group.has(edge.id) ? 0 : 180 };
+}
+
+/** Swing a gear to an angle, seen from the gear it swings round. */
+export const swing = (model, move, angle) => updateNode(model, move.edge, {
+  angle: Math.round((((angle + move.turn + 180) % 360 + 360) % 360 - 180) * 10) / 10,
+});
+
+/** Lock a gear where it is, or let it go. Its whole shaft goes with it. */
+export function setLock(model, id, on) {
+  const group = centreGroup(model, id);
+  return {
+    ...model,
+    nodes: model.nodes.map((node) => {
+      if (!group.has(node.id)) return node;
+      const { locked, ...rest } = node;
+      return on && node.id === id ? { ...rest, locked: true } : rest;
+    }),
+  };
 }
 
 /* ---------------------------------------------------- global coordinates -- */

@@ -182,6 +182,17 @@ function skipNulls(node) {
 
 function buildViewport() {
   dom.stage = el('div', { class: 'viewport__stage', id: 'stage' });
+  // A press that travelled was a drag, whatever it ends on. It picks nothing and lets go of nothing.
+  let from = null;
+  dom.stage.addEventListener('pointerdown', (event) => { from = { x: event.clientX, y: event.clientY }; }, true);
+  dom.stage.addEventListener('click', (event) => {
+    // detail 0 is a click from the keyboard, which has no place.
+    if (event.detail && from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > 6) event.stopPropagation();
+  }, true);
+  // Click on nothing and nothing is selected: a clean drawing to look at.
+  dom.stage.addEventListener('click', (event) => {
+    if (!event.target.closest('button, canvas, .inset, .view-tools, [data-node], [data-shaft], [data-part], [data-box], [data-grip]')) current?.clear?.();
+  });
   dom.readout = el('div', { class: 'readout', id: 'readout' });
   skipNulls(dom.readout);
   dom.banners = el('div', { class: 'banners', id: 'banners' });
@@ -383,6 +394,15 @@ export function render() {
       showGrid: state.view.showGrid,
     },
     openSheet: canvas ? dom.stageUi.openSheet : null,
+    // The same section, wherever it is: in the sheet, or in the sidebar.
+    openSection: canvas ? dom.stageUi.openSheet : (key) => {
+      const section = dom.sidebar.querySelector(`details[data-section="${CSS.escape(key)}"]`);
+      if (!section) return;
+      // The others first: one that was just drawn open has yet to say so, and would close this again.
+      for (const other of dom.sidebar.querySelectorAll('details.section[open]:not([data-locked="true"])')) other.open = other === section;
+      section.open = true;
+      section.scrollIntoView({ block: 'nearest' });
+    },
     state,
     tool: tool.meta.id,
     stage: dom.stage,

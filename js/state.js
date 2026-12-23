@@ -15,12 +15,13 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
-import { createTrain, createShaft, migrateTrain, nodeById, TOOTH_CUTS, DEFAULT_HELIX_DEG } from './train.js';
+import { createTrain, createShaft, migrateTrain, nodeById, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { MATERIALS } from './strength.js';
 import { cleanFound } from './finds.js';
 import { VIEWS, INSETS, pickViews } from './views.js';
 import { shaftIdOf } from './gearbox.js';
+import { PLANES } from './loads.js';
 
 const KEY = 'gear-bench';
 export const STATE_VERSION = 3;
@@ -38,6 +39,8 @@ export const defaults = () => ({
   // The same for the Shafts tab: a shaft of the train, or null for its own.
   shaftOf: null,
   shaftGear: 'g1',
+  // Which thing on the shaft is picked, when it is not a gear: js/shaft.js `partKey`.
+  shaftPart: null,
 
   train: createTrain(),
   // The reader's own train, while an example from a lesson stands in its place.
@@ -74,6 +77,8 @@ export const defaults = () => ({
     material: 'steel',
     helix: 'spur',
     betaDeg: DEFAULT_HELIX_DEG,
+    groove: 'none',
+    grooveW: 0,           // 0 means "the usual width for this tooth"
     backlash: 0,
   },
 
@@ -98,6 +103,8 @@ export const defaults = () => ({
     main: 'gears',
     small: 'box',
     inset: 'open',
+    // Which way you look at the forces on a shaft: js/loads.js `PLANES`.
+    plane: 'worst',
     animate: true,
     speed: 1,
   },
@@ -139,12 +146,13 @@ export function migrate(incoming) {
     version: STATE_VERSION,
     tool: oneOf(incoming.tool, TOOLS, base.tool),
     theme: oneOf(incoming.theme, ['system', 'light', 'dark'], base.theme),
-    selectedId: typeof incoming.selectedId === 'string' ? incoming.selectedId : base.selectedId,
+    selectedId: typeof incoming.selectedId === 'string' || incoming.selectedId === null ? incoming.selectedId : base.selectedId,
 
     gearOf: nodeById(train, incoming.gearOf)?.kind === 'gear' ? incoming.gearOf : null,
 
     shaftOf: nodeById(train, incoming.shaftOf) && shaftIdOf(train, incoming.shaftOf) === incoming.shaftOf ? incoming.shaftOf : null,
     shaftGear: typeof incoming.shaftGear === 'string' ? incoming.shaftGear : base.shaftGear,
+    shaftPart: typeof incoming.shaftPart === 'string' ? incoming.shaftPart.slice(0, 40) : null,
 
     train,
     kept: incoming.kept?.train ? { train: migrateTrain(incoming.kept.train), selectedId: String(incoming.kept.selectedId ?? 'g1') } : null,
@@ -180,6 +188,8 @@ export function migrate(incoming) {
       material: oneOf(incoming.gear?.material, Object.keys(MATERIALS), base.gear.material),
       helix: oneOf(incoming.gear?.helix, Object.keys(TOOTH_CUTS), base.gear.helix),
       betaDeg: Math.max(5, Math.min(45, number(incoming.gear?.betaDeg, base.gear.betaDeg))),
+      groove: oneOf(incoming.gear?.groove, Object.keys(GROOVES), base.gear.groove),
+      grooveW: Math.max(0, number(incoming.gear?.grooveW, base.gear.grooveW)),
       backlash: Math.max(0, Math.min(2, number(incoming.gear?.backlash, base.gear.backlash))),
     },
 
@@ -198,6 +208,7 @@ export function migrate(incoming) {
       showGrid: bool(incoming.view?.showGrid, base.view.showGrid),
       showBox: bool(incoming.view?.showBox, base.view.showBox),
       ...viewsFrom(incoming.view, base.view),
+      plane: oneOf(incoming.view?.plane, Object.keys(PLANES), base.view.plane),
       animate: bool(incoming.view?.animate, base.view.animate),
       speed: Math.max(0.05, Math.min(8, number(incoming.view?.speed, base.view.speed))),
     },

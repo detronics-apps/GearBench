@@ -96,7 +96,7 @@ export const FINDS = [
   {
     id: 'swung', name: 'Swung a gear round', group: 'Worth finding',
     what: 'The teeth stay in mesh wherever you put it, and no speed changes. The box does, so this is the cheapest way there is to make a gearbox fit.',
-    hint: 'Gears in the drawing can be dragged.',
+    hint: 'A selected gear has a handle.',
     earn: did('swing'),
   },
   {

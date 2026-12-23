@@ -308,7 +308,26 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 
 .steps-list { margin: 0; padding-left: 1.4em; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
 .steps-list li + li { margin-top: 6px; }
-.shaft-part.is-gear { cursor: pointer; }
+.shaft-part[data-part], .enclosure { cursor: pointer; }
+.part-card__name { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); font-weight: 600; color: var(--text); }
+.part-card__n {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent-strong); color: var(--accent-ink); font-size: 12px;
+}
+.part-card .muted { margin: 0; }
+
+/* --- The handle that moves a gear, and its padlock --------------------- */
+
+.grip { cursor: pointer; color: var(--text); touch-action: none; outline: none; }
+.grip--move { cursor: grab; color: var(--accent-ink); }
+.grip--move:active { cursor: grabbing; }
+.grip__reach { fill: transparent; }
+.grip__face { fill: var(--panel); stroke: var(--border-strong); stroke-width: 1.2; }
+.grip--move .grip__face { fill: var(--accent-strong); stroke: var(--panel); }
+.grip--lock[aria-pressed="true"] .grip__face { fill: var(--accent-soft); stroke: var(--accent-strong); }
+.grip:hover .grip__face { stroke: var(--accent-strong); stroke-width: 2; }
+.grip:focus-visible .grip__face { stroke: var(--text); stroke-width: 2.4; }
+.grip--badge { pointer-events: none; color: var(--text-dim); }
 
 /* --- tables ------------------------------------------------------------ */
 

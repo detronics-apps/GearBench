@@ -87,7 +87,7 @@ export const CONNECTS = {
   'shaft:shaft': 'The thickness here is the hole in every gear on the shaft. How the gears are held decides whether there is a key slot to cut.',
   'shaft:stops': 'The end stop and the collar stand in the gap beside the gears. A wider one needs more of it, under Room along the shaft.',
   'shaft:room': 'The gap and the wall are the gearbox’s, so every other shaft in it changes length as well.',
-  'shaft:loads': 'Where the mating gear sits decides which way each push goes. Swinging a gear round in the train changes these numbers.',
+  'shaft:loads': 'Where the mating gear sits decides which way each push goes. Swinging a gear round in the train changes these numbers and the diagrams.',
   'planetary:teeth': 'Sun and planet decide the ring, and sun and ring decide the ratio. The planets themselves never show up in it.',
   'planetary:members': 'The same three gears give another ratio for every part you hold. “Every way of driving this set” has them side by side.',
   'ratio:target': 'The search only looks at whole gears between the fewest and the most teeth. A wider range finds closer answers and bigger gearboxes.',

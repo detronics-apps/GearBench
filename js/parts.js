@@ -7,6 +7,7 @@ import { boreSpecOf } from './gearbox.js';
 import { materialOf } from './strength.js';
 import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
+import { grooveOf } from './gearmath.js';
 import { TOOTH_CUTS } from './train.js';
 
 const mm = (value) => String(Number(Number(value).toFixed(1)));
@@ -40,9 +41,11 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       continue;
     }
     const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
+    const gap = grooveOf(geometry, widthOf(model, node));
+    const groove = gap ? `, ${mm(gap.width)} mm ${gap.shape === 'vee' ? 'V' : 'square'} groove round the middle` : '';
     const shift = geometry.xn ? `, shift ${Number(geometry.xn.toFixed(3))}` : '';
     const angle = geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : '';
-    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${mm(widthOf(model, node))} mm wide${slant}${shift}${angle}${hole}`, material, true);
+    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${mm(widthOf(model, node))} mm wide${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 
   for (const shaft of box.shafts) {

@@ -11,7 +11,7 @@
  */
 
 import { gearOutline, rimRadius } from './involute.js';
-import { DEG } from './gearmath.js';
+import { DEG, grooveOf } from './gearmath.js';
 
 const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
@@ -127,6 +127,31 @@ export function twistAt(geometry, width, hand) {
   return (z) => (geometry.helix === 'double' ? Math.abs(z - width / 2) : z - width / 2) * per;
 }
 
+/** The outline with every tooth cut back to a radius: down to it, or out to it for a ring. */
+const shaved = (points, r, ring) => points.map((p) => {
+  const here = Math.hypot(p.x, p.y);
+  return (ring ? here < r : here > r) ? { x: (p.x * r) / here, y: (p.y * r) / here } : p;
+});
+
+/**
+ * The layers of a gear with a groove round it: the ones outside the groove as
+ * they were, and then the groove's own, each cut back to a radius. A square one
+ * has two layers at the same height, whole and cut, and the wall between those is
+ * its flat side. Every layer keeps every point, so the skin stays closed.
+ */
+function grooved(heights, cut, { ra, rf }, width, fine) {
+  const [z0, z1] = [(width - cut.width) / 2, (width + cut.width) / 2];
+  const n = fine ? 12 : 6;
+  const slope = Array.from({ length: n + 1 }, (_, i) => i / n);
+  const middle = cut.shape === 'square'
+    ? [{ z: z0 }, { z: z0, r: rf }, { z: z1, r: rf }, { z: z1 }]
+    : [
+      ...slope.map((t) => ({ z: z0 + (width / 2 - z0) * t, r: ra + (rf - ra) * t })),
+      ...slope.slice(0, -1).reverse().map((t) => ({ z: z1 - (z1 - width / 2) * t, r: ra + (rf - ra) * t })),
+    ];
+  return [...heights.filter((z) => z < z0 - 1e-6).map((z) => ({ z })), ...middle, ...heights.filter((z) => z > z1 + 1e-6).map((z) => ({ z }))];
+}
+
 /**
  * A gear standing on z = 0.
  *
@@ -145,9 +170,11 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false
     const n = Math.max(1, Math.min(40, Math.ceil(Math.abs(twist(z1) - twist(z0)) / ((fine ? 2 : 5) * DEG))));
     for (let i = 1; i <= n; i += 1) heights.push(z0 + ((z1 - z0) * i) / n);
   }
-  const layers = heights.map((z) => lift(turned(outline, twist(z)), z));
-  const skin = new Skin();
   const ring = geometry.internal;
+  const cut = grooveOf(geometry, width);
+  const layers = (cut ? grooved(heights, cut, geometry, width, fine) : heights.map((z) => ({ z })))
+    .map(({ z, r }) => lift(turned(r === undefined ? outline : shaved(outline, r, ring), twist(z)), z));
+  const skin = new Skin();
   for (let i = 1; i < layers.length; i += 1) skin.wall(layers[i - 1], layers[i], ring);
 
   // The teeth join the body along a circle with a point under each of theirs,

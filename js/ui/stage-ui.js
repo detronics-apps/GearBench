@@ -13,6 +13,7 @@
 
 import { el, clear, iconSvg } from './dom.js';
 import { LEVELS, LEVEL_LABEL, LEVEL_HINT, READING, defaultLayout } from '../levels.js';
+import { keepSize } from './grips.js';
 
 const ICONS = {
   plus: ['M12 5v14', 'M5 12h14'],
@@ -25,6 +26,7 @@ const ICONS = {
   pan: ['M12 3v18', 'M3 12h18', 'M9 6l3-3 3 3', 'M9 18l3 3 3-3', 'M6 9l-3 3 3 3', 'M18 9l3 3-3 3'],
   play: ['M8 5.5v13l10-6.5z'],
   pause: ['M8.5 6v12', 'M15.5 6v12'],
+  graph: ['M4 4v16h16', 'M7 15l4-5 3 3 6-7'],
   tools: ['M4.5 5h6v6h-6z', 'M13.5 5h6v6h-6z', 'M4.5 14h6v5h-6z', 'M13.5 14h6v5h-6z'],
 };
 
@@ -53,7 +55,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
   const sheet = el('dialog', { class: 'sheet', 'aria-label': 'Settings' }, [
     el('div', { class: 'sheet__head' }, [
       sheetTitle,
-      el('button', { class: 'sheet__close', type: 'button', 'aria-label': 'Close', title: 'Close', text: '✕', on: { click: () => openSheet(null) } }),
+      el('button', { class: 'sheet__close', type: 'button', autofocus: true, 'aria-label': 'Close', title: 'Close', text: '✕', on: { click: () => openSheet(null) } }),
     ]),
     sheetBody,
   ]);
@@ -111,6 +113,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     const h = free.stageH / k;
     picture.setAttribute('viewBox', `${(cx - w / 2).toFixed(2)} ${(cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
     camera.k = k;
+    keepSize(picture, k);
     place();
   }
 
@@ -141,7 +144,11 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     setTimeout(() => mine.remove(), 900);
   }
 
-  /** Put the buttons for the selected thing just above it, and on the screen. */
+  /**
+   * Put the buttons for the selected thing just above it, and on the screen.
+   * Never on top of anything else that can be tapped: a drawing marks its own
+   * numbers and handles with `data-clear`, and the buttons step over those.
+   */
   function place() {
     if (!satellites || !touch?.anchor?.isConnected) { if (satellites) satellites.hidden = true; return; }
     satellites.hidden = false;
@@ -150,7 +157,14 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     const own = satellites.getBoundingClientRect();
     const clamp = (value, low, high) => Math.max(low, Math.min(Math.max(low, high), value));
     const x = clamp(target.left + target.width / 2 - host.left - own.width / 2, 0, host.width - own.width);
-    const y = clamp(target.top - host.top - own.height - 6, 50, host.height - own.height - EDGE);
+    const clear = [...(drawing()?.querySelectorAll('[data-clear]') ?? [])].map((n) => n.getBoundingClientRect())
+      .map((r) => ({ top: r.top - host.top, bottom: r.bottom - host.top, left: r.left - host.left, right: r.right - host.left }))
+      .filter((r) => r.right > x && r.left < x + own.width).sort((a, b) => b.top - a.top);
+    let y = target.top - host.top - own.height - 6;
+    for (const r of clear) if (y < r.bottom && y + own.height > r.top - 4) y = r.top - own.height - 6;
+    // No room above: under whatever is in the way instead.
+    if (y < 50) y = Math.max(50, ...clear.filter((r) => r.top < 50 + own.height && r.bottom > 50).map((r) => r.bottom + 4));
+    y = clamp(y, 50, host.height - own.height - EDGE);
     satellites.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
@@ -238,6 +252,7 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
         round('zoomIn', 'Zoom in', () => (touch.camera ? touch.camera.zoom(1.3) : zoomMiddle(1.3))),
         round('zoomOut', 'Zoom out', () => (touch.camera ? touch.camera.zoom(1 / 1.3) : zoomMiddle(1 / 1.3))),
         round('home', 'Show it all', () => { camera = { zoom: 1, dx: 0, dy: 0 }; touch.camera?.home(); look(); }, { key: 'home' }),
+        touch.graph ? round('graph', touch.graph.label, touch.graph.run, { pressed: touch.graph.pressed, key: 'graph' }) : null,
       ]),
       el('div', { class: 'stage-ui__cluster stage-ui__cluster--bl' }, [
         state.tool === 'gear' ? null : round(running ? 'pause' : 'play', running ? 'Pause' : 'Play', () => update((draft) => { draft.view.animate = !running; }), { key: 'play' }),
@@ -310,9 +325,9 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
       event.stopPropagation();
       return;
     }
-    const part = event.target.closest('[data-node]')?.dataset.node;
+    // Only a handle moves anything. Everywhere else a drag moves the view.
     if (panning) event.stopPropagation();
-    if (panning || !part || !touch.swings?.(part)) drag = { x: event.clientX, y: event.clientY, moved: false };
+    if (panning || !event.target.closest('[data-grip]')) drag = { x: event.clientX, y: event.clientY, moved: false };
   }, true);
 
   window.addEventListener('pointermove', (event) => {

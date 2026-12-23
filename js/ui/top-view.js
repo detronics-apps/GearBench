@@ -14,13 +14,13 @@
 import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
 import { handOf, chainEnds } from '../train.js';
-import { DEG } from '../gearmath.js';
+import { DEG, grooveOf } from '../gearmath.js';
 
 const STUB = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
 
 export function buildTopView(model, layout, box, {
-  selectedShaft = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null,
+  selectedShaft = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
 } = {}) {
   // A bearing can be wider than the box is long. That is a problem, and it is
   // reported; the drawing still has to show it.
@@ -41,7 +41,7 @@ export function buildTopView(model, layout, box, {
   });
   if (showGrid && !small) root.appendChild(gridLayer(scale, px(0), pz(0)));
   // One gear on its own has no box, and nothing is driving it either.
-  if (!bare) root.appendChild(enclosurePath(box.top, px, pz));
+  if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked));
 
   const turning = [];
   const names = [];
@@ -73,13 +73,14 @@ export function buildTopView(model, layout, box, {
       };
       // A ring is hollow: its rim is drawn, and what runs inside shows through.
       if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });
-      holder.appendChild(svg('rect', body));
+      const cut = gear.geometry && !gear.internal ? grooveOf(gear.geometry, gear.width) : null;
+      holder.appendChild(cut ? svg('path', { ...body, x: null, y: null, width: null, height: null, d: groovedBody(gear, cut, px, pz) }) : svg('rect', body));
       if (gear.geometry && !gear.internal) {
         const teeth = svg('path', {
           fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75',
         });
         holder.appendChild(teeth);
-        turning.push({ id, gear, teeth, hand: handOf(model, gear.node) });
+        turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) });
       }
       if (!small && !bare && showLabels && gear.width * scale > 15) {
         names.push(svg('text', {
@@ -108,7 +109,7 @@ export function buildTopView(model, layout, box, {
   root.append(...names);
 
   const apply = (phases) => {
-    for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz));
+    for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz, t.cut));
   };
   apply(null);
   if (!small) root.appendChild(scaleBar(scale, { x: 10, y: H - 20, grid: showGrid ? gridStep(scale) : 0 }));
@@ -116,28 +117,45 @@ export function buildTopView(model, layout, box, {
     root.addEventListener('click', (event) => {
       const id = event.target.closest('[data-shaft]')?.dataset.shaft;
       if (id) onPick(id);
+      else if (onBox && event.target.closest('[data-box]')) onBox();
     });
   }
   return { node: root, apply, scale };
+}
+
+/** A gear with a groove round it, seen on its edge: notched at both sides, with the groove running across. */
+function groovedBody(gear, cut, px, pz) {
+  const middle = (gear.z0 + gear.z1) / 2;
+  const [a, b] = [middle - cut.width / 2, middle + cut.width / 2];
+  const n = (v) => v.toFixed(2);
+  const [left, right] = [[gear.x0, cut.depth], [gear.x1, -cut.depth]].map(([x, deep]) => ({ out: n(px(x)), in: n(px(x + deep)) }));
+  const notch = ({ out, in: deep }, from, to) => (cut.shape === 'vee'
+    ? `L${out} ${n(pz(from))}L${deep} ${n(pz(middle))}L${out} ${n(pz(to))}`
+    : `L${out} ${n(pz(from))}L${deep} ${n(pz(from))}L${deep} ${n(pz(to))}L${out} ${n(pz(to))}`);
+  const across = (z, deep) => `M${deep ? left.in : left.out} ${n(pz(z))}H${deep ? right.in : right.out}`;
+  return `M${left.out} ${n(pz(gear.z0))}H${right.out}${notch(right, a, b)}L${right.out} ${n(pz(gear.z1))}H${left.out}${notch(left, b, a)}Z`
+    + across(a, cut.shape === 'square') + across(b, cut.shape === 'square') + (cut.shape === 'vee' ? across(middle, true) : '');
 }
 
 /**
  * The tooth lines you would see from above: the ones on the upper half of the
  * gear, crowding together towards its edges as they turn away from you.
  */
-function toothLines(gear, hand, angle, px, pz) {
+function toothLines(gear, hand, angle, px, pz, cut = null) {
   const { z: count, r, ra, betaDeg = 0, helix } = gear.geometry;
   const twist = (hand * Math.tan(betaDeg * DEG)) / r;       // radians per mm along the shaft
   const middle = (gear.z0 + gear.z1) / 2;
   // A herringbone is two opposite halves meeting in the middle.
   const lean = (z) => (helix === 'double' ? Math.abs(z - middle) - gear.width / 4 : z - middle) * twist;
-  const stops = helix === 'double' ? [gear.z0, middle, gear.z1] : [gear.z0, gear.z1];
+  // Each run is one unbroken line; a groove breaks it in two.
+  const runs = helix !== 'double' ? [[gear.z0, gear.z1]] : !cut ? [[gear.z0, middle, gear.z1]]
+    : [[gear.z0, middle - cut.width / 2], [middle + cut.width / 2, gear.z1]];
   const pitch = (2 * Math.PI) / count;
 
   // More lines than pixels is just grey, so a very fine gear shows every other one.
   const every = Math.max(1, Math.ceil((count * 3) / ((px(gear.x1) - px(gear.x0)) * Math.PI)));
   let d = '';
-  for (let i = 0; i < count; i += every) {
+  for (let i = 0; i < count; i += every) for (const stops of runs) {
     const points = stops.map((z) => {
       const phi = angle + i * pitch + lean(z);
       return { up: Math.sin(phi), x: px(gear.x + ra * Math.cos(phi)), y: pz(z) };

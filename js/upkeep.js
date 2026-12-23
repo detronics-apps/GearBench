@@ -6,7 +6,7 @@
  * instead of a date, because a tooth either lasts for good or it does not.
  */
 
-import { nodeById, geometryOf, widthOf, materialIdOf } from './train.js';
+import { nodeById, geometryOf, faceOf, materialIdOf } from './train.js';
 import { shaftLoads, shaftDuty } from './loads.js';
 import { materialOf } from './strength.js';
 import { pitchLineVelocity, DEG } from './gearmath.js';
@@ -75,7 +75,7 @@ export function toothWear(model, result, factor = 1) {
     const materials = [small, big].map((n) => materialIdOf(model, n));
     const limit = Math.min(...materials.map((id) => materialOf(id).contact ?? 0));
     const stress = contactStress({
-      force: (2000 * T) / g.d, width: Math.min(widthOf(model, small), widthOf(model, big)),
+      force: (2000 * T) / g.d, width: Math.min(faceOf(model, small), faceOf(model, big)),
       d1: g.d, u: big.z / small.z, internal: node.link === 'internal', alphaDeg: g.alphaDeg, materials,
     });
     const use = limit ? stress / limit : null;

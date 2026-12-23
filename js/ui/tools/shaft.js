@@ -13,6 +13,7 @@ import {
 } from '../widgets.js';
 import { buildTopView } from '../top-view.js';
 import { buildShaftView } from '../shaft-view.js';
+import { buildForceView } from '../force-view.js';
 import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
@@ -22,8 +23,9 @@ import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, chi
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
-import { partLabel } from '../../shaft.js';
-import { shaftLoads, assumedLoads, shaftDuty } from '../../loads.js';
+import { partLabel, partKey, partNote, PART_NAME } from '../../shaft.js';
+import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
+import { showBig, pickViews } from '../../views.js';
 import { factorsOf } from '../../strength.js';
 import { BORE_TYPES } from '../../bore.js';
 import { explainStack } from '../explain.js';
@@ -55,21 +57,33 @@ export function render(ctx) {
   const wanted = own ? state.shaftGear : state.selectedId;
   const gearId = shaft.gearIds.includes(wanted) ? wanted : shaft.gearIds[0];
   const gear = nodeById(model, gearId);
-  const pick = (id) => update((draft) => { draft[own ? 'shaftGear' : 'selectedId'] = id; });
+  const pick = (id) => update((draft) => { draft[own ? 'shaftGear' : 'selectedId'] = id; draft.shaftPart = null; });
+
+  // Anything on the shaft can be picked, by its number or by itself. A gear is
+  // remembered as the gear it is in the train; the rest belong to this page only.
+  const picked = state.shaftPart === NOTHING ? null
+    : design.parts.find((p) => !p.id && partKey(p) === state.shaftPart) ?? design.parts.find((p) => p.id === gearId);
+  const pickPart = (key) => {
+    if (shaft.gearIds.includes(key)) pick(key);
+    else update((draft) => { draft.shaftPart = key; });
+    ctx.openSection('on');
+  };
+  const nameOf = (id) => nodeById(model, id)?.name || id;
+  const beam = beamOf(shaft, loads, own ? 'worst' : state.view.plane);
 
   /* -- drawing --------------------------------------------------------- */
 
   const drawShaft = (room) => buildShaftView(shaft, {
-    wall: box.wall, showGrid: ctx.drawing.showGrid, selectedId: gearId, ...room,
-    onPick: room.small ? null : (id) => { pick(id); ctx.openSheet?.('on'); },
+    wall: box.wall, showGrid: ctx.drawing.showGrid, picked: picked && room !== FILE ? partKey(picked) : null, ...room,
+    onPick: room.small || room === FILE ? null : pickPart,
   });
   const drawBox = (room) => buildTopView(model, layout, box, {
-    selectedShaft: shaft.id, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
-    onPick: room.small || own ? null : (id) => update((draft) => { draft.shaftOf = id; draft.selectedId = id; }),
+    selectedShaft: picked ? shaft.id : null, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    onPick: room.small || own ? null : (id) => update((draft) => { draft.shaftOf = id; draft.selectedId = id; draft.shaftPart = null; }),
   });
   const views = {
     gears: { label: 'Shaft', caption: shaft.name, aspect: 2.2, draw: drawShaft },
-    box: { label: 'In the box', caption: 'In the box, from above', aspect: box.size.length / box.size.width, draw: drawBox },
+    box: { label: 'Forces', caption: 'What pushes on it', aspect: 1.9, draw: (room) => buildForceView(shaft, beam, { ...room, nameOf }) },
   };
   // The shaft and what is fastened to it, with its gears seen through.
   const near = Math.max(design.thickest, ...shaft.gearIds.map((id) => box.gears.find((g) => g.id === id).r));
@@ -80,10 +94,15 @@ export function render(ctx) {
       .map((p) => (p.nodeId ? { ...p, kind: 'ghost' } : p)), {
       room, of: `shaft ${shaft.id}`,
       bounds: { x0: shaft.x - near, x1: shaft.x + near, y0: shaft.y - near, y1: shaft.y + near, z0: design.z0, z1: design.z1 },
-      selected: () => false, onPick: () => ctx.openSheet?.('shaft'),
+      selected: (p) => !!picked && (p.part || p.nodeId) === partKey(picked),
+      onPick: (p) => { if (!p) clear(); else if (p.part || p.nodeId) pickPart(p.part || p.nodeId); else ctx.openSheet?.('shaft'); },
     }),
   };
-  const shown = placeViews(ctx, views);
+  views.place = { label: 'In the box', caption: 'In the box, from above', aspect: box.size.length / box.size.width, draw: drawBox };
+  const can = Object.keys(views);
+  const forces = () => update((draft) => Object.assign(draft.view, showBig(draft.view, pickViews(draft.view, can).main === 'box' ? 'gears' : 'box', can)));
+  const graph = { label: 'Forces and bending', pressed: pickViews(state.view, can).main === 'box', run: forces };
+  const shown = placeViews(ctx, views, graph);
 
   /* -- numbers --------------------------------------------------------- */
 
@@ -140,6 +159,7 @@ export function render(ctx) {
     const { model: next, id } = addGear(draft[key], last, 'shaft', { z: 20, fix: nodeById(model, last).fix });
     draft[key] = next;
     draft[own ? 'shaftGear' : 'selectedId'] = id;
+    draft.shaftPart = null;
   }); };
   const removeOne = () => update((draft) => {
     const key = own ? 'shaft' : 'train';
@@ -147,6 +167,28 @@ export function render(ctx) {
     draft[own ? 'shaftGear' : 'selectedId'] = gear.parent;
   });
   const removeLabel = `Remove ${gear.name || gearId}${hung ? ' and what hangs on it' : ''}`;
+  // Written once, used where the part is picked and in the list of stops.
+  const stopField = () => chipField('End stop', [
+    { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'none', label: 'None' },
+  ], design.stop, (stop) => patch({ stop }), {
+    info: 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.',
+  });
+  const holdField = () => chipField('Other side held by', [
+    { value: 'collar', label: 'Collar', title: 'Slides on and is held by a grub screw. Easy to move.' },
+    { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
+    { value: 'none', label: 'Nothing' },
+  ], shaft.settings.hold || design.parts.find((p) => ['collar', 'ring'].includes(p.kind))?.kind || 'none', (hold) => patch({ hold }));
+  const fixedField = () => (shaft.bearings.length > 1 ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
+    info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
+  }) : null);
+  const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: fixedField }[picked?.kind];
+  const loose = ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
+    label: `Take off the ${PART_NAME[picked.kind].toLowerCase()}`,
+    run: () => { patch(picked.kind === 'stop' ? { stop: 'none' } : { hold: 'none' }); },
+  } : null;
+  const push = beam?.pushes.find((p) => picked && (p.kind === 'gear' ? p.id === picked.id : picked.kind === 'bearing' && p.side === picked.side));
+  const clear = () => { if (picked) update((draft) => { draft.shaftPart = NOTHING; }); };
+
   const backToTrain = () => update((draft) => { draft.selectedId = gearId; draft.tool = 'train'; });
 
   sidebar.append(...[
@@ -157,6 +199,7 @@ export function render(ctx) {
       ], own ? '' : shaft.id, (id) => update((draft) => {
         draft.shaftOf = id || null;
         if (id) draft.selectedId = id;
+        draft.shaftPart = null;
       }), {
         key: 'shaft-of',
         hint: own ? 'Pick a shaft from the gear train to design that one.'
@@ -166,9 +209,21 @@ export function render(ctx) {
     ], { key: 'which', group: 'shaft' }),
 
     section('What is on it', [
+      picked ? el('div', { class: 'part-card' }, [
+        el('p', { class: 'part-card__name' }, [el('span', { class: 'part-card__n', text: String(picked.n) }), partLabel(picked)]),
+        el('p', { class: 'muted', text: partNote(picked, { fixed: design.fixed, alone: shaft.bearings.length === 1 }) }),
+        el('dl', { class: 'dims' }, [
+          ['Along the shaft', `${mm(lengthOf(picked))} mm`],
+          ['Starts at', `${mm(picked.z0 - design.z0)} mm from the top end`],
+          picked.D ? ['Across', `Ø${mm(picked.D)} mm`] : null,
+          push && atLeast('advanced') ? [picked.kind === 'bearing' ? `Pushes back (F${push.n})` : 'Pushes the shaft', `${fmtNum(Math.hypot(push.f, push.across ?? 0), 3)} N`] : null,
+        ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
+      ]) : el('p', { class: 'muted', text: 'Click a number in the drawing, or a row here, to see what it is.' }),
+      atLeast('advanced') && ownField ? ownField() : null,
+      loose ? buttonRow([button(loose.label, loose.run, { small: true, key: 'on-loose' })]) : null,
       table([{ key: 'n', label: '#', num: true }, { key: 'what', label: 'From the top of the box down' }],
-        design.parts.map((part) => ({ n: part.n, what: partLabel(part), id: part.id })), {
-          onRowClick: (row) => row.id && pick(row.id), selectedIndex: design.parts.findIndex((p) => p.id === gearId),
+        design.parts.map((part) => ({ n: part.n, what: partLabel(part), key: partKey(part) })), {
+          onRowClick: (row) => pickPart(row.key), selectedIndex: design.parts.indexOf(picked),
         }),
       gear.kind === 'gear' ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
         min: 6, max: 400, step: 1, integer: true, key: 'on-teeth',
@@ -180,7 +235,7 @@ export function render(ctx) {
         button('Add a gear', addOne, { small: true, key: 'on-add' }),
         removable ? button(removeLabel, removeOne, { small: true, key: 'on-remove' }) : null,
       ].filter(Boolean)),
-    ], { key: 'on', group: 'shaft', info: 'The numbers match the drawing. Click a gear to change it.' }),
+    ], { key: 'on', group: 'shaft', info: 'The numbers match the drawing. Click any of them, there or here, to see what it is and what it is for.' }),
 
     section('The shaft', [
       own ? numberField('Torque', model.inputTorque, (inputTorque) => change((m) => ({ ...m, inputTorque })), {
@@ -199,19 +254,11 @@ export function render(ctx) {
     ], { key: 'shaft', group: 'shaft' }),
 
     section('Stops, collars and ends', [
-      chipField('End stop', [
-        { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'none', label: 'None' },
-      ], design.stop, (stop) => patch({ stop }), {
-        info: 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.',
-      }),
+      stopField(),
       design.stop === 'none' ? null : numberField('End stop diameter', design.parts.find((p) => p.kind === 'stop').D, (stopD) => patch({ stopD }), {
         min: 1, max: 600, step: 1, unit: 'mm', key: 'stop-d',
       }),
-      chipField('Other side held by', [
-        { value: 'collar', label: 'Collar', title: 'Slides on and is held by a grub screw. Easy to move.' },
-        { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
-        { value: 'none', label: 'Nothing' },
-      ], shaft.settings.hold || design.parts.find((p) => ['collar', 'ring'].includes(p.kind))?.kind || 'none', (hold) => patch({ hold })),
+      holdField(),
       chipField('Ends', [
         { value: 'stepped', label: 'Stepped down' }, { value: 'straight', label: 'Same all along' },
       ], shaft.settings.ends || 'stepped', (ends) => patch({ ends: ends === 'straight' ? ends : undefined }), {
@@ -221,9 +268,7 @@ export function render(ctx) {
         min: 1, max: 1000, step: 1, unit: 'mm', key: 'tail',
       }),
       shaft.exit === 'none' ? null : toggleField('Key slot in that end', design.cuts.some((c) => c.for === 'end'), (on) => patch({ tailFix: on ? 'keyway' : 'plain' })),
-      shaft.bearings.length > 1 ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
-        info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
-      }) : null,
+      fixedField(),
     ], { key: 'stops', group: 'shaft' }),
 
     section('Room along the shaft', [
@@ -249,6 +294,10 @@ export function render(ctx) {
     ], { key: 'steps', group: 'shaft', info: 'Measured from the top end of the shaft.' }),
 
     section('Loads', [
+      buttonRow([button(graph.pressed ? 'Back to the shaft' : 'Show the force diagrams', forces, { small: true, primary: !graph.pressed, key: 'show-forces' })]),
+      own ? null : chipField('Seen from', Object.entries(PLANES).map(([value, label]) => ({ value, label })), state.view.plane, (plane) => update((draft) => { draft.view.plane = plane; }), {
+        info: 'The gears do not all push the same way, so the drawing can only show one direction at a time. “Where it bends most” turns it so the biggest bend lies flat on the page.',
+      }),
       duty.bearings.length ? table([
         { key: 'side', label: 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
@@ -277,6 +326,7 @@ export function render(ctx) {
         button('To make (DXF)', () => downloadShaftDxf(design), { small: true, primary: true, title: 'The bare shaft at full size, for any drawing or machining program' }),
         button('To print (STL)', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
         button('Picture (PNG)', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
+        atLeast('advanced') ? button('Forces (PNG)', () => downloadPng(buildForceView(shaft, beam, { ...FILE, nameOf }).node, 'shaft-forces'), { small: true }) : null,
         atLeast('advanced') ? button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }) : null,
       ].filter(Boolean)),
       el('p', { class: 'field__hint', text: 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
@@ -285,37 +335,76 @@ export function render(ctx) {
 
   /* -- teaching -------------------------------------------------------- */
 
-  explainHost.append(...explainStack(panels({ shaft, design, duty, own, limit })));
+  explainHost.append(...explainStack(panels({ shaft, design, duty, own, limit, beam, nameOf })));
 
   const fixed = fixing !== 'plain';
   return {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
+    clear,
     touch: {
       headline: `${mm(design.length)} mm long · Ø${mm(Math.ceil(design.thickest))} bar`,
-      anchor: shown.big.node.querySelector(`[data-node="${CSS.escape(gearId)}"], [data-shaft="${CSS.escape(shaft.id)}"]`),
+      anchor: shown.main === 'box' || !picked ? null : shown.main === 'solid' ? shown.big.node
+        : shown.big.node.querySelector(`[data-part="${CSS.escape(partKey(picked))}"]:not(.balloon), [data-shaft="${CSS.escape(shaft.id)}"]`),
       camera: shown.big.camera,
-      actions: [
+      graph,
+      actions: !picked ? [] : [
         own ? null : { label: '‹ Gear train', run: backToTrain },
-        { label: gear.name || gearId, sheet: 'on' },
+        { label: picked.id ? nameOf(picked.id) : PART_NAME[picked.kind], sheet: 'on' },
         { label: 'Shaft', sheet: 'shaft' },
       ].filter(Boolean),
       addTitle: 'Put on this shaft',
       adds: [
         { label: 'Another gear', note: 'It goes on next to the last one, with a spacer between.', run: addOne },
+        ...(design.parts.some((p) => ['collar', 'ring', 'screw'].includes(p.kind)) ? [] : [
+          { label: 'Snap ring', note: 'Springs into a groove and keeps the gears on.', run: () => patch({ hold: 'ring' }) },
+          { label: 'Collar', note: 'Slides on, held by a grub screw.', run: () => patch({ hold: 'collar' }) },
+        ]),
+        ...(design.stop === 'none' ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
         ...(fixed || !held.length ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
       ],
-      remove: removable ? { label: removeLabel, run: removeOne }
-        : fixed && fixing ? { label: `Remove the ${BORE_TYPES[fixing].label.toLowerCase()}`, run: () => fixAll('plain') } : null,
+      remove: !picked || shown.main === 'box' ? null : loose || (!picked.id ? null : removable ? { label: removeLabel, run: removeOne }
+        : fixed && fixing ? { label: `Remove the ${BORE_TYPES[fixing].label.toLowerCase()}`, run: () => fixAll('plain') } : null),
     },
   };
 }
 
 const lengthOf = (part) => part.z1 - part.z0;
+/** What `shaftPart` holds when the background was clicked. */
+const NOTHING = 'none';
 const gearboxShafts = (model) => [...new Set(model.nodes.map((n) => shaftIdOf(model, n.id)))].map((id) => ({
   id, name: model.nodes.filter((n) => shaftIdOf(model, n.id) === id).map((n) => n.name || n.id).join(' + '),
 }));
 
-function panels({ shaft, design, duty, own, limit }) {
+/** The three diagrams, worked out the way you would with a pencil. */
+function beamPanel(beam, nameOf) {
+  const bearings = beam.pushes.filter((p) => p.kind === 'bearing');
+  const gears = beam.pushes.filter((p) => p.kind === 'gear');
+  const [a, b] = bearings;
+  const n = (v) => fmtNum(Math.abs(v) < 1e-6 ? 0 : v, 4);
+  const { moment, shear, twist } = beam.curves;
+  return {
+    level: 'advanced',
+    title: 'The shaft as a beam',
+    plain: [
+      'Turn the shaft on its side and it is a beam on two supports. The gears push on it, the bearings push back, and all of it together has to come to nothing, or the shaft would fly off.',
+      'To find one bearing, stand at the other and add up the turning effect of every push. Then walk along the shaft from one end: the shear force jumps at every push, and the bending is the area under the shear so far. So the bending is always biggest where the shear changes sides, and that is where a shaft breaks.',
+      'Slanted teeth also push along the shaft, at the edge of the gear. That tips the shaft, which is the sudden step in the bending diagram.',
+    ],
+    formula: 'ΣF = 0\nΣM = 0\nM(z) = area under the shear, up to z',
+    worked: [
+      ...gears.map((p) => `${nameOf(p.id).padEnd(16)} ${n(p.f).padStart(8)} N, ${mm(p.z - bearings[0].z)} mm from F1`),
+      ...bearings.map((p) => `F${p.n}, ${p.side.padEnd(11)} ${n(p.f).padStart(8)} N`),
+      `added up         ${n(beam.pushes.reduce((sum, p) => sum + p.f, 0)).padStart(8)} N`,
+      '',
+      b && gears.every((p) => Math.abs(p.along) < 1e-6) ? `Standing at F1: F2 = −(${gears.map((p) => `${n(p.f)} × ${mm(p.z - a.z)}`).join(' + ')}) / ${mm(b.z - a.z)} = ${n(b.f)} N\n` : '',
+      `Most shear     ${n(Math.abs(shear.most.v))} N`,
+      `Most bending   ${n(Math.abs(moment.most.v))} N·m, ${mm(moment.most.z - beam.z0)} mm from the top end`,
+      `Most torque    ${n(Math.abs(twist.most.v))} N·m`,
+    ].join('\n'),
+  };
+}
+
+function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const { steps } = design;
   const seat = steps.find((s) => ['seat', 'spline'].includes(s.kind));
   const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} Ø${mm(s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
@@ -342,6 +431,7 @@ function panels({ shaft, design, duty, own, limit }) {
       formula: 'growth = 0.012 mm × length in metres × °C hotter than the box',
       worked: `This shaft is ${mm(design.length)} mm long.\n40 °C hotter than the box: 0.012 × ${fmtNum(design.length / 1000, 3)} × 40 = ${fmtNum(0.012 * (design.length / 1000) * 40, 2)} mm longer.\n\nA small bearing has only a few hundredths of a millimetre of play to give.\nHeld: ${design.fixed}.  Free: ${design.fixed === 'top' ? 'bottom' : 'top'}.`,
     },
+    beam ? beamPanel(beam, nameOf) : null,
     key ? {
       level: 'advanced',
       title: 'What the key can take',

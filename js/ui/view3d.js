@@ -75,7 +75,7 @@ const COLOURS = {
   gear: '--solid-gear', shaft: '--solid-shaft', bearing: '--solid-bearing', cage: '--solid-dark', collar: '--solid-dark',
   key: '--accent', ghost: '--solid-gear', chain: '--solid-dark', belt: '--solid-dark', box: '--solid-box',
 };
-/** Seen through, and never picked. */
+/** Seen through, and never in the way of picking what is behind. */
 const CLEAR = { box: 0.14, ghost: 0.35 };
 function rgb(token) {
   const hex = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
@@ -122,7 +122,14 @@ export function buildView3d(parts, { room, of, bounds, selected = null, onPick =
 }
 
 /** The whole picture as a PNG, on a clear background. */
-export const view3dBlob = () => new Promise((resolve) => { paint(); canvas.toBlob(resolve, 'image/png'); });
+export const view3dBlob = () => new Promise((resolve) => {
+  const { selected } = scene;
+  scene.selected = null;                                      // nothing is lit up in a file
+  paint();
+  canvas.toBlob(resolve, 'image/png');
+  scene.selected = selected;
+  paint();
+});
 
 function matrices() {
   const { size, middle, room } = scene;
@@ -173,6 +180,8 @@ function paint(ids = false) {
   gl.disable(gl.BLEND);
   gl.depthMask(true);
   scene.parts.forEach((part, i) => { if (!CLEAR[part.kind]) draw(part, i); });
+  // Only once nothing solid is under the finger do the see-through ones count.
+  if (ids === 'clear') scene.parts.forEach((part, i) => { if (CLEAR[part.kind]) draw(part, i); });
   if (ids) return;
   // The see-through ones last, or there would be nothing to look at.
   gl.enable(gl.BLEND);
@@ -187,9 +196,12 @@ function partAt(event) {
   const rect = canvas.getBoundingClientRect();
   const x = Math.floor(((event.clientX - rect.left) / rect.width) * canvas.width);
   const y = Math.floor((1 - (event.clientY - rect.top) / rect.height) * canvas.height);
-  paint(true);
   const dot = new Uint8Array(4);
-  gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
+  for (const ids of [true, 'clear']) {
+    if (dot[3]) break;
+    paint(ids);
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
+  }
   paint();
   return dot[3] ? scene.parts[dot[0] + dot[1] * 256 - 1] : null;
 }
@@ -233,8 +245,7 @@ function listen() {
   const up = (event) => {
     if (moved > 30) note('orbit');
     if (!down.delete(event.pointerId) || moved > 6 || event.type === 'pointercancel' || !scene.onPick) return;
-    const part = partAt(event);
-    if (part) scene.onPick(part);
+    scene.onPick(partAt(event));
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);

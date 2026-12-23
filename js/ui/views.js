@@ -15,6 +15,7 @@
 import { el, iconSvg } from './dom.js';
 import { chipField } from './widgets.js';
 import { pickViews, swapViews, showBig } from '../views.js';
+import { keepSize } from './grips.js';
 
 const ICONS = {
   down: ['M6 9l6 6 6-6'],
@@ -24,6 +25,7 @@ const ICONS = {
   pause: ['M9 5v14', 'M15 5v14'],
   play: ['M7 4.5l12 7.5-12 7.5z'],
   home: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'],
+  graph: ['M4 4v16h16', 'M7 15l4-5 3 3 6-7'],
 };
 
 const PAGE = { width: 860, height: 516 };
@@ -33,10 +35,13 @@ const ZOOM = { min: 0.5, max: 6 };
 /** Where the page's drawing has been dragged to, in its own units. */
 let pan = { of: '', x: 0, y: 0 };
 
-export function placeViews({ state, stage, update, drawing, tool }, views) {
+/** @param {?{label, pressed, run}} graph a button for the diagrams, where a tool has them */
+export function placeViews({ state, stage, update, drawing, tool }, views, graph = null) {
   const can = Object.keys(views);
   const { main, small } = pickViews(state.view, can);
-  const third = can.find((id) => id !== main && id !== small);
+  // The next one round, so with four of them every one gets its turn.
+  const rest = can.filter((id) => id !== main);
+  const third = rest.length > 1 ? rest[(rest.indexOf(small) + 1) % rest.length] : null;
   const { canvas } = drawing;
   const { inset } = state.view;
   const set = (patch) => update((draft) => Object.assign(draft.view, patch));
@@ -52,7 +57,7 @@ export function placeViews({ state, stage, update, drawing, tool }, views) {
   const big = views[main].draw({ ...(canvas || page), small: false, canvas: !!canvas });
   if (!canvas && !beside && inset === 'open') big.node.style.flexBasis = '100%';
   stage.appendChild(big.node);
-  if (!canvas) stage.appendChild(pageZoom({ state, set, node: big.node, camera: big.camera, of: `${tool}:${main}`, turns: typeof big.apply === 'function' }));
+  if (!canvas) stage.appendChild(pageZoom({ state, set, node: big.node, camera: big.camera, of: `${tool}:${main}`, turns: typeof big.apply === 'function', graph }));
 
   let corner = null;
   if (small && inset === 'open') {
@@ -112,7 +117,7 @@ export function viewChips(state, update, views) {
 }
 
 /** Zoom buttons for the page layout. Interactive has its own, in stage-ui.js. */
-function pageZoom({ state, set, node, camera, of, turns }) {
+function pageZoom({ state, set, node, camera, of, turns, graph }) {
   if (pan.of !== of) pan = { of, x: 0, y: 0 };
   const zoom = state.view.zoom;
   const isSvg = node.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -131,12 +136,13 @@ function pageZoom({ state, set, node, camera, of, turns }) {
       const keep = (value, half) => Math.max(-half, Math.min(half, value));
       if (zoom > 1) { pan.x = keep(pan.x, (W - w) / 2); pan.y = keep(pan.y, (H - h) / 2); } else { pan.x = 0; pan.y = 0; }
       node.setAttribute('viewBox', `${(X + (W - w) / 2 + pan.x).toFixed(2)} ${(Y + (H - h) / 2 + pan.y).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
+      keepSize(node, zoom);
     };
     look();
     if (zoom > 1) {
       node.classList.add('is-zoomed');
       node.addEventListener('pointerdown', (event) => {
-        if (event.target.closest('[data-node], [data-shaft]')) return;
+        if (event.target.closest('[data-grip]')) return;
         const from = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y };
         const k = W / zoom / node.getBoundingClientRect().width;
         const move = (e) => { pan.x = from.px - (e.clientX - from.x) * k; pan.y = from.py - (e.clientY - from.y) * k; look(); };
@@ -158,5 +164,8 @@ function pageZoom({ state, set, node, camera, of, turns }) {
     camera ? null : el('span', { class: 'view-tools__now', text: `${Math.round(zoom * 100)}%` }),
     button('zoomIn', 'Zoom in', () => by(1.3), 'zoom-in'),
     button('home', 'Show it all', home, 'zoom-home'),
+    graph ? el('button', {
+      class: 'view-tools__btn', type: 'button', title: graph.label, 'aria-label': graph.label, 'aria-pressed': String(graph.pressed), 'data-field': 'view:graph', on: { click: graph.run },
+    }, iconSvg(ICONS.graph, { size: 16, width: 2 })) : null,
   ]);
 }

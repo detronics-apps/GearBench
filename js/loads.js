@@ -17,7 +17,8 @@ const PULL = { belt: 1.5, chain: 1.1 };
 
 /**
  * Every push on every shaft.
- * @returns {Object<string, Array<{gearId, z, fx, fy, fz, ux, uy, r}>>} by shaft id
+ * `turn` is how hard it twists the shaft, N·m.
+ * @returns {Object<string, Array<{gearId, z, fx, fy, fz, ux, uy, r, turn}>>} by shaft id
  */
 export function shaftLoads(model, box, result) {
   const steps = stepsFromInput(model);
@@ -37,14 +38,16 @@ export function shaftLoads(model, box, result) {
     const away = Math.hypot(follower.x - driver.x, follower.y - driver.y) || 1;
     const ux = (follower.x - driver.x) / away;
     const uy = (follower.y - driver.y) / away;
-    const push = (gear, fx, fy, fz, side) => loads[shaftFor(gear.id).id].push({
-      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r,
+    const push = (gear, fx, fy, fz, side, turn = (gear.geometry.r * side * (ux * fy - uy * fx)) / 1000) => loads[shaftFor(gear.id).id].push({
+      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn,
     });
 
     if (PULL[node.link]) {
       const pull = (PULL[node.link] * 2000 * torque) / follower.geometry.d;
-      push(follower, -ux * pull, -uy * pull, 0, -1);
-      push(driver, ux * pull, uy * pull, 0, 1);
+      // The pull is taken along the line between the shafts, so the twist has to be said.
+      const way = (id) => Math.sign(body(id)?.rpm || 1);
+      push(follower, -ux * pull, -uy * pull, 0, -1, way(b.id) * torque);
+      push(driver, ux * pull, uy * pull, 0, 1, (-way(a.id) * torque * driver.geometry.r) / follower.geometry.r);
       continue;
     }
 
@@ -76,11 +79,15 @@ export function shaftLoads(model, box, result) {
  */
 export function assumedLoads(model, box, shaft) {
   const torque = shaft.torque || 0;
-  return shaft.gearIds.map((id) => box.gears.find((g) => g.id === id)).filter((g) => g.geometry && torque).map((gear) => {
+  const gears = shaft.gearIds.map((id) => box.gears.find((g) => g.id === id)).filter((g) => g.geometry && torque).sort((a, b) => a.z0 - b.z0);
+  // The torque goes in at the end that sticks out and is carried to the far gear.
+  const last = gears.length - 1;
+  const turn = (i) => (shaft.exit === 'none' ? (last > 0 ? { 0: torque, [last]: -torque }[i] : 0) : i === (shaft.exit === 'bottom' ? 0 : last) ? torque : 0) || 0;
+  return gears.map((gear, i) => {
     const { tangential, radial, axial } = meshForces(gear.geometry, torque);
     return {
       gearId: gear.id, z: (gear.z0 + gear.z1) / 2, r: gear.geometry.r, ux: 1, uy: 0,
-      fx: -radial, fy: tangential, fz: axial * handOf(model, gear.node),
+      fx: -radial, fy: tangential, fz: axial * handOf(model, gear.node), turn: turn(i),
     };
   });
 }
@@ -88,8 +95,8 @@ export function assumedLoads(model, box, shaft) {
 /**
  * How the bearings share it, and where the shaft bends most.
  *
- * With one bearing there is nothing to share, and the bending is all taken by
- * that one: the figure is then only a floor.
+ * With one bearing there is nothing to share: it holds the shaft like a flagpole,
+ * so it takes all the bending as well, and that is where the shaft bends most.
  */
 export function shaftStatics(shaft, loads) {
   const at = shaft.bearings.map((b) => ({ side: b.side, z: (b.z0 + b.z1) / 2, fx: 0, fy: 0 }));
@@ -111,24 +118,78 @@ export function shaftStatics(shaft, loads) {
     }
   }
   const forces = [...at, ...loads];
-  const bend = (z) => {
+  const sum = (z) => {
     let mx = 0;
     let my = 0;
     for (const f of forces) if (f.z < z) { mx += f.fx * (z - f.z); my += f.fy * (z - f.z); }
-    for (const l of loads) if (l.z < z) { mx -= l.r * l.fz * l.ux; my -= l.r * l.fz * l.uy; }
-    return Math.hypot(mx, my) / 1000;
+    for (const l of loads) if (l.z < z) { mx += l.r * l.fz * l.ux; my += l.r * l.fz * l.uy; }
+    return [mx, my];
   };
+  // Past the last push nothing bends. Two bearings see to that by themselves.
+  const rest = at.length === 1 ? sum(Math.max(...forces.map((f) => f.z)) + 1) : [0, 0];
+  const bendAt = (z) => sum(z).map((m, i) => (z > at[0].z ? m - rest[i] : m));
+  const bend = (z) => Math.hypot(...bendAt(z)) / 1000;
   // Just before and just after each push, because that is where the corners are.
   const places = forces.flatMap((f) => [f.z - 1e-6, f.z + 1e-6]);
   const worst = places.map((z) => ({ z, moment: bend(z) })).sort((p, q) => q.moment - p.moment)[0];
   return {
-    bearings: at.map((b) => ({ side: b.side, radial: Math.hypot(b.fx, b.fy) })),
+    bearings: at.map((b) => ({ ...b, radial: Math.hypot(b.fx, b.fy) })),
     axial: Math.abs(axial),
+    push: axial,
     moment: worst?.moment ?? 0,
     momentZ: worst?.z ?? null,
     momentAt: bend,
+    bendAt,
     single: at.length === 1,
   };
+}
+
+/** Which side to look at the forces from. */
+export const PLANES = { worst: 'Where it bends most', up: 'Up and down', side: 'Sideways' };
+
+/**
+ * The shaft as a beam: every push on it seen from one side, and the shear, the
+ * bending and the twist that follow. The drawing in any handbook.
+ *
+ * Pushes come from all round, and a picture has one up and down. `worst` turns
+ * the shaft until the plane it bends most in is the picture, with the hardest
+ * push pointing down. What goes across the picture is left out, and `across`
+ * says how much that is.
+ *
+ * @returns {?object} null for a shaft with nothing to rest on. Pushes in N,
+ *          upwards positive; `along` is the push along the shaft; z in mm.
+ */
+export function beamOf(shaft, loads, plane = 'worst') {
+  const statics = shaftStatics(shaft, loads);
+  if (!statics) return null;
+  let [ux, uy] = plane === 'side' ? [1, 0] : [0, 1];
+  if (plane === 'worst' && statics.moment > 0) {
+    const m = statics.bendAt(statics.momentZ);
+    const size = Math.hypot(...m);
+    [ux, uy] = m.map((v) => v / size);
+    const hardest = loads.map((l) => l.fx * ux + l.fy * uy).sort((a, b) => Math.abs(b) - Math.abs(a))[0];
+    if (hardest > 0) [ux, uy] = [-ux, -uy];
+  }
+  const fixed = shaft.bearings.length === 1 ? shaft.bearings[0].side : shaft.design.fixed;
+  const pushes = [
+    ...statics.bearings.map((b, i) => ({ kind: 'bearing', n: i + 1, side: b.side, held: b.side === fixed, z: b.z, fx: b.fx, fy: b.fy, along: b.side === fixed ? -statics.push || 0 : 0 })),
+    ...loads.map((l) => ({ kind: 'gear', id: l.gearId, z: l.z, fx: l.fx, fy: l.fy, along: l.fz || 0 })),
+  ].map(({ fx, fy, ...p }) => ({ ...p, f: fx * ux + fy * uy, across: Math.abs(fx * uy - fy * ux) })).sort((a, b) => a.z - b.z);
+
+  // Whatever the gears do not pass to each other goes in or out at an end.
+  const turns = loads.map((l) => ({ z: l.z, turn: l.turn || 0 }));
+  const { z0, z1 } = shaft.design;
+  turns.push({ z: ['top', 'both'].includes(shaft.exit) ? z0 : z1, turn: -turns.reduce((s, t) => s + t.turn, 0) });
+
+  const left = (list, key) => (z) => list.reduce((s, p) => (p.z < z ? s + p[key] : s), 0);
+  const at = { shear: left(pushes, 'f'), moment: (z) => { const [x, y] = statics.bendAt(z); return (x * ux + y * uy) / 1000; }, twist: left(turns, 'turn') };
+  // Straight between the pushes, with a corner or a jump at each of them.
+  const corners = [...new Set([...pushes, ...turns].map((p) => p.z))].sort((a, b) => a - b);
+  const curve = (fn) => [{ z: z0, v: 0 }, ...corners.flatMap((z) => [z - 1e-6, z + 1e-6].map((s) => ({ z, v: fn(s) }))), { z: z1, v: 0 }]
+    .map((p) => ({ ...p, v: Math.abs(p.v) < 1e-9 ? 0 : p.v }));
+  const most = (points) => points.reduce((best, p) => (Math.abs(p.v) > Math.abs(best.v) + 1e-9 ? p : best), { z: null, v: 0 });
+  const curves = Object.fromEntries(Object.entries(at).map(([key, fn]) => { const points = curve(fn); return [key, { points, most: most(points), at: fn }]; }));
+  return { plane, pushes, curves, across: Math.max(0, ...pushes.map((p) => p.across)), z0, z1 };
 }
 
 /** Bending and twisting together, MPa, in a solid round shaft. T and M in N·m. */

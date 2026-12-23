@@ -2,8 +2,8 @@
  * The gear train designer — the main tool.
  *
  * Every gear after the first hangs off one already in the train, by a named
- * relationship. Dragging a gear swings it *around* its parent: the pointer
- * chooses the angle, the tooth counts choose the distance. That is not a
+ * relationship. The handle beside a gear swings it *around* its neighbour: the
+ * pointer chooses the angle, the tooth counts choose the distance. That is not a
  * simplification, it is the actual constraint — two meshing gears can only be
  * m·(z₁ + z₂)/2 apart — and building it into the interaction means the picture
  * and the arithmetic can never disagree.
@@ -17,6 +17,7 @@ import {
 import { buildTrainScene } from '../gear-svg.js';
 import { buildTopView } from '../top-view.js';
 import { placeViews, viewChips } from '../views.js';
+import { buildGrips } from '../grips.js';
 import { buildView3d, view3dBlob } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
 import { showBig } from '../../views.js';
@@ -43,7 +44,7 @@ import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../s
 import { nearestHunting, huntingOf } from '../../hunting.js';
 import { boreOutline } from '../../bore.js';
 import { MEMBER_LABEL } from '../../planetary.js';
-import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode } from '../../layout.js';
+import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { centreDistance, contactRatio } from '../../gearmath.js';
 import { nearestModule, isStandardModule, MODULE_I } from '../../modules.js';
@@ -65,24 +66,36 @@ export function render(ctx) {
   const upkeep = upkeepOf(model, box, result, chains);
   const list = { parts: partsList(model, box, { chains, oil: upkeep.oil }), upkeep };
 
-  const selectedId = nodeById(model, state.selectedId) ? state.selectedId : model.nodes[0]?.id;
-  const selected = nodeById(model, selectedId);
+  // Nothing selected is a choice too: click the background for a clean picture.
+  // The numbers and Add still have to be about something, and then it is the first gear.
+  const boxPicked = state.selectedId === BOX;
+  const first = model.nodes[0]?.id;
+  const selectedId = boxPicked || state.selectedId === null ? null : nodeById(model, state.selectedId) ? state.selectedId : first;
+  const selected = selectedId ? nodeById(model, selectedId) : null;
+  const aboutId = selectedId ?? first;
+  const pick = (id) => update((draft) => { draft.selectedId = id; });
+  const pickBox = () => { pick(BOX); if (!ctx.openSheet) ctx.openSection('box'); };
 
   /* -- the drawing ----------------------------------------------------- */
 
   const extent = state.view.showBox ? { width: box.size.length, height: box.size.height } : layout.bounds;
   const shaft = shaftOf(box.shafts, selectedId);
   const drawGears = (room) => {
+    // A drawing going into a file has nothing selected in it and nothing to press.
+    const file = room === FILE;
+    const hands = !room.small && !file;
     const scene = buildTrainScene(model, layout, result, {
-      ...ctx.drawing, selectedId, box, showBox: state.view.showBox,
+      ...ctx.drawing, selectedId: file ? null : selectedId, box, showBox: state.view.showBox, boxPicked: boxPicked && !file,
+      hands: hands && !!selectedId, hold: hands ? drag?.hold : null,
       ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
     });
-    if (!room.small) attachPointer(scene, model, layout, update, selectedId);
+    if (hands) attachPointer(scene, model, layout, update, selectedId, pickBox);
     return { node: scene.svg, apply: (phases) => scene.apply(phases, result) };
   };
   const drawBox = (room) => buildTopView(model, layout, box, {
-    selectedShaft: shaft?.id, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
-    onPick: room.small ? null : (id) => { update((draft) => { draft.selectedId = id; }); ctx.openSheet?.('shaft'); },
+    selectedShaft: room === FILE ? null : shaft?.id, boxPicked: boxPicked && room !== FILE, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    onPick: room.small ? null : (id) => { pick(id); ctx.openSheet?.('shaft'); },
+    onBox: pickBox,
   });
   const parts = () => assemblyOf(model, layout, box);
   const views = {
@@ -94,12 +107,12 @@ export function render(ctx) {
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
       draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || p.kind !== 'box'), {
-        room, of: 'train', bounds: reachOf(box), selected: (p) => p.nodeId === selectedId,
+        room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!selectedId && p.nodeId === selectedId),
         onPick: (p) => {
-          const id = p.nodeId || p.shaftId;
-          if (!id) return;
-          update((draft) => { draft.selectedId = id; });
-          if (!p.nodeId) ctx.openSheet?.('shaft');
+          if (p?.kind === 'box') { pickBox(); return; }
+          const id = p?.nodeId || p?.shaftId || null;
+          pick(id);
+          if (id && !p.nodeId) ctx.openSheet?.('shaft');
         },
       }),
     },
@@ -163,10 +176,10 @@ export function render(ctx) {
     presetSection(model, update, state.kept),
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
-    chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, selectedId)), update) : null,
+    chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     selected ? selectedSection(model, selected, result, update) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
-    addSection(model, selectedId, update),
+    addSection(model, aboutId, update),
     boxSection(model, box, update),
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
@@ -180,20 +193,23 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack([...explainPanels(model, layout, result, output, box, strength, selected, update, chains), ...upkeepPanels(upkeep)]));
+  explainHost.append(...explainStack([...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
 
-  const shift = shiftTo(model, selectedId);
+  const shift = selected ? shiftTo(model, selectedId) : null;
   return {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
+    clear: () => { if (state.selectedId !== null) pick(null); },
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
     touch: {
       headline: output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
-      anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(`[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
+      anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(boxPicked ? '[data-box]' : `[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
       camera: shown.big.camera,
-      // A gear on its parent's shaft has nowhere to swing to, nor has the first.
-      swings: (id) => { const n = nodeById(model, id); return !!n?.parent && n.link !== 'shaft'; },
-      actions: selected ? [
+      actions: boxPicked ? [
+        { label: 'Design', sheet: 'box' },
+        // What it would become, so one tap shows the other shape.
+        { label: model.box.mode === 'wrap' ? 'Rectangle' : 'Shrink-wrap', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: model.box.mode === 'wrap' ? 'rect' : 'wrap' } }; }) },
+      ] : selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
         shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
         { label: 'Shaft', sheet: 'shaft' },
@@ -202,17 +218,22 @@ export function render(ctx) {
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
             : selected.kind === 'gear' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
-      addTitle: `Add to ${nameOf(model, selectedId)}`,
-      adds: Object.values(LINKS).filter((link) => canAdd(selected, link)).map((link) => ({
-        label: link.label, note: link.summary, run: () => addTo(update, selectedId, link.id),
-      })),
-      remove: selected?.parent ? {
+      addTitle: `Add to ${nameOf(model, aboutId)}`,
+      adds: Object.values(LINKS).filter((link) => canAdd(nodeById(model, aboutId), link)).map((link) => ({
+        label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
+      })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : []),
+      remove: boxPicked && !box.open ? {
+        label: 'Take the box away', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'none' } }; draft.selectedId = null; }),
+      } : selected?.parent ? {
         label: `Remove ${nameOf(model, selectedId)}${childrenOf(model, selectedId).length ? ' and what hangs on it' : ''}`,
         run: () => removeGear(update, selectedId),
       } : null,
     },
   };
 }
+
+/** What `selectedId` holds when it is the gearbox itself. No gear is ever called this. */
+const BOX = 'box';
 
 /** A drawing going into a file is the full-size one, whatever is on screen. */
 export const FILE = { width: 860, height: 516, small: false, canvas: false };
@@ -253,6 +274,7 @@ function designGear(update, id) {
 function designShaft(update, id) {
   update((draft) => {
     draft.shaftOf = id;
+    draft.shaftPart = null;
     draft.tool = 'shaft';
     // Arrive looking at the shaft, not at the box it came from.
     Object.assign(draft.view, showBig(draft.view, 'gears'));
@@ -361,14 +383,14 @@ function geometrySection(model, layout, selectedId, update) {
   });
 }
 
-/* ------------------------------------------------------------ dragging -- */
+/* ------------------------------------------------- picking and moving -- */
 
 /*
- * Click to select, drag to swing a gear around its parent.
+ * Click to select. Only the handle beside a gear moves it.
  *
  * Only the angle is ever written back. The distance is not the user's to
- * choose, so it is not offered — a gear dragged across the panel orbits its
- * parent and stays in mesh the whole way.
+ * choose, so it is not offered — a gear pulled across the panel by its handle
+ * goes round its neighbour and stays in mesh the whole way.
  *
  * The move and release handlers live on `window` and read a module-level
  * snapshot rather than closing over one render's variables. Every edit
@@ -380,25 +402,31 @@ function geometrySection(model, layout, selectedId, update) {
 let drag = null;
 let live = null;
 
-function attachPointer(scene, model, layout, update, selectedId) {
-  live = { scene, model, layout, update, selectedId };
-  scene.svg.style.touchAction = 'none';
-  scene.svg.addEventListener('pointerdown', onPointerDown);
+function attachPointer(scene, model, layout, update, selectedId, pickBox) {
+  const { node, move } = buildGrips(scene, model, layout, selectedId, (id) => nameOf(model, id));
+  live = { scene, model, layout, update, selectedId, pickBox, move };
+  scene.svg.appendChild(node);
+  scene.svg.addEventListener('click', onClick);
+  node.addEventListener('pointerdown', onGripDown);
+  node.addEventListener('keydown', onGripKey);
 }
 
-function onPointerDown(event) {
+const lockSelected = () => {
+  const { selectedId, move, update } = live;
+  update((draft) => { draft.train = setLock(draft.train, selectedId, move.why !== 'locked'); });
+};
+
+function onClick(event) {
   if (!live) return;
+  const grip = event.target.closest('[data-grip]')?.dataset.grip;
   // A gear too small for a finger still answers to one that lands near it.
-  const nodeId = event.target.closest('[data-node]')?.dataset.node || nearestGear(event);
-  if (!nodeId) return;
-  const node = nodeById(live.model, nodeId);
-  if (!node) return;
-
-  if (nodeId !== live.selectedId) live.update((draft) => { draft.selectedId = nodeId; });
-  if (!node.parent || node.link === 'shaft') return;          // nothing to swing
-
-  drag = { nodeId, parentId: node.parent };
-  event.preventDefault();
+  const id = grip ? null : event.target.closest('[data-node]')?.dataset.node || nearestGear(event);
+  const wall = !grip && !id && event.target.closest('[data-box]');
+  if (!grip && !id && !wall) return;                          // nothing there: the stage lets go of everything
+  event.stopPropagation();
+  if (grip === 'lock') lockSelected();
+  else if (wall) live.pickBox();
+  else if (id && id !== live.selectedId) live.update((draft) => { draft.selectedId = id; });
 }
 
 function nearestGear(event) {
@@ -413,35 +441,67 @@ function nearestGear(event) {
     .sort((a, b) => a.away - b.away)[0]?.id ?? null;
 }
 
-function pointerToModel(event) {
-  const ctm = live?.scene.svg.getScreenCTM();
+/** The angle from the gear it swings round to the pointer, or to the gear itself. */
+function angleTo(event) {
+  const { scene, layout, move, selectedId } = live;
+  const anchor = layout.positions[move.pivot];
+  if (!event) return angleTowards(anchor, layout.positions[selectedId]);
+  const ctm = scene.svg.getScreenCTM();
   if (!ctm) return null;
   const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
-  return { x: live.scene.unpx(point.x), y: live.scene.unpy(point.y) };
+  return angleTowards(anchor, { x: scene.unpx(point.x), y: scene.unpy(point.y) });
+}
+
+function turnTo(angle) {
+  const { update, move } = live;
+  const next = Math.round(angle * 10) / 10;
+  if (Math.abs((((next - angleTo()) % 360) + 540) % 360 - 180) < 0.05) return false;
+  note('swing');
+  update((draft) => { draft.train = swing(draft.train, move, next); });
+  return true;
+}
+
+function onGripDown(event) {
+  if (event.button || !live.move || live.move.why || !event.target.closest('[data-grip="move"]')) return;
+  const { scene, layout, move } = live;
+  const at = layout.positions[move.pivot];
+  drag = {
+    // Where on the handle it was taken hold of, so it does not jump.
+    off: angleTo(event) - angleTo(),
+    hold: { id: move.pivot, x: scene.px(at.x), y: scene.py(at.y), scale: scene.scale, width: scene.width, height: scene.height },
+    moved: false,
+  };
+  event.preventDefault();
 }
 
 function onPointerMove(event) {
-  if (!drag || !live) return;
-  const anchor = live.layout.positions[drag.parentId];
-  const point = pointerToModel(event);
-  if (!anchor || !point) return;
-
+  if (!drag || !live?.move) return;
+  const angle = angleTo(event);
+  if (angle === null) return;
   // Free rotation while shift is held; a tidy 5° grid otherwise.
   //
   // Applied straight away rather than deferred to the next animation frame.
   // Pointer moves are already coalesced to one per frame by the browser, and
   // an rAF-based throttle jams permanently the moment a frame does not
   // arrive — which is exactly what happens in a background tab.
-  const angle = Math.round(snapAngle(angleTowards(anchor, point), event.shiftKey ? 0 : 5) * 10) / 10;
-  const node = nodeById(live.model, drag.nodeId);
-  if (node && Number(node.angle) === angle) return;
-  note('swing');
-  live.update((draft) => {
-    draft.train = updateNode(draft.train, drag.nodeId, { angle });
-  });
+  if (turnTo(snapAngle(angle - drag.off, event.shiftKey ? 0 : 5))) drag.moved = true;
 }
 
-const onPointerUp = () => { drag = null; };
+function onPointerUp() {
+  const { moved } = drag ?? {};
+  drag = null;
+  if (!moved) return;
+  live.update(() => {});                                      // fit it to the panel again
+}
+
+function onGripKey(event) {
+  const grip = event.target.closest('[data-grip]')?.dataset.grip;
+  const step = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 }[event.key];
+  if (grip === 'lock' && (event.key === 'Enter' || event.key === ' ')) lockSelected();
+  else if (grip === 'move' && step) turnTo(angleTo() + step * (event.shiftKey ? 1 : 5));
+  else return;
+  event.preventDefault();
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pointermove', onPointerMove);
@@ -645,7 +705,7 @@ function selectedSection(model, node, result, update) {
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
 
   // Simple asks one thing of a gear: how many teeth. How it is attached was
-  // settled when it was added, and where it sits is settled by dragging it.
+  // settled when it was added, and where it sits is settled by its handle.
   const more = atLeast('advanced');
   const fields = [
     more && el('div', { class: 'field' }, [
@@ -718,6 +778,12 @@ function selectedSection(model, node, result, update) {
     );
   }
 
+  const move = moveOf(model, node.id);
+  if (more && move.why !== 'alone') {
+    fields.push(toggleField('Locked in place', move.why === 'locked', (on) => update((draft) => { draft.train = setLock(draft.train, node.id, on); }), {
+      info: 'A locked gear stays where it is, and so does everything on its shaft. Lock one, move the next one round it with the handle, lock that, and work your way along.',
+    }));
+  }
   if (parent && more) {
     const options = reparentOptions(model, node.id);
     if (options.length) {
@@ -754,11 +820,16 @@ function selectedSection(model, node, result, update) {
         info: 'A planetary set has three shafts on one axis, so a gear hung off it has to say which one it is bolted to.',
       }));
     }
-    if (node.link !== 'shaft' && parent.kind !== 'planetary') {
-      fields.push(sliderField('Angle round the parent', Number(node.angle) || 0, (angle) => patch({ angle }), {
+    if (move.edge === node.id) {
+      fields.push(sliderField(`Angle round ${nameOf(model, move.pivot)}`, Number(node.angle) || 0, (angle) => patch({ angle }), {
         min: -180, max: 180, step: 1, format: (v) => `${v}°`,
         info: 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
       }));
+    }
+    if (move.why !== 'alone' && move.edge !== node.id) {
+      fields.push(el('p', { class: 'muted', text: move.why === 'locked' ? 'Locked where it is.'
+        : move.why === 'between' ? 'There is a locked gear on both sides of it. Unlock one of them to move this one.'
+          : `Its handle swings it round ${nameOf(model, move.pivot)}.` }));
     }
     if (node.link === 'belt' || node.link === 'chain') {
       fields.push(numberField(node.link === 'belt' ? 'Belt centre distance' : 'Distance between the shafts', node.distance ?? 0, (distance) => patch({ distance }), {
@@ -887,7 +958,7 @@ function boxSection(model, box, update) {
       { value: 'round', label: 'Round', title: 'Follows the gears all the way round' },
       { value: 'flat', label: 'Flat base', title: 'Straight sides down to a flat bottom it can stand on' },
     ], box.base === null ? 'round' : 'flat', (value) => set('box', { base: value === 'flat' ? 10 : null }), {
-      info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at. Drag a gear to swing it round.',
+      info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at.',
     }) : null,
     more && box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
       min: 0, max: 1000, step: 5, unit: 'mm', key: 'box-base',
@@ -1308,7 +1379,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
       title: 'Where the gears have to sit',
         plain: [
           'The centre distance is not a choice. Two gears mesh when their pitch circles touch, so the shafts are exactly the sum of the pitch radii apart — and that follows from the module and the tooth counts alone.',
-          'That is why dragging a gear in this tool swings it around its parent rather than away from it, and why the exported DXF can be cut and bolted together without further arithmetic.',
+          'That is why the handle of a gear swings it round its neighbour and never away from it, and why the exported DXF can be cut and bolted together without further arithmetic.',
         ],
         formula: 'a = m · (z₁ + z₂) / 2      external\na = m · (z₂ − z₁) / 2      pinion inside a ring\n\nd  = m · z          pitch diameter\nd_b = d · cos α     base circle, where the involute starts',
         worked: [

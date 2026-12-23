@@ -14,7 +14,7 @@
  * said enough yet" rather than quietly inventing a number.
  */
 
-import { gearGeometry, centreDistance, meshProblems, DEG } from './gearmath.js';
+import { gearGeometry, centreDistance, meshProblems, grooveOf, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
 import { createService, migrateService } from './service.js';
 import { MATERIALS, FACTORS, migrateFactors } from './strength.js';
@@ -84,7 +84,13 @@ export const LINKS = {
 export const TOOTH_CUTS = {
   spur: { id: 'spur', label: 'Straight', hint: 'Teeth parallel to the shaft. Simple to make, no sideways push, and the noisiest.' },
   helical: { id: 'helical', label: 'Helical', hint: 'Slanted teeth slide into mesh gradually, so they run quieter and carry more — but they push the shaft sideways.' },
-  double: { id: 'double', label: 'Double helical', hint: 'Two helices, mirrored (a herringbone). The sideways pushes cancel out inside the gear.' },
+  double: { id: 'double', label: 'Double helical', hint: 'Two slants, mirrored. The sideways pushes cancel out inside the gear. With no gap between them it is called a herringbone.' },
+};
+/** What is between the two halves of a double helical gear. See `grooveOf` in js/gearmath.js. */
+export const GROOVES = {
+  none: { id: 'none', label: 'No gap', hint: 'The two halves meet in a point. That point is stiff and sharp, so it carries more than its share.' },
+  square: { id: 'square', label: 'Square', hint: 'A straight-sided groove down to the foot of the teeth. It gives a cutter room to run out and oil a way through. Printed lying flat, its upper edge hangs over nothing and needs support.' },
+  vee: { id: 'vee', label: 'V', hint: 'A groove with sloping sides, down to the foot of the teeth. The slope holds itself up while it is being printed.' },
 };
 export const DEFAULT_HELIX_DEG = 20;
 
@@ -192,18 +198,24 @@ export function gearSpec(model, node) {
     // The tooth is still one cutter-module tall, whatever the slant.
     haCoef: cos,
     hfCoef: 1.25 * cos,
+    ...(helix === 'double' && node.groove ? { groove: node.groove, grooveW: node.grooveW || 0 } : {}),
   };
 }
 
 export function geometryOf(model, node) {
   const spec = gearSpec(model, node);
   if (spec.sprocket) return spec;
-  const { mn, alphaN, xn, helix, betaDeg } = spec;
-  return { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg };
+  const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
+  return { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
 }
 
 export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : null) ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
+/** The width of tooth that carries the load: all of it, less any groove round the middle. */
+export const faceOf = (model, node) => {
+  const width = widthOf(model, node);
+  return width - (node.groove ? grooveOf(geometryOf(model, node), width)?.lost ?? 0 : 0);
+};
 export const materialIdOf = (model, node) => node.material ?? model.defaults.material ?? 'steel';
 
 /** The gear a shaft is named after: the first one hung on it. */
@@ -327,7 +339,7 @@ export function meshGroup(model, id, links = ['mesh', 'internal', 'belt']) {
 }
 
 /** The parts of a tooth that everything meshing with it must share. */
-const SHARED = ['m', 'alphaDeg', 'helix', 'betaDeg'];
+const SHARED = ['m', 'alphaDeg', 'helix', 'betaDeg', 'groove', 'grooveW'];
 
 /** Change a shared tooth value on a gear and everything it meshes with. */
 export function setGroup(model, id, patch) {
@@ -340,8 +352,8 @@ export function setGroup(model, id, patch) {
 }
 
 const parentCut = (model, id) => {
-  const { helix, betaDeg } = nodeById(model, id) || {};
-  return helix ? { helix, ...(betaDeg ? { betaDeg } : {}) } : {};
+  const { helix, betaDeg, groove, grooveW } = nodeById(model, id) || {};
+  return helix ? { helix, ...(betaDeg ? { betaDeg } : {}), ...(groove ? { groove } : {}), ...(grooveW ? { grooveW } : {}) } : {};
 };
 
 /** After a gear is hung on another by its teeth, give it that gear's teeth. */
@@ -958,6 +970,7 @@ export function migrateTrain(incoming) {
         attach: PLANET_ATTACH[raw.attach] ? raw.attach : 'none',
         angle: Number(raw.angle) || 0,
         ...(Number(raw.m) ? { m: Number(raw.m) } : {}),
+        ...(raw.locked === true ? { locked: true } : {}),
       });
       continue;
     }
@@ -976,7 +989,10 @@ export function migrateTrain(incoming) {
       ...(MATERIALS[raw.material] ? { material: raw.material } : {}),
       ...(raw.helix !== 'spur' && TOOTH_CUTS[raw.helix] ? { helix: raw.helix } : {}),
       ...(positive(raw.betaDeg) ? { betaDeg: Math.min(45, positive(raw.betaDeg)) } : {}),
+      ...(raw.groove !== 'none' && GROOVES[raw.groove] ? { groove: raw.groove } : {}),
+      ...(positive(raw.grooveW) ? { grooveW: positive(raw.grooveW) } : {}),
       ...(raw.side === 'below' ? { side: 'below' } : {}),
+      ...(raw.locked === true ? { locked: true } : {}),
       ...(CHAINS[raw.chain] ? { chain: raw.chain } : {}),
       ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
       ...(BORE_TYPES[raw.fix?.type] ? {

@@ -204,7 +204,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
   for (const b of shaft.bearings) parts.push({ kind: 'bearing', side: b.side, z0: b.z0, z1: b.z1, d: seat, D: shaft.bearing.D, B: shaft.bearing.B });
   own.forEach((gear, i) => {
-    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held });
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null });
     const next = own[i + 1];
     if (next && next.z0 - gear.z1 > 0.5) {
       parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: body, D: half(body * 1.3 + 1) });
@@ -260,6 +260,26 @@ export function partLabel(part) {
     case 'screw': return 'End screw and washer';
     case 'stop': return `End stop Ø${size(part.D)}, part of the shaft`;
     default: return part.kind;
+  }
+}
+
+/** A name for one thing on a shaft that survives a change to the others. */
+export const partKey = (part) => part.id ?? `${part.kind}:${part.side ?? part.n}`;
+export const PART_NAME = { bearing: 'Bearing', spacer: 'Spacer', collar: 'Collar', ring: 'Snap ring', screw: 'End screw', stop: 'End stop' };
+
+/** What a part is for, for somebody pointing at it and asking. */
+export function partNote(part, { fixed = null, alone = false } = {}) {
+  switch (part.kind) {
+    case 'bearing': return alone ? 'Lets the shaft turn in the wall. It is the only one, so it holds the shaft by itself.'
+      : part.side === fixed ? 'Lets the shaft turn in the wall. This one is held on both sides, so it decides where the shaft sits and takes any push along it.'
+        : 'Lets the shaft turn in the wall. This one may slide a little in its hole, so the shaft can grow as it warms up.';
+    case 'gear': return part.held ? 'It slides on over the shaft until it meets what is next to it.' : 'It turns with the shaft.';
+    case 'spacer': return 'A loose tube that keeps two gears the right distance apart.';
+    case 'collar': return 'A ring that slides on against the gear and is held by a grub screw. It keeps the gear from sliding back off.';
+    case 'ring': return 'Also called a circlip. It springs open, slides along the shaft and drops into a groove. It keeps the gear from sliding back off.';
+    case 'screw': return 'There is no bearing at this end, so a washer and a screw in the end of the shaft keep the gear on.';
+    case 'stop': return 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.';
+    default: return '';
   }
 }
 
