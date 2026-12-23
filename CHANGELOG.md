@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.14.0
+
+**Servos.** A micro servo (9 g) and a standard one are now in the list of motors. A servo turns to
+an angle and back by itself, so a rack needs no missing teeth and no switch at its ends. Say how far
+it turns, or say how far the rack has to go: the other one follows.
+
+**Its arm lies in the gear.** The gear gets a hollow in the shape of the plastic arm that comes with
+the servo: two arms, four, or round. The wall gets an opening for its case and holes for its ears, and
+the box puts the gear just where the arm is. In 3D, the DXF and STL files, the parts list and the
+report, with the steps to put it together. Arms are different for every make, so measure yours: every
+size can be changed.
+
+There is an example of it, *Servo rack*.
+
+**Also right now:** in a shrink-wrapped box with gears at different depths, some shafts stopped
+where there was no wall. Now every shaft reaches the wall, as the 3D file always had it.
+
 ## 2.13.0
 
 **What runs into something turns red.** Face on, from above and in 3D, on the Gear train, Shafts and

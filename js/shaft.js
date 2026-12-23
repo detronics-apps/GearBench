@@ -339,7 +339,7 @@ const mm = (value) => `${Number(value.toFixed(1))} mm`;
 export const slipText = (grip, torque, corners) => `the ${corners ? 'corners' : 'flat side'} of the shaft would wear the hole in ${grip.name} round. It can pass on about ${Number(grip.torque.toPrecision(2))} N·m and the shaft carries ${Number(torque.toPrecision(3))}.`;
 
 export const STEP_NAME = {
-  motor: 'Shaft of the motor', flat: 'Seat with a flat side',
+  motor: 'Shaft it came with', arm: 'Middle of the arm', flat: 'Seat with a flat side',
   end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', wall: 'Part in the wall', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
 };
 
@@ -365,6 +365,7 @@ export function partLabel(part) {
     case 'bearing': return `${part.bush ? 'Brass bush' : 'Bearing'} ${size(part.d)} × ${size(part.D)} × ${size(part.B)}`;
     case 'gear': return part.name;
     case 'motor': return part.motor.name;
+    case 'arm': return 'Arm of the servo';
     case 'spacer': return `Spacer ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
     case 'collar': return `Collar ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
     case 'ring': return `Snap ring for ${size(part.d)} mm`;
@@ -376,7 +377,7 @@ export function partLabel(part) {
 
 /** A name for one thing on a shaft that survives a change to the others. */
 export const partKey = (part) => part.id ?? `${part.kind}:${part.side ?? part.n}`;
-export const PART_NAME = { bearing: 'Bearing', bush: 'Bush', nut: 'Nut', spacer: 'Spacer', collar: 'Collar', ring: 'Snap ring', screw: 'End screw', stop: 'End stop', motor: 'Motor' };
+export const PART_NAME = { bearing: 'Bearing', bush: 'Bush', nut: 'Nut', spacer: 'Spacer', collar: 'Collar', ring: 'Snap ring', screw: 'End screw', stop: 'End stop', motor: 'Motor', arm: 'Arm' };
 
 /** What a part is for, for somebody pointing at it and asking. */
 export function partNote(part, { fixed = null, alone = false } = {}) {
@@ -388,7 +389,8 @@ export function partNote(part, { fixed = null, alone = false } = {}) {
       : part.side === fixed ? 'Lets the shaft turn in the wall. This one is held on both sides, so it decides where the shaft sits and takes any push along it.'
         : 'Lets the shaft turn in the wall. This one may slide a little in its hole, so the shaft can grow as it warms up.';
     case 'gear': return part.loose ? 'It slides on like the others, but it is not fixed to the shaft: it turns freely, on a bush.' : part.held ? 'It slides on over the shaft until it meets what is next to it.' : 'It turns with the shaft.';
-    case 'motor': return 'It has bearings of its own, so this shaft needs none in the box. Everything on it hangs on the motor, so keep the gears close to it.';
+    case 'arm': return 'The flat piece of plastic that comes with a servo, also called the horn. It sits in a hollow in the gear and turns it. A screw in the middle holds it on the servo.';
+    case 'motor': return part.motor.servo ? 'It turns to an angle and waits there. It has bearings of its own, and the gear hangs on them, so this shaft needs none in the box.' : 'It has bearings of its own, so this shaft needs none in the box. Everything on it hangs on the motor, so keep the gears close to it.';
     case 'spacer': return 'A loose tube that keeps two gears the right distance apart.';
     case 'collar': return 'A ring that slides on against the gear and is held by a grub screw. It keeps the gear from sliding back off.';
     case 'ring': return 'Also called a circlip. It springs open, slides along the shaft and drops into a groove. It keeps the gear from sliding back off.';

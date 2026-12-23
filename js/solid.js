@@ -222,7 +222,9 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, features = [
 
   const root = nearest(outline);
   const hole = bore && farthest(bore) < root * 0.98 ? tidy(bore) : null;
-  if (features.length) return sided(skin, { ends, under, root, hole, width, features, fine }, geometry);
+  // The hollow for the arm of a servo goes in from one side, and stops.
+  const pocket = hole && bore.pocket && bore.pocket.depth < width - 0.2 && farthest(bore.pocket.loop) < root * 0.98 && nearest(bore.pocket.loop) > farthest(hole) + 0.05 ? { ...bore.pocket, loop: tidy(bore.pocket.loop) } : null;
+  if (features.length || pocket) return sided(skin, { ends, under, root, hole, pocket, width, features, fine }, geometry);
   const middle = hole ? (root + farthest(hole)) / 2 : root * 0.6;
   for (const [layer, up] of ends) {
     const round = under(layer, middle);
@@ -242,8 +244,8 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, features = [
  * for a pin. Anything that would run into something else is left out, because then
  * there is no such solid.
  */
-function sided(skin, { ends, under, root, hole, width, features, fine }, geometry) {
-  const room = { inner: hole ? farthest(hole) : 0, outer: root * 0.985, m: geometry.m, depth: 0 };
+function sided(skin, { ends, under, root, hole, pocket = null, width, features, fine }, geometry) {
+  const room = { inner: pocket ? farthest(pocket.loop) : hole ? farthest(hole) : 0, outer: root * 0.985, m: geometry.m, depth: 0 };
   const good = features.reduce((list, f) => (possible(f, room, list) ? [...list, f] : list), []);
   const reach = good.reduce((r, f) => Math.max(r, f.r + f.d / 2), room.inner);
   const rim = circleLoop((root + Math.max(reach, root * 0.5)) / 2, 128);
@@ -256,14 +258,22 @@ function sided(skin, { ends, under, root, hole, width, features, fine }, geometr
     skin.strip(layer, round, up);
     skin.zip(round, lift(rim, z), up);
     const here = rounds.filter((f) => f.kind === 'hole' || (f.side === 'bottom') === up);
-    skin.face(lift(rim, z), [...(hole ? [hole] : []), ...here.flatMap((f) => f.loops)].map((loop) => lift(loop, z)), up);
+    const middle = pocket && (pocket.side === 'bottom') === up ? pocket.loop : hole;
+    skin.face(lift(rim, z), [...(middle ? [middle] : []), ...here.flatMap((f) => f.loops)].map((loop) => lift(loop, z)), up);
+    if (pocket && middle === pocket.loop) {
+      const floor = up ? z - pocket.depth : z + pocket.depth;
+      skin.wall(lift(pocket.loop, Math.min(z, floor)), lift(pocket.loop, Math.max(z, floor)), true);
+      skin.face(lift(pocket.loop, floor), [lift(hole, floor)], up);
+    }
     for (const f of here.filter((x) => x.kind === 'pin')) for (const loop of f.loops) {
       const end = up ? z + f.height : z - f.height;
       skin.wall(lift(loop, Math.min(z, end)), lift(loop, Math.max(z, end)));
       skin.face(lift(loop, end), [], up);
     }
   }
-  for (const loop of [...(hole ? [hole] : []), ...rounds.filter((f) => f.kind === 'hole').flatMap((f) => f.loops)]) skin.wall(lift(loop, 0), lift(loop, width), true);
+  for (const loop of rounds.filter((f) => f.kind === 'hole').flatMap((f) => f.loops)) skin.wall(lift(loop, 0), lift(loop, width), true);
+  const [low, high] = [pocket?.side === 'top' ? pocket.depth : 0, pocket?.side === 'bottom' ? width - pocket.depth : width];
+  if (hole) skin.wall(lift(hole, low), lift(hole, high), true);
   return skin.out;
 }
 
@@ -458,8 +468,10 @@ export function bandSolid(points, a, b, { thick, width }) {
 
 /** The holes in an end wall for the bearings and shafts, and for whatever else goes through it. */
 export function seatsOf(box, side, inner = tidy(box.side.inner[0])) {
-  const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }))
-    .concat((box.fixings ?? []).filter((h) => h.side === side));
+  // A servo needs no round hole. Its case goes through one with four corners, that comes with the holes for its screws.
+  const all = box.shafts.filter((s) => s.reach[side] && !s.motor?.servo).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }))
+    .concat((box.fixings ?? []).filter((h) => h.side === side && !h.loop));
+  const windows = (box.fixings ?? []).filter((h) => h.side === side && h.loop).map(({ loop }) => shrunk(loop, inner)).filter(Boolean);
   // A slot is a hole in many places at once.
   const places = (h) => (h.slot ? Array.from({ length: 9 }, (_, i) => ({ x: h.x + h.slot.dx * h.slot.travel * (i / 8 - 0.5), y: h.y + h.slot.dy * h.slot.travel * (i / 8 - 0.5) })) : [h]);
   const apart = (a, b) => Math.min(...places(a).flatMap((p) => places(b).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
@@ -468,10 +480,25 @@ export function seatsOf(box, side, inner = tidy(box.side.inner[0])) {
   return all.map((h) => {
     const edge = Math.min(...places(h).flatMap((at) => inner.map((p, i) => toSegment(at, p, inner[(i + 1) % inner.length]))));
     const next = Math.min(Infinity, ...all.filter((o) => o !== h).map((o) => (apart(o, h) * h.r) / (h.r + o.r)));
-    return { ...h, r: Math.min(h.r, edge - 0.3, next - 0.3) };
+    // The opening goes first: it is there or the servo does not fit at all.
+    const beside = Math.min(Infinity, ...windows.flatMap((loop) => places(h).map((at) => (insideOf(at, loop) ? 0 : awayFrom(at, loop)))));
+    return { ...h, r: Math.min(h.r, edge - 0.3, next - 0.3, beside - 0.3) };
   }).filter((h) => h.r > 0.3).map((h) => (!h.slot ? circleLoop(h.r, 48, h.x, h.y)
     : slotOutline({ z0: -h.slot.travel / 2 - h.r, z1: h.slot.travel / 2 + h.r, width: h.r * 2 }, 24)
-      .map(({ x, y }) => ({ x: h.x + x * h.slot.dx - y * h.slot.dy, y: h.y + x * h.slot.dy + y * h.slot.dx }))));
+      .map(({ x, y }) => ({ x: h.x + x * h.slot.dx - y * h.slot.dy, y: h.y + x * h.slot.dy + y * h.slot.dx })))).concat(windows);
+}
+
+const awayFrom = (p, loop) => Math.min(...loop.map((a, i) => toSegment(p, a, loop[(i + 1) % loop.length])));
+const insideOf = (p, loop) => loop.reduce((odd, a, i) => { const b = loop[(i + 1) % loop.length]; return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y) ? !odd : odd; }, false);
+/** An opening as big as fits in the wall, or none. One that does not fit is reported elsewhere. */
+function shrunk(loop, inner) {
+  const middle = { x: loop.reduce((sum, p) => sum + p.x, 0) / loop.length, y: loop.reduce((sum, p) => sum + p.y, 0) / loop.length };
+  for (let k = 1; k > 0.15; k -= 0.1) {
+    const now = loop.map((p) => ({ x: middle.x + (p.x - middle.x) * k, y: middle.y + (p.y - middle.y) * k }));
+    // Neither may have a corner in the other, or as good as.
+    if (now.every((p) => insideOf(p, inner) && awayFrom(p, inner) > 0.3) && inner.every((p) => !insideOf(p, now) && awayFrom(p, now) > 0.3)) return tidy(now);
+  }
+  return null;
 }
 
 /**

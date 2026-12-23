@@ -17,7 +17,7 @@
  */
 
 import { gearOutline } from './involute.js';
-import { boreOutline, resolveBore } from './bore.js';
+import { boreOutline, resolveBore, ARM_PLAY } from './bore.js';
 import { materialOf } from './strength.js';
 
 const TAU = Math.PI * 2;
@@ -70,7 +70,8 @@ export const spotsOf = ({ r, count, start = 0 }) => Array.from({ length: count }
 /** The flat of a gear: from its shaft hole, or the far end of a slot in it, out to the roots of the teeth. */
 export function roomOn(geometry, bore = null) {
   const hole = bore && bore.diameter > 0 ? resolveBore(bore) : null;
-  return { inner: hole ? hole.radius + hole.slotDepth : 0, outer: geometry.rf, m: geometry.m, depth: Math.abs(geometry.wholeDepth) };
+  // ponytail: a servo's arm takes a whole circle, also between its arms. Holes there would need the real shape.
+  return { inner: hole?.pocket ? hole.pocket.long / 2 + ARM_PLAY : hole ? hole.radius + hole.slotDepth : 0, outer: geometry.rf, m: geometry.m, depth: Math.abs(geometry.wholeDepth) };
 }
 
 /** The least metal to leave beside one. A hole weakens the gear; a pin only has to stand on something. */
@@ -241,7 +242,9 @@ const areaOf = (loop) => Math.abs(loop.reduce((sum, p, i) => {
 
 /** About how many grams a gear is. Flanges and grooves are left out. */
 export function gramsOf(geometry, { width, bore = null, features = [], material }) {
-  const flat = areaOf(gearOutline(geometry, { flankSteps: 6, tipSteps: 2, rootSteps: 3 })) - (bore && bore.diameter > 0 ? areaOf(boreOutline(bore)) : 0);
+  const hole = bore && bore.diameter > 0 ? boreOutline(bore) : null;
+  const flat = areaOf(gearOutline(geometry, { flankSteps: 6, tipSteps: 2, rootSteps: 3 })) - (hole ? areaOf(hole) : 0);
+  const hollow = hole?.pocket ? (areaOf(hole.pocket.loop) - areaOf(hole)) * hole.pocket.depth : 0;
   const round = features.reduce((sum, f) => sum + (f.kind === 'pin' ? f.height : -width) * f.count * Math.PI * (f.d / 2) ** 2, 0);
-  return ((flat * width + round) / 1000) * materialOf(material).density;
+  return ((flat * width - hollow + round) / 1000) * materialOf(material).density;
 }

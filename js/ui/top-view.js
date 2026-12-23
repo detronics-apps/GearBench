@@ -168,10 +168,12 @@ export function buildTopView(model, layout, box, {
     }));
     if (!asMade) for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
     for (const part of motorsOn(shaft)) {
+      // The ears of a servo are wider than its case.
+      const { servo } = shaft.motor;
       const [left, right] = [Math.min, Math.max].map((most) => px(shaft.x + most(...shaft.motor.face.map((p) => p.x))));
       const [y, tall] = [pz(part.z0), (part.z1 - part.z0) * scale];
       const hit = isRed(red, `motor ${shaft.id}`);
-      holder.appendChild(svg('rect', { x: left.toFixed(1), y: y.toFixed(1), width: (right - left).toFixed(1), height: tall.toFixed(1), rx: 2, fill: hit ? RED : 'var(--border-strong)', stroke: hit ? 'var(--danger)' : selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': selected ? 1.6 : 1 }));
+      for (const [face, z0, z1] of servo ? [[servo.case, part.z0, part.z1], [shaft.motor.face, part.ears.z0, part.ears.z1]] : [[shaft.motor.face, part.z0, part.z1]]) holder.appendChild(svg('rect', { x: px(shaft.x + Math.min(...face.map((p) => p.x))).toFixed(1), y: pz(z0).toFixed(1), width: ((Math.max(...face.map((p) => p.x)) - Math.min(...face.map((p) => p.x))) * scale).toFixed(1), height: ((z1 - z0) * scale).toFixed(1), rx: 2, fill: hit ? RED : 'var(--border-strong)', stroke: hit ? 'var(--danger)' : selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': selected ? 1.6 : 1 }));
       if (!small && showLabels && tall > 16) names.push(svg('text', {
         x: (left + right) / 2, y: y + tall / 2 + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600', fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
       }, shaft.motor.type === 'own' ? 'Motor' : shaft.motor.label));

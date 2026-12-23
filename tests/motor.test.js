@@ -97,7 +97,8 @@ test('every solid is closed, for every motor, wall and shape, and the wall loses
     const plate = parts.find((p) => p.name === (exit === 'top' ? 'Lid' : 'Box'));
     // The same box with a hole for the shaft alone.
     const bare = assemblyOf(model, layout, { ...box, fixings: [] }).find((p) => p.name === plate.name);
-    near(volumeOf(bare.build()) - volumeOf(plate.build()), motor.spots.length * Math.PI * (motor.screw.hole / 2) ** 2 * wall, motor.spots.length * wall * 0.4, what);
+    const opening = motor.servo ? (motor.servo.caseLong + 0.4) * (motor.servo.caseWide + 0.4) : 0;
+    near(volumeOf(bare.build()) - volumeOf(plate.build()), (opening + motor.spots.length * Math.PI * (motor.screw.hole / 2) ** 2) * wall, motor.spots.length * wall * 0.4, what);
   }
 });
 

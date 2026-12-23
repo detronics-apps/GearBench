@@ -4,13 +4,15 @@
  * It sits flat against the outside, on the side the drive comes in. A ring round its shaft,
  * the pilot, drops into a hole in the wall and lines it up; the screws only hold it there.
  * So that shaft needs no bearings in the box. The motor has its own, and to the gears it is
- * a shaft held at one end, at the motor's face.
+ * a shaft held at one end, at the motor's face. A servo is held in another way, and has a
+ * module of its own: js/servo.js.
  */
 
 import { flatTorque, gearOnShaft, slipText } from './shaft.js';
 import { resolveBore } from './bore.js';
 import { screwOf, LENGTHS } from './mount.js';
 import { rimRadius } from './involute.js';
+import { SERVOS, servoFrom, servoOf, layServo } from './servo.js';
 
 const TAU = Math.PI * 2;
 const corners = (side) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => ({ x: (x * side) / 2, y: (y * side) / 2 }));
@@ -35,8 +37,12 @@ export const MOTORS = Object.freeze({
   // Pololu 25D and 37D. How strong they are depends on the gears inside, so that is on their own page.
   gear25: { label: 'Geared motor, 25 mm', round: 25, spots: [{ x: 8.5, y: 0 }, { x: -8.5, y: 0 }], screw: 3, deep: 6, pilot: 7, high: 2.5, d: 4, long: 12.5, flat: 3.5, body: 52, holds: null },
   gear37: { label: 'Geared motor, 37 mm', round: 36.8, middle: { x: 0, y: 7 }, spots: round(15.5, 6, { x: 0, y: 7 }), screw: 3, deep: 3, pilot: 12, high: 6, d: 6, long: 22, flat: 5.4, body: 55, holds: null },
+  ...SERVOS,
   own: { label: 'Another motor', pilot: 22, high: 2, circle: 44, count: 4, screw: 3, d: 5, long: 24, flat: 0, body: 40, holds: null },
 });
+const isServo = (type) => Object.hasOwn(SERVOS, type);
+/** What to call it in a sentence. */
+export const wordFor = (motor) => (motor?.servo ? 'servo' : 'motor');
 /** Room round the pilot, so a printed hole still takes it. */
 const PILOT_PLAY = 0.4;
 
@@ -50,7 +56,8 @@ export function motorFrom(raw, { within }) {
   return {
     type: raw.type,
     ...(within(raw.turn, -360, 360, 0) ? { turn: within(raw.turn, -360, 360, 0) } : {}),
-    ...Object.fromEntries(Object.entries(LIMITS).filter(([key]) => own || !['pilot', 'circle'].includes(key))
+    ...(isServo(raw.type) ? servoFrom(raw, { within }) : {}),
+    ...Object.fromEntries(Object.entries(isServo(raw.type) ? {} : LIMITS).filter(([key]) => own || !['pilot', 'circle'].includes(key))
       .map(([key, [low, high]]) => [key, within(raw[key], low, high, null)]).filter(([, value]) => value !== null)),
     ...(own && raw.count !== undefined ? { count: Math.round(within(raw.count, 1, 12, 4)) } : {}),
     ...(own && raw.screw !== undefined ? { screw: screwOf(within(raw.screw, 2, 10, 3)).d } : {}),
@@ -61,6 +68,7 @@ export function motorFrom(raw, { within }) {
 export function motorOf(setting) {
   const base = setting && Object.hasOwn(MOTORS, setting.type) ? MOTORS[setting.type] : null;
   if (!base) return null;
+  if (isServo(setting.type)) return servoOf(setting);
   const own = setting.type === 'own';
   const pick = (key) => setting[key] ?? base[key];
   const d = pick('d');
@@ -94,13 +102,19 @@ export function motorScrews(motor, wall) {
   const length = LENGTHS.filter((l) => l <= most + 1e-9).at(-1) ?? null;
   return { ...screw, count: spots.length, length: length && length - wall >= Math.min(deep, screw.d) / 2 - 1e-9 ? length : null, through: deep === null, most };
 }
-export const screwText = (s, wall) => (s.through ? `M${s.d} bolts with a nut, long enough for the ${mm(wall)} wall, the motor's flange and the nut`
+export const screwText = (s, wall) => (s.through ? `M${s.d} bolts with a nut, long enough for the ${mm(wall)} wall, what they hold and the nut`
   : s.length ? `M${s.d} × ${s.length} mm` : `M${s.d} screws of at most ${mm(s.most)}`);
 
 export const noScrew = (most) => `no standard screw is the right length for the motor. It has to be a little under ${mm(most)}. Put washers under the heads of a longer one, or change the wall a little.`;
 
 /** The first thing to do with a motor that goes on a wall. */
 export const HOLD = 'Hold the motor against the outside of the wall, with the rim round its shaft in the big hole.';
+
+/** What the wall needs for it, round its shaft: round holes, and for a servo the opening its case goes through. */
+export const cutsFor = (motor) => ({
+  rounds: [...(motor.servo ? [] : [{ x: 0, y: 0, r: motor.hole / 2 }]), ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))],
+  loops: motor.servo ? [motor.servo.window] : [],
+});
 
 /**
  * The room the screws need on the inside of the wall, less the gap that comes round it anyway.
@@ -114,6 +128,7 @@ export const motorRoom = ({ spots, screw, middle }, clearance) => ({
 /** The motor's shaft with what is on it, in the form js/shaft.js gives any other. */
 export function layMotor(shaft, gears, { wall, clearance, open = false }) {
   const { motor, name } = shaft;
+  if (motor.servo) return layServo(shaft, gears, { open });
   const own = [...gears].sort((a, b) => a.z0 - b.z0);
   const { side } = motor;
   const down = side === 'bottom';
@@ -196,32 +211,41 @@ export function motorProblems({ shafts, gears, open, wall, clearance, outer, sta
   for (const [i, shaft] of seen.entries()) {
     const { motor, name } = shaft;
     const own = `motor ${shaft.id}`;
+    const it = wordFor(motor);
+    // A servo stands further from its gear, so that the arm on it is just inside that.
+    const gap = motor.servo ? shaft.design.near - wall : clearance;
     const say = (level, text, ...others) => out.push({ level, text: `${name}: ${text}`, hits: level === 'info' ? [] : [own, ...others] });
-    if (open) { say('info', 'there is no box round the gears, so nothing holds the motor.'); continue; }
+    if (open) { say('info', `there is no box round the gears, so nothing holds the ${it}.`); continue; }
     const from = (p) => ({ x: p.x - shaft.x, y: p.y - shaft.y });
     const low = shaft.y + Math.min(...motor.face.map((p) => p.y));
     const floor = mount?.feet?.floor ?? (stands ? outer.y0 : null);
-    if (floor !== null && low < floor - 0.05) say('warn', `the motor hangs ${mm(floor - low)} below the bottom of the box, so the box does not stand flat. Turn the motor, make the base higher, or move the gear up.`);
-    if (clearance < motor.screw.d + 0.5) say('warn', `the heads of the motor's screws are ${mm(motor.screw.d)} high and the gap beside the gears is ${mm(clearance)}, so the gears would rub on them. Leave more gap, or use screws with a flat head.`);
+    if (floor !== null && low < floor - 0.05) say('warn', `the ${it} hangs ${mm(floor - low)} below the bottom of the box, so the box does not stand flat. Turn the ${it}, make the base higher, or move the gear up.`);
+    if (gap < motor.screw.d + 0.5) say('warn', `the heads of the ${it}'s screws are ${mm(motor.screw.d)} high and the gap beside the gears is ${mm(Math.max(0, gap))}, so the gears would rub on them. Leave more gap, or use screws with a flat head.`);
+    const cuts = cutsFor(motor);
+    // The case of a servo comes through the wall, further than the motors that lie against it.
+    for (const other of motor.servo ? gears.filter((g) => !shaft.gearIds.includes(g.id)) : []) {
+      const off = motor.side === 'bottom' ? outer.z1 - other.z1 : other.z0 - outer.z0;
+      if (off < motor.high + 0.3 && besideMotor({ face: motor.servo.case }, from(other)) < other.r) say('warn', `the case of the servo comes ${mm(motor.high - wall)} into the box and runs into ${other.node.name || other.id}. Turn the servo, or put it on the other side.`, other.id);
+    }
     for (const other of shafts.filter((s) => s !== shaft && s.reach[motor.side])) {
       const second = other.motor && other.motor.side === motor.side ? other.motor : null;
       const away = besideMotor(motor, from(other));
       if (second) {
-        if (seen.indexOf(other) > i && second.face.some((p) => besideMotor(motor, from({ x: other.x + p.x, y: other.y + p.y })) < 1e-9)) say('warn', `this motor and the one on ${other.name} are in each other's way. Put one of them on the other side.`, `motor ${other.id}`);
-      } else if (['both', motor.side].includes(other.exit) && away < other.d / 2) say('warn', `the shaft of ${other.name} comes out right where the motor is. Send one of them out of the other side.`, `shaft ${other.id}`);
-      else if (Math.min(...[{ x: 0, y: 0, r: motor.hole / 2 }, ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))].map((h) => Math.hypot(from(other).x - h.x, from(other).y - h.y) - h.r)) < (other.bearing?.D ?? other.d) / 2 + 1) {
-        say('warn', `a hole for the motor runs into the one for the shaft of ${other.name}. Turn the motor, put it on the other side, or use bigger gears.`, `shaft ${other.id}`);
+        if (seen.indexOf(other) > i && second.face.some((p) => besideMotor(motor, from({ x: other.x + p.x, y: other.y + p.y })) < 1e-9)) say('warn', `this ${it} and the ${second.servo || motor.servo ? 'motor' : 'one'} on ${other.name} are in each other's way. Put one of them on the other side.`, `motor ${other.id}`);
+      } else if (['both', motor.side].includes(other.exit) && away < other.d / 2) say('warn', `the shaft of ${other.name} comes out right where the ${it} is. Send one of them out of the other side.`, `shaft ${other.id}`);
+      else if (Math.min(...cuts.rounds.map((h) => Math.hypot(from(other).x - h.x, from(other).y - h.y) - h.r), ...cuts.loops.map((face) => besideMotor({ face }, from(other)))) < (other.bearing?.D ?? other.d) / 2 + 1) {
+        say('warn', `a hole for the ${it} runs into the one for the shaft of ${other.name}. Turn the ${it}, put it on the other side, or use bigger gears.`, `shaft ${other.id}`);
       }
     }
-    if (motor.side === 'top' && mount?.screws?.spots.some((p) => besideMotor(motor, from(p)) < mount.screws.head / 2)) say('warn', 'the motor covers a screw of the lid. Turn the motor, or put it on the other side.', 'box');
+    if (motor.side === 'top' && mount?.screws?.spots.some((p) => besideMotor(motor, from(p)) < mount.screws.head / 2)) say('warn', `the ${it} covers a screw of the lid. Turn the ${it}, or put it on the other side.`, 'box');
     // The ring of a planetary set that is held stands against this wall.
     const ring = gears.find((g) => g.internal && g.tube && Math.hypot(g.x - shaft.x, g.y - shaft.y) < 1e-6 && (motor.side === 'bottom' ? g.tube.z1 > outer.z1 - wall - 1e-3 : g.tube.z0 < outer.z0 + wall + 1e-3));
     if (ring && !ring.screws?.both && !ring.misfit) {
       const [near, far] = [Math.min, Math.max].map((most) => most(...motor.spots.map((p) => Math.hypot(p.x, p.y))));
       if (far + motor.screw.head / 2 > (ring.geometry.reach ?? ring.geometry.ra) && near - motor.screw.head / 2 < rimRadius(ring.geometry)) {
-        say('warn', `the screws of the motor come out where ${ring.node.name || ring.id} stands against the wall. Give the ring holes that match the motor, and they go through both.`, ring.id);
+        say('warn', `the screws of the ${it} come out where ${ring.node.name || ring.id} stands against the wall. Give the ring holes that match the ${it}, and they go through both.`, ring.id);
       } else if (ring.screws && Math.min(...ring.screws.spots.map((p) => besideMotor(motor, p))) < ring.screws.washer / 2) {
-        say('warn', `the motor covers the nuts of ${ring.node.name || ring.id}. Give the ring holes that match the motor, and the same screws hold both.`, ring.id);
+        say('warn', `the ${it} covers the nuts of ${ring.node.name || ring.id}. Give the ring holes that match the ${it}, and the same screws hold both.`, ring.id);
       }
     }
   }

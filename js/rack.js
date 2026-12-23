@@ -14,9 +14,10 @@
  * the pinion. Drawn on its own its teeth point up, so there x is `s` and y is -`n`.
  */
 
-import { nodeById, geometryOf, turnsWith, widthOf, missesTeeth } from './train.js';
+import { nodeById, geometryOf, turnsWith, widthOf, missesTeeth, shaftIdOf, updateShaft, solveTrain } from './train.js';
 import { swungBy } from './halves.js';
 import { screwOf, rimOf } from './mount.js';
+import { motorOf } from './motor.js';
 import { rpmToRadPerSecond } from './phase.js';
 
 const DEG = Math.PI / 180;
@@ -153,10 +154,50 @@ export const opening = (place, play = SLIDE) => corners(place.at, place.reach + 
 /* ------------------------------------------------------- back and forth -- */
 
 /**
+ * The servo that turns a train, if that is what turns it: the gear it is on, the shaft of
+ * that, and how many degrees it goes from one end to the other.
+ */
+export function servoOn(model) {
+  for (const id of Object.keys(model.drives ?? {})) {
+    const shaftId = shaftIdOf(model, id);
+    const servo = motorOf(model.shafts?.[shaftId]?.motor)?.servo;
+    if (servo) return { id, shaftId, angle: servo.angle };
+  }
+  return null;
+}
+
+/** How far a rack goes for every degree of the servo. Nothing if it does not move, or is moved in another way. */
+function perDegree(model, rack, servo) {
+  const speeds = swungBy(model).has(rack.parent) ? {} : solveTrain(model).speeds;
+  const ratio = Math.abs(speeds[rack.parent] / speeds[servo.id]);
+  return Number.isFinite(ratio) && ratio > 1e-9 ? (ratio * rackSpec(model, rack).perTurn) / 360 : null;
+}
+
+/** After every edit: with a servo a rack goes exactly as far as that moves it. */
+export function settleServo(model) {
+  const servo = model.racks?.length ? servoOn(model) : null;
+  if (!servo) return model;
+  return racksOf(model).reduce((next, rack) => {
+    const per = perDegree(next, rack, servo);
+    const travel = per && Math.max(TRAVEL[0], Math.min(TRAVEL[1], Math.round(per * servo.angle * 1000) / 1000));
+    return !per || (!rack.teeth && Math.abs(rack.travel - travel) < 1e-3) ? next : updateRack(next, rack.id, { travel });
+  }, model);
+}
+
+/** The same the other way round: let the servo turn as far as this rack has to go. */
+export function setServoTravel(model, rack, travel) {
+  const servo = servoOn(model);
+  const per = servo && perDegree(model, rack, servo);
+  if (!per) return model;
+  const { motor } = model.shafts[servo.shaftId];
+  return updateShaft(model, servo.shaftId, { motor: { ...motor, angle: Math.max(5, Math.min(3600, Math.round((travel / per) * 1000) / 1000)) } });
+}
+
+/**
  * How long a stroke is. The whole train turns round when the first rack is at its
- * end, so the shortest one counts.
+ * end, so the shortest one counts. A servo turns round when it is at its own end.
  *
- * @returns {null|{full:number, seconds:number, limit:string, racks:Array}} `full` is
+ * @returns {null|{full:number, seconds:number, limit:string|null, racks:Array, servo:object|null}} `full` is
  *          the time it would take at full speed; `seconds` has the slowing down in it.
  */
 export function strokeOf(model, speeds) {
@@ -169,10 +210,14 @@ export function strokeOf(model, speeds) {
     return { id: rack.id, name, parent: rack.parent, travel, perTurn, speed, full: speed > 1e-9 ? travel / speed : Infinity };
   });
   const limit = racks.reduce((least, r) => (r.full < (least?.full ?? Infinity) ? r : least), null);
-  if (!limit) return null;
+  const servo = servoOn(model);
+  const rpm = servo ? Math.abs(speeds?.[servo.id] ?? 0) : 0;
+  if (!limit && !(rpm > 1e-9)) return null;
+  // The teeth are worked out for the servo, so they end together. Only the very longest rack there can be may still be too short.
+  const full = Math.min(limit?.full ?? Infinity, rpm > 1e-9 ? servo.angle / (rpm * 6) : Infinity);
   return {
-    full: limit.full, seconds: limit.full * (1 + RAMP), limit: limit.id,
-    racks: racks.map((r) => ({ ...r, moves: r.speed * limit.full, turns: (r.speed * limit.full) / r.perTurn })),
+    full, seconds: full * (1 + RAMP), limit: limit?.id ?? null, servo: rpm > 1e-9 ? servo : null,
+    racks: racks.map((r) => ({ ...r, moves: r.speed * full, turns: (r.speed * full) / r.perTurn })),
   };
 }
 
@@ -269,7 +314,13 @@ export function rackProblems(model, layout, box, result) {
   }
 
   const stroke = strokeOf(model, result.speeds);
-  if (stroke) {
+  if (stroke?.servo) {
+    const { angle } = stroke.servo;
+    const going = stroke.racks.map((r) => `${r.name} ${round(r.moves)} mm`);
+    out.push({ level: 'info', text: `The servo turns ${round(angle)}° one way and the same back, and everything it moves goes along${going.length ? `: ${going.join(', ')}` : ''}. Something has to tell it where to go, such as a servo tester or a small computer. What it cannot do is keep going round.` });
+    if (stroke.full < (angle / (Math.abs(result.speeds[stroke.servo.id]) * 6)) * 0.999) out.push({ level: 'warn', rack: stroke.limit, text: `${stroke.racks.find((r) => r.id === stroke.limit).name} would have to be longer than ${TEETH[1]} teeth for the servo to turn that far. Let the servo turn less, or use a smaller gear for the rack.` });
+    if (swungBy(model).size) out.push({ level: 'warn', text: 'The gears with missing teeth need a motor that keeps turning one way, and a servo cannot. Use another motor, or give the gears all their teeth: a servo goes back and forth by itself.' });
+  } else if (stroke) {
     const short = stroke.racks.find((r) => r.id === stroke.limit);
     const cut = stroke.racks.filter((r) => r.moves < r.travel * 0.999);
     const input = result.bodies.find((b) => b.id === result.referenceId);

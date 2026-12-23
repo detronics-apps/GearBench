@@ -27,6 +27,7 @@ import { howOften } from './upkeep.js';
 import { BELTS } from './pulley.js';
 import { CHAINS } from './sprocket.js';
 import { strokeOf, turnsPerStroke, rackForces, SLIDE } from './rack.js';
+import { wordFor } from './motor.js';
 import { sealOf } from './split.js';
 import { wayOf, movesOf, moveOn, turnsPerMove, lineUp, teethText } from './halves.js';
 import { fmtNum, fmtRatio, fmtHours, fmtDirection } from './format.js';
@@ -131,6 +132,9 @@ function holeOf(spec) {
   return `Ø${mm(b.diameter)} mm${b.count ? `, with ${b.count > 1 ? 'two slots' : 'a slot'} ${mm(b.slotWidth)} mm wide and ${mm(b.slotDepth)} mm deep for ${b.count > 1 ? 'keys' : 'a key'}` : ''}`;
 }
 
+const hollowOf = ({ side, depth, shape, long, hub, tip }) => `${mm(depth)} mm deep, in the ${side} side. For an arm that is ${shape === 'round' ? `round, Ø${mm(long)} mm`
+  : `${mm(long)} mm from tip to tip${shape === 'four' ? ', both ways' : ''}, ${mm(hub)} mm round the middle and ${mm(tip)} mm wide at the tips`}, and 0.2 mm bigger than that all round`;
+
 const featureLine = (f) => `${labelOf(f)}${f.count > 1 || f.r ? `, ${mm(f.r)} mm from the middle` : ''}${f.kind === 'pin' && f.side ? `, on the ${f.side === 'top' ? 'top' : 'bottom'} side` : ''}`;
 
 function gearBlocks(work, sheet) {
@@ -174,6 +178,7 @@ function gearBlocks(work, sheet) {
     facts([
       ...what.filter(Boolean).map(([label, value]) => [label, String(value)]),
       sheet.bore ? ['Hole in the middle', holeOf(sheet.bore)] : null,
+      sheet.bore?.pocket ? ['Hollow for the arm of the servo', hollowOf(sheet.bore.pocket)] : null,
       isLoose(model, node) ? ['On its shaft', 'It turns freely'] : null,
       ...(member === 'carrier' ? [] : sheet.features).map((f) => [f.kind === 'pin' ? 'Pin in its side' : 'Holes in its side', featureLine(f)]),
       ['Material', material],
@@ -237,7 +242,7 @@ function rackBlocks(work, { rack, ids, names }) {
 function runsIn(shaft) {
   const b = shaft.bearing;
   if (!b) return shaft.floats ? 'Nothing. The planets hold it in the middle' : shaft.fast ? 'Nothing. It is fixed in the wall' : 'Nothing';
-  if (b.kind === 'motor') return 'The bearings of the motor';
+  if (b.kind === 'motor') return `The bearings of the ${wordFor(shaft.motor)}`;
   if (b.kind === 'slot') return 'A slot in each wall, clamped with a nut at each end';
   if (b.kind === 'bolt') return 'The walls, with a nut at each end';
   if (b.kind === 'press') return 'The walls, pressed in';
@@ -286,7 +291,7 @@ function gearboxBlocks(work) {
   const { split } = box;
   // What else is drilled in the walls, seen from the front like everything else.
   const through = box.open ? [] : [
-    ...box.shafts.filter((s) => s.motor).map(({ x, y, name, motor }) => ({ what: `Holes for the motor on ${name}`, side: motor.side, d: motor.screw.hole, spots: motor.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
+    ...box.shafts.filter((s) => s.motor).map(({ x, y, name, motor }) => ({ what: `Holes for the ${wordFor(motor)} on ${name}`, corners: motor.servo?.window.map((p) => ({ x: x + p.x, y: y + p.y })), side: motor.side, d: motor.screw.hole, spots: motor.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
     ...box.gears.filter((g) => g.screws?.side && !g.screws.both).map(({ x, y, node, screws: s }) => ({ what: `Holes for ${node.name}`, side: s.side, d: s.hole, spots: s.spots.map((p) => ({ x: x + p.x, y: y + p.y })) })),
   ];
   return [
@@ -309,13 +314,13 @@ function gearboxBlocks(work) {
     grid([['name', 'Shaft'], ['role', 'It is the'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ['hole', 'Hole in the wall, mm', 1]], box.shafts.map((s) => ({
       name: s.name, role: s.role === 'idler' && box.racks.some((r) => s.gearIds.includes(r.parent)) ? 'shaft for the racks' : s.role, x: mm(s.x - from.x), y: mm(s.y - from.y),
       rpm: s.still ? 'still' : Number.isFinite(s.rpm) ? fmtNum(s.rpm, 4) : '—', torque: s.torque === null ? '—' : fmtNum(s.torque, 3),
-      hole: s.motor ? `Ø${mm(s.motor.hole)}, ${s.motor.side}` : s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
+      hole: s.motor?.servo ? `${mm(s.motor.servo.caseLong + 0.4)} × ${mm(s.motor.servo.caseWide + 0.4)}, ${s.motor.side}` : s.motor ? `Ø${mm(s.motor.hole)}, ${s.motor.side}` : s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
     }))),
     text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.`),
-    ...through.flatMap(({ what, side, d, spots }) => [
+    ...through.flatMap(({ what, side, d, spots, corners = [] }) => [
       head(what),
-      text(`${spots.length} holes Ø${mm(d)} mm in the ${wallName(box, side)}.`),
-      grid([['nr', 'Hole'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1]], spots.map((s, i) => ({ nr: i + 1, x: mm(s.x - from.x), y: mm(s.y - from.y) }))),
+      text(`${spots.length} holes Ø${mm(d)} mm in the ${wallName(box, side)}${corners.length ? ', and an opening with four corners for its case' : ''}.`),
+      grid([['nr', 'Hole'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1]], [...spots.map((s, i) => ({ ...s, nr: i + 1 })), ...corners.map((s, i) => ({ ...s, nr: `Corner ${i + 1}` }))].map(({ nr, x, y }) => ({ nr, x: mm(x - from.x), y: mm(y - from.y) }))),
     ]),
     split ? head('Where the bolts and pins of the box go') : null,
     split ? text(`Along the split, from its ${Math.abs(split.line.dx) < 1e-9 ? 'lowest point' : 'left end'}, and back from the outside of the front wall. With a minus it is in front of that wall. Both halves get the same holes.`) : null,
@@ -365,35 +370,38 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
   const turns = Math.ceil(Math.abs(outputBody(model, result)?.ratio ?? 0));
   // Gears with missing teeth bring it back, or the motor does.
   const way = movesOf(model, layout, result.speeds).some((m) => m.swings && !m.error) ? wayOf(model) : null;
-  const stops = !!strokeOf(model, result.speeds);
+  const stroke = strokeOf(model, result.speeds);
+  const { servo } = stroke ?? {};
+  const [it, on] = [wordFor(motors[0]?.motor), servo ? 'arm' : 'shaft'];
   return [
     'Get everything on the parts list together. Take the sharp edges off what you made, and blow the chips and dust out.',
     ...pins.map((p) => `Lock ${partName(model, p.owner)} to ${partName(model, p.other)} with ${p.count > 1 ? `${p.count} pins` : 'a pin'} Ø${mm(p.d)} × ${mm(p.length)} mm (${stockOf(p).label.toLowerCase()}) as they go on their shaft.`),
     box.shafts.length > 1 ? 'Put every shaft together by itself first, as on its own page.' : 'Put the shaft together, as on its own page.',
     belts.length ? 'Put each belt round its pulleys now. It has no joint, so it has to go in together with their shafts.' : null,
-    below.length ? `Put the motor on the closed side of the box, with ${list(below.map((s) => s.name))} on its shaft, as on the page of that shaft. It sticks out, so stand the box on two blocks from here on.` : null,
-    flipped ? `Put the motor on the lid, with ${list(onLid.map((s) => s.name))} on its shaft, as on the page of that shaft. Lay the lid on two blocks with the motor hanging down between them. Build everything up on it from here.` : null,
+    below.length ? `Put the ${it} on the closed side of the box, with ${list(below.map((s) => s.name))} on its ${on}, as on the page of that shaft. It sticks out, so stand the box on two blocks from here on.` : null,
+    flipped ? `Put the ${it} on the lid, with ${list(onLid.map((s) => s.name))} on its ${on}, as on the page of that shaft. Lay the lid on two blocks with the ${it} hanging down between them. Build everything up on it from here.` : null,
     split ? `Lay the ${low} down with its flat face up, and put something under it so that it lies steady.` : flipped ? null : box.open ? 'Put the shafts in the frame that holds them, at the places in the table of shafts.' : 'Lay the box down on its closed side, with the open side up.',
     first.length ? `Slide ${list(first.map((r) => r.name))} in${through}, with the teeth to where the gear will be. ${first.length > 1 ? 'They have' : 'It has'} solid ends, so ${first.length > 1 ? 'they have' : 'it has'} to be there before the gears are.` : null,
     ...screwed.map((g) => `Screw ${g.node.name} to the ${wallName(box, g.screws.side)} with ${g.screws.count} screws M${g.screws.d}${g.screws.length ? ` × ${g.screws.length} mm` : g.screws.most ? ` of at most ${mm(g.screws.most)} mm` : ''}${g.screws.both ? `. They go through the wall and into the motor, so hold that against the outside, with the rim round its shaft in the big hole` : ', from the inside, with the nuts on the outside'}.`),
     held.length ? `Fix ${list(held.map((id) => partName(model, id)))} to the box so that ${held.length > 1 ? 'they cannot' : 'it cannot'} turn. This design does not say how: screws, a press fit or a printed key all do.` : null,
-    ...(split ? motors : []).map((s) => `Lay the motor in its place, flat against the outside of the ${low}, with the rim round its shaft in the half-round hole and ${s.name} on its shaft. Put in the screws that go through this half, from the inside with a short key.`),
+    ...(split ? motors : []).map((s) => (servo ? `Lay the servo in its place, with its case in the opening of the ${low}, its ears against the outside and ${s.name} on its arm. Put in the bolts that go through this half.` : `Lay the motor in its place, flat against the outside of the ${low}, with the rim round its shaft in the half-round hole and ${s.name} on its shaft. Put in the screws that go through this half, from the inside with a short key.`)),
     box.open || !loose.length ? null : loose.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time.' + (model.nodes.some((n) => ['mesh', 'internal'].includes(n.link) || n.kind === 'planetary') ? ' Turn them until the teeth drop in between each other.' : '') + ' Never force one.' : 'Lower the shaft in with its bearings.',
     sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
     chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
     above.length ? `Slide ${list(above.map((r) => r.name))} into the ${up}, teeth to where the gear will be. ${above.length > 1 ? 'They go' : 'It goes'} on together with it.` : null,
-    box.racks.length > above.length ? `${later.length ? `Slide ${list(later.map((r) => r.name))} in${through}, teeth to the gear, and turn` : 'Turn'} the input until ${box.racks.length > 1 ? 'all the racks are' : `${box.racks[0].name} is`} half-way.${box.racks.length > 1 ? ' If one is further along than the others, take it out of the teeth and put it back one tooth over.' : ''}${stops ? ' Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.' : ''}` : null,
+    box.racks.length > above.length ? `${later.length ? `Slide ${list(later.map((r) => r.name))} in${through}, teeth to the gear, and turn` : 'Turn'} the input until ${box.racks.length > 1 ? 'all the racks are' : `${box.racks[0].name} is`} half-way.${box.racks.length > 1 ? ' If one is further along than the others, take it out of the teeth and put it back one tooth over.' : ''}${servo ? ' The servo has to be in the middle of its travel then.' : stroke ? ' Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.' : ''}` : null,
     way ? lineUp(model, way) : null,
     slots.length ? `Slide ${list(slots.map((s) => s.name))} along until the chain or belt gives a little when you press on it, and no more. Then do up the nuts.` : null,
     oil?.fill && !pours ? `It needs oil once it is shut and standing up: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep. Drill a hole with a plug at the top to pour it in. This design has none.` : oil?.fill ? `Pour in the oil: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep.` : oil ? `Put ${oil.viscosity ? 'oil' : 'grease'} on all the teeth.` : null,
-    onLid.length && !flipped ? `The motor goes on the lid, with ${list(onLid.map((s) => s.name))} on its shaft. Turn one of the other shafts a little while you lower the lid, until the teeth drop in between each other.` : null,
+    onLid.length && !flipped ? `The ${it} goes on the lid, with ${list(onLid.map((s) => s.name))} on its ${on}. Turn one of the other shafts a little while you lower the lid, until the teeth drop in between each other.` : null,
     split ? `Wipe both flat faces clean${split.seal ? `, and lay the gasket on the ${low}` : oil?.fill ? ', and put a thin line of sealing paste all round, on the inside of the bolts' : ''}.${split.pins.length ? ` Push the ${split.pins.length > 1 ? 'pins' : 'pin'} into the ${low}.` : ''} Put the ${up} straight down over ${split.pins.length ? 'them' : 'it'}, and check that every bearing lies in its seat.` : null,
     split ? `Put in the ${split.bolts.length} bolts, M${split.d}${split.length ? ` × ${split.length} mm` : ''}, with a washer on both sides and a nut underneath. Do them all up loosely first and then tight, the ones beside the shafts before the ones at the corners.` : null,
     split && above.length ? `Turn the input until ${above.length > 1 ? 'those racks are' : `${above[0].name} is`} half-way. If the teeth do not drop in between each other, pull it back a little and try one tooth over.` : null,
-    box.open || split ? null : `Put the ${flipped ? 'box over it' : 'lid on'} and press it down evenly, so that every bearing goes into its hole straight.` + (screws ? ` ${flipped ? 'Turn it over, and' : 'Then'} put in the ${screws.spots.length} screws, M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}. Do them all up loosely first and then tight, each time going to the one across. In a printed box they cut their own thread, so stop as soon as they are tight. In metal, cut the thread first.` : ' This design has no screws in the lid, so use clamps or glue, or add some under Screws and feet.'),
+    box.open || split ? null : `Put the ${flipped ? 'box over it' : 'lid on'} and press it down evenly${box.shafts.some((s) => !s.motor) ? ', so that every bearing goes into its hole straight' : ''}.` + (screws ? ` ${flipped ? 'Turn it over, and' : 'Then'} put in the ${screws.spots.length} screws, M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}. Do them all up loosely first and then tight, each time going to the one across. In a printed box they cut their own thread, so stop as soon as they are tight. In metal, cut the thread first.` : ' This design has no screws in the lid, so use clamps or glue, or add some under Screws and feet.'),
     feet ? `Bolt it down by its feet with ${feet.holes.length} M${feet.d} bolts and a washer under each head. If it rocks before you tighten them, put something thin under the foot that is up, or the box bends and the shafts run stiff.` : null,
-    box.racks.length ? 'Turn the input by hand until the racks are at one end of their travel, and then all the way back. It should turn just as easily everywhere. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.' : turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
-    `Then let it run${box.racks.length ? ' back and forth' : ''} without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.`,
+    servo ? 'Let the servo go slowly to one end, and then all the way back. It should sound the same everywhere. If it growls or stops, switch it off and look for what is in the way: a servo that cannot get where it wants to be gets hot.'
+      : box.racks.length ? 'Turn the input by hand until the racks are at one end of their travel, and then all the way back. It should turn just as easily everywhere. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.' : turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
+    `Then let it run${stroke ? ' back and forth' : ''} without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.`,
   ].filter(Boolean);
 }
 
@@ -450,7 +458,8 @@ export function reportOf(work, { scope = 'all', id = null } = {}) {
         output?.ratio ? ['Ratio', fmtRatio(output.ratio)] : null,
         output?.torque ? ['Turning force out', `${fmtNum(Math.abs(output.torque), 4)} N·m from ${fmtNum(model.inputTorque, 3)} N·m in`] : null,
         swing ? ['Goes back and forth', `${partName(model, swing.on[0])}, ${fmtNum(turnsPerMove(swing, result.speeds[swing.on[0]]), 3)} of a turn, ${fmtNum((60 * swing.beats) / swing.cycle, 3)} times a minute. The input keeps turning one way`] : null,
-        stroke ? ['Goes back and forth', `${mm(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s${input ? `, ${fmtNum(turnsPerStroke(stroke, input.rpm), 3)} turns of the input` : ''}, and then the other way`] : null,
+        stroke?.servo ? ['The servo turns', `${fmtNum(stroke.servo.angle, 4)}° in ${fmtNum(stroke.seconds, 3)} s, and then the other way${stroke.racks.map((r) => `. ${r.name} goes ${mm(r.moves)} mm`).join('')}`] : null,
+        stroke && !stroke.servo ? ['Goes back and forth', `${mm(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s${input ? `, ${fmtNum(turnsPerStroke(stroke, input.rpm), 3)} turns of the input` : ''}, and then the other way`] : null,
         strength.maxInputTorque ? ['Can take', `${fmtNum(strength.maxInputTorque, 3)} N·m in`] : null,
         [box.open ? 'Over everything' : 'Outside', `${Math.round(box.size.length)} × ${Math.round(box.size.height)} × ${Math.round(box.size.width)} mm`],
         ['Shafts', String(box.shafts.length)],

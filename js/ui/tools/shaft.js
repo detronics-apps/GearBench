@@ -25,6 +25,7 @@ import { trainPhases } from '../../phase.js';
 import { workOut } from '../../bench.js';
 import { shaftGroups, applyGearSettings, boreSpecOf } from '../../gearbox.js';
 import { partLabel, partKey, partNote, PART_NAME, STEP_NAME, stepRows } from '../../shaft.js';
+import { wordFor } from '../../motor.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
 import { bushProblems, BUSH } from '../../loads.js';
 import { showBig, pickViews } from '../../views.js';
@@ -115,7 +116,7 @@ export function render(ctx) {
   const rub = duty.rub ?? (shaft.still ? [...duty.loose].sort((a, b) => b.use - a.use)[0] : null);
   readout.append(
     stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
-    shaft.motor ? stat('Thickness', `Ø${mm(shaft.d)}`, { note: 'mm, and it comes with the motor' }) : shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
+    shaft.motor ? stat('Thickness', `Ø${mm(shaft.d)}`, { note: `mm, and it comes with the ${wordFor(shaft.motor)}` }) : shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
       note: 'mm hex bar, across the flats', info: 'Hex bar is measured across the flats, like a spanner. From corner to corner it is 15% more.',
     }) : stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
       note: 'mm round bar', info: 'The thickest place on the shaft is the end stop, so that decides the bar you start with.',
@@ -198,7 +199,7 @@ export function render(ctx) {
     info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
   }) : null);
   const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: () => [...runsInFields(shaft, patch), fixedField()], nut: () => runsInFields(shaft, patch), motor: () => runsInFields(shaft, patch) }[picked?.kind];
-  const loose = picked?.kind === 'motor' ? { label: 'Take the motor off', run: () => patch({ motor: undefined }) } : ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
+  const loose = picked?.kind === 'motor' ? { label: `Take the ${wordFor(shaft.motor)} off`, run: () => patch({ motor: undefined }) } : ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
     label: `Take off the ${PART_NAME[picked.kind].toLowerCase()}`,
     run: () => { patch(picked.kind === 'stop' ? { stop: 'none' } : { hold: 'none' }); },
   } : null;
@@ -231,7 +232,7 @@ export function render(ctx) {
         el('dl', { class: 'dims' }, [
           ['Along the shaft', `${mm(lengthOf(picked))} mm`],
           !shaft.motor ? ['Starts at', `${mm(picked.z0 - design.z0)} mm from the top end`] : picked.kind === 'motor' ? null
-            : ['Starts at', `${mm(shaft.motor.side === 'top' ? picked.z0 - design.z0 : design.z1 - picked.z1)} mm from the motor`],
+            : ['Starts at', `${mm(shaft.motor.side === 'top' ? picked.z0 - design.z0 : design.z1 - picked.z1)} mm from the ${wordFor(shaft.motor)}`],
           picked.D ? ['Across', `Ø${mm(picked.D)} mm`] : null,
           push && atLeast('advanced') ? [picked.kind === 'bearing' ? `Pushes back (F${push.n})` : 'Pushes the shaft', `${fmtNum(Math.hypot(push.f, push.across ?? 0), 3)} N`] : null,
         ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
@@ -316,7 +317,7 @@ export function render(ctx) {
       duty.bearings.length ? table([
         { key: 'side', label: shaft.still ? 'End' : 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
-        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in', motor: ', the motor' }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
+        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in', motor: `, the ${wordFor(shaft.motor)}` }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
       }))) : el('p', { class: 'field__hint', text: stuck ? STUCK[shaft.fast ? 'fast' : 'floats'] : 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
@@ -346,7 +347,7 @@ export function render(ctx) {
         atLeast('advanced') ? button('Forces (PNG)', () => downloadPng(buildForceView(shaft, beam, { ...FILE, nameOf }).node, 'shaft-forces'), { small: true }) : null,
         atLeast('advanced') ? button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }) : null,
       ].filter(Boolean)),
-      el('p', { class: 'field__hint', text: shaft.motor ? 'There is no DXF or STL of it, because this shaft comes with the motor.' : 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
+      el('p', { class: 'field__hint', text: shaft.motor ? `There is no DXF or STL of it, because this shaft comes with the ${wordFor(shaft.motor)}.` : 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
     ], { key: 'export', group: 'shaft' }),
   ].filter(Boolean));
 
@@ -430,7 +431,17 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const { motor } = shaft;
   const reach = Math.max(...design.parts.filter((p) => p.kind === 'gear').map((p) => Math.abs((p.z0 + p.z1) / 2 - (motor?.side === 'bottom' ? design.z1 : design.z0))));
   return [
-    motor ? {
+    motor?.servo ? {
+      level: 'simple',
+      title: 'How a servo turns a gear',
+      plain: [
+        'A servo does not go round and round. It turns to the angle it is told, feels where it is, and pushes back when something moves it. That makes it right for things that go there and back, such as a rack or a gripper.',
+        'Its shaft is short and has tiny teeth nobody wants to copy. So it comes with a plastic arm that fits on them, and the gear has a hollow in the shape of that arm. The arm lies in it and turns the gear.',
+        'The servo has bearings of its own, so this shaft needs none in the box. The gear hangs on them, and that is why the box puts it exactly where the arm is and no further away.',
+      ],
+      formula: 'how far a gear behind it turns = angle of the servo × teeth here / teeth there',
+      worked: `The servo turns   ${mm(motor.servo.angle)}°\nThe arm is   ${mm(motor.servo.arm.reach)} mm from the ears, and ${mm(motor.servo.arm.thick)} mm thick${statics ? `\nSideways push   ${fmtNum(duty.bearings[0]?.radial ?? 0, 3)} N` : ''}`,
+    } : motor ? {
       level: 'simple',
       title: 'Why this shaft has no bearings in the box',
       plain: [
@@ -543,10 +554,10 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
       title: 'What this page assumes',
       plain: [
         'The gears stand where the gearbox put them, so the length of the shaft follows from the gear widths, the gap beside them and the wall. That is why widening a gear anywhere in the train can make this shaft longer.',
-        motor ? 'The sizes of the motor are those of one maker, and only its front is a standard. How much sideways push its bearings take is not checked, because that is different for every motor and is in its datasheet.' : 'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
+        motor?.servo ? 'The sizes of the servo are those of one maker, and its arm is a typical one. How much sideways push its bearings take is in no datasheet, so keep the gear light and do not let it carry anything.' : motor ? 'The sizes of the motor are those of one maker, and only its front is a standard. How much sideways push its bearings take is not checked, because that is different for every motor and is in its datasheet.' : 'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
       ],
-      formula: motor ? 'room for the gears = length of the motor\'s shaft − wall − gap' : 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
-      worked: motor ? `The shaft is ${mm(motor.long)} mm long and Ø${mm(motor.d)}${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}.` : `${seat?.hex ? `Hexagon ${mm(seat.hex.flats)} mm across the flats` : `Gear seat Ø${mm(seat?.d ?? shaft.d)}`}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
+      formula: motor?.servo ? 'gap beside the gear = ears to arm − wall' : motor ? 'room for the gears = length of the motor\'s shaft − wall − gap' : 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
+      worked: motor?.servo ? `The case is ${mm(motor.servo.caseLong)} × ${mm(motor.servo.caseWide)} mm and comes ${mm(motor.servo.up)} mm above its ears.` : motor ? `The shaft is ${mm(motor.long)} mm long and Ø${mm(motor.d)}${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}.` : `${seat?.hex ? `Hexagon ${mm(seat.hex.flats)} mm across the flats` : `Gear seat Ø${mm(seat?.d ?? shaft.d)}`}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
     },
   ].filter(Boolean);
 }

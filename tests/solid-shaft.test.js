@@ -41,7 +41,7 @@ test('the box is a tray and a lid, both closed, for every preset and shape', () 
     const { tray, lid } = housingSolids(box);
     closed(tray, `${id} ${mode} tray`);
     closed(lid, `${id} ${mode} lid`);
-    if (mode === 'rect') assert.ok(volumeOf(lid) < box.size.length * box.size.height * 6);
+    if (mode === 'rect') assert.ok(volumeOf(lid) < box.size.length * box.size.height * 6 + 1e-6);
   }
   const open = PRESETS.bicycle.build();
   assert.equal(housingSolids(gearboxOf(open, layoutTrain(open), solveTrain(open))), null);

@@ -6,7 +6,7 @@
 import { el } from './dom.js';
 import { section, numberField, sliderField, selectField, chipField, buttonRow, button, stat, atLeast } from './widgets.js';
 import { nodeById } from '../train.js';
-import { updateRack, removeRack, addRack, strokeOf, turnsPerStroke, TRAVEL, RACK_TEETH, RAMP, HOLES_AT, MOST_HOLES } from '../rack.js';
+import { updateRack, removeRack, addRack, strokeOf, turnsPerStroke, setServoTravel, TRAVEL, RACK_TEETH, RAMP, HOLES_AT, MOST_HOLES } from '../rack.js';
 import { SCREWS } from '../mount.js';
 import { workOut } from '../bench.js';
 import { fmtNum } from '../format.js';
@@ -46,7 +46,7 @@ export function rackSection(model, rack, result, force, update) {
   const swings = rackSwings(model, rack);
   const facts = [
     swings && ['Travel', `${mm(place.travel)} mm`],
-    swings && ['Teeth', `${place.teeth}, of which ${place.spare} at each end are spare`],
+    (swings || stroke?.servo) && ['Teeth', `${place.teeth}, of which ${place.spare} at each end are spare`],
     ['Length', `${mm(place.length)} mm`],
     ['Room it needs, end to end', `${mm(place.reach * 2)} mm`],
     [`For every turn of ${nameOf(model, parent)}`, `${mm(place.perTurn)} mm`],
@@ -67,12 +67,12 @@ export function rackSection(model, rack, result, force, update) {
       el('input', { class: 'input', type: 'text', value: rack.name, style: { fontFamily: 'var(--font)' }, on: { change: (event) => set({ name: event.target.value.slice(0, 28) || id }) } }),
     ]),
     swings && el('p', { class: 'field__hint', text: 'How far it goes follows from the teeth that are left on the gears that push it. Change that under Back and forth.' }),
-    !swings && numberField('Travel', Math.round(place.travel * 100) / 100, (travel) => set({ travel }), {
+    !swings && numberField('Travel', Math.round(place.travel * 100) / 100, (travel) => (stroke?.servo ? update((draft) => { draft.train = setServoTravel(draft.train, rack, travel); }) : set({ travel })), {
       min: TRAVEL[0], max: TRAVEL[1], step: 5, unit: 'mm', key: 'rack-travel',
       info: 'How far it goes from one end to the other. It may take many turns of the gear. Choose this and the number of teeth follows.',
-      hint: own && own.moves < own.travel * 0.999 ? `It gets ${mm(own.moves)} mm, because ${stroke.racks.find((r) => r.id === stroke.limit).name} is at its end first and everything turns round together.` : null,
+      hint: stroke?.servo ? `For this the servo turns ${fmtNum(stroke.servo.angle, 4)}°. The two go together, so you can change either.` : own && own.moves < own.travel * 0.999 ? `It gets ${mm(own.moves)} mm, because ${stroke.racks.find((r) => r.id === stroke.limit).name} is at its end first and everything turns round together.` : null,
     }),
-    !swings && numberField('Teeth', place.teeth, (teeth) => set({ teeth }), {
+    !swings && !stroke?.servo && numberField('Teeth', place.teeth, (teeth) => set({ teeth }), {
       min: RACK_TEETH[0], max: RACK_TEETH[1], step: 1, integer: true, key: 'rack-teeth',
       hint: `${place.spare} of them at each end are spare, so it cannot run off.`,
       info: 'Choose this instead and the travel follows. The teeth are as big as those of its gear, or they would not fit.',
@@ -108,16 +108,19 @@ export function rackStats(model, result) {
   if (!stroke) return [];
   const least = stroke.racks.find((r) => r.id === stroke.limit);
   const input = result.bodies.find((b) => b.id === result.referenceId);
+  const { servo } = stroke;
   return [
+    servo && stat('The servo turns', fmtNum(servo.angle, 4), { note: '° there and back', info: 'It stops at both ends by itself, and everything it moves goes back and forth with it. Change the angle under Motor.' }),
+    least &&
     stat('Travel', mm(least.travel), {
       note: `mm · ${least.name} · ${fmtNum(least.speed, 3)} mm/s`,
-      info: 'How far the rack slides before it has to come back. With more than one rack this is the one that is at its end first.',
+      info: servo ? 'How far the rack slides while the servo goes from one end to the other.' : 'How far the rack slides before it has to come back. With more than one rack this is the one that is at its end first.',
     }),
     stat('One way takes', fmtNum(stroke.seconds, 3), {
       note: `s${input ? ` · ${turnsOf(turnsPerStroke(stroke, input.rpm))} of ${input.label}` : ''}`,
-      info: `Slowing down and speeding up again are in it: ${Math.round(RAMP * 100)}% on top of the time at full speed. After that everything turns the other way, the motor as well.`,
+      info: `Slowing down and speeding up again are in it: ${Math.round(RAMP * 100)}% on top of the time at full speed. After that everything turns the other way, the ${servo ? 'servo' : 'motor'} as well.`,
     }),
-  ];
+  ].filter(Boolean);
 }
 
 export function rackPanels(model, box, result, picked) {
@@ -131,7 +134,8 @@ export function rackPanels(model, box, result, picked) {
     title: 'From round to straight',
     plain: [
       'Make a gear bigger and bigger and its rim gets flatter and flatter. A rack is where that ends: a gear so big that its rim is a straight line. So it does not turn, it slides, just as far as the rim of its gear moves.',
-      stroke ? 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. That is why this whole train goes back and forth, and why a real one needs a motor that can turn both ways and something that says when, such as a switch at each end.'
+      stroke?.servo ? 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. That is just what a servo does: it turns to the angle it is told, waits there, and comes back when it is told to.'
+        : stroke ? 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. That is why this whole train goes back and forth, and why a real one needs a motor that can turn both ways and something that says when, such as a switch at each end.'
         : 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. Here gears with missing teeth see to that, so the motor can just keep turning one way.',
     ],
     formula: 'travel for one turn = π · m · z\n\n  m  module, mm\n  z  teeth on the gear, not on the rack',

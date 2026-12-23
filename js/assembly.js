@@ -9,10 +9,11 @@
 import { geometryOf, nodeById, handOf } from './train.js';
 import { partById } from './stages.js';
 import { boreSpecOf, cupFloor } from './gearbox.js';
-import { boreOutline } from './bore.js';
+import { boreOutline, armOutline } from './bore.js';
 import { rimRadius } from './involute.js';
 import { partLabel, partKey } from './shaft.js';
 import { bandsOf } from './loop.js';
+import { wordFor } from './motor.js';
 import { spotsOf } from './holes.js';
 import { gearSolid, rackSolid, shaftSolid, tube, block, circleLoop, keySolid, bandSolid, housingSolids } from './solid.js';
 import { boxHalves } from './box-halves.js';
@@ -26,7 +27,8 @@ export function gearPart(geometry, { width, hand = 1, bore = null, features = []
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     // Pins stand up from the print bed. With pins on both sides one lot has to be supported.
-    flip: features.some((f) => f.kind === 'pin') && !features.some((f) => f.kind === 'pin' && f.side === 'bottom'),
+    // The same goes for the hollow for the arm of a servo, which has to be on top.
+    flip: (features.some((f) => f.kind === 'pin') || bore?.pocket?.side === 'top') && !features.some((f) => f.kind === 'pin' && f.side === 'bottom'),
     build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), features, fine }),
   };
 }
@@ -56,14 +58,26 @@ export function fittings(shaft) {
     const name = partLabel(p);
     on = partKey(p);
     if (p.kind === 'motor') {
-      const { face, pilot, high, body } = p.motor;
+      const { face, pilot, high, body, servo } = p.motor;
       const down = p.side === 'bottom';
       const still = { kind: 'motor', name, print: false, shaftId: shaft.id, part: on, still: true };
-      out.push(
+      if (servo) {
+        // Its ears against the outside of the wall, its case through that, and the round part on top of the case.
+        const long = servo.up + body;
+        const ear = p.ears.z1 - p.ears.z0;
+        out.push(
+          { ...still, z: p.z0, key: `motor ${JSON.stringify([servo.case, long])}`, build: () => block(servo.case, 0, long) },
+          { ...still, z: p.ears.z0, key: `motor ${JSON.stringify([face, ear])}`, build: () => block(face, 0, ear) },
+          ...(pilot && high > servo.up ? [{ ...still, z: down ? p.z0 - (high - servo.up) : p.z1, key: `tube ${[mm(high - servo.up), pilot, p.d]}`, build: () => tube(0, high - servo.up, pilot / 2, p.d / 2) }] : []),
+        );
+      } else out.push(
         { ...still, z: p.z0, key: `motor ${JSON.stringify([face, body])}`, build: () => block(face, 0, body) },
         // Not every motor has a rim round its shaft.
         ...(pilot > p.d + 0.1 ? [{ ...still, z: down ? p.z0 - high : p.z1, key: `tube ${[mm(high), pilot, p.d]}`, build: () => tube(0, high, pilot / 2, p.d / 2) }] : []),
       );
+    } else if (p.kind === 'arm') {
+      const { long, thick } = p.arm;
+      out.push({ kind: 'collar', name, print: false, shaftId: shaft.id, part: on, z: p.z0, key: `arm ${JSON.stringify(p.arm)}`, build: () => block(armOutline({ ...p.arm, long }), 0, thick) });
     } else if (p.bush || p.kind === 'bush') ring('bush', name, p.z0, p.z1, p.D, p.d);
     else if (p.kind === 'nut') {
       const { t, h, washer, boss, span, wing } = p.nut;
@@ -133,7 +147,7 @@ export function assemblyOf(model, layout, box) {
     const { screws } = shaft.design;
     if (screws && !box.open) {
       const { side, spots } = shaft.motor;
-      parts.push({ ...bolts('Screws of the motor', spots, { screw: screws, side, head: side === 'bottom' ? shaft.z1 - box.wall : shaft.z0 + box.wall, length: screws.length ?? box.wall + (shaft.motor.deep ?? 2 * screws.d) }), shaftId: shaft.id, x: shaft.x, y: shaft.y });
+      parts.push({ ...bolts(`Screws of the ${wordFor(shaft.motor)}`, spots, { screw: screws, side, head: side === 'bottom' ? shaft.z1 - box.wall : shaft.z0 + box.wall, length: screws.length ?? box.wall + (shaft.motor.deep ?? 2 * screws.d) }), shaftId: shaft.id, x: shaft.x, y: shaft.y });
     }
   }
   for (const { screws, tube: whole, x, y, set } of box.gears.filter((g) => g.screws?.side)) {

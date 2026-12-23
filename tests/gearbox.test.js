@@ -97,10 +97,12 @@ test('a rectangle is one room; shrink-wrap follows the gear sets and uses less s
   assert.equal(rect.rooms.length, 1);
   assert.equal(wrapped.rooms.length, 2);
   assert.equal(rect.top.outer[0].length, 4);
-  assert.equal(wrapped.top.outer.length, 1, 'the two rooms join up into one box');
-  assert.ok(wrapped.top.outer[0].length > 4);
-  assert.ok(area(wrapped.top.outer[0]) < area(rect.top.outer[0]));
+  assert.equal(wrapped.side.outer.length, 1, 'the two rooms join up into one box');
+  assert.ok(area(wrapped.side.outer[0]) < area(rect.side.outer[0]));
   assert.deepEqual(wrapped.size, rect.size, 'the outside limits are the same either way');
+  // Its two ends are flat, as in the file that gets printed, so every shaft has to reach those.
+  assert.deepEqual(wrapped.top, rect.top);
+  for (const s of wrapped.shafts) assert.deepEqual([s.z0, s.z1], [wrapped.outer.z0, wrapped.outer.z1], s.id);
   // One mesh has nothing to wrap round.
   assert.deepEqual(boxOf(wrap(createTrain())).top, boxOf(createTrain()).top);
 });

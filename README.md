@@ -60,6 +60,8 @@ screen.
   is ever blocked because of it.
 - **A motor on the wall** — NEMA 14, 17 and 23, two small geared motors or your own, with its shaft straight
   in the first gear; the holes in the wall, and in the ring of a planetary set that is held.
+- **A servo** — micro or standard, with its arm in a hollow in the gear. It turns there and back over the angle you
+  say, or over as much as the rack needs.
 - **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
   bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
 - **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
@@ -181,6 +183,7 @@ js/mount.js           screws in the lid and feet: where they go, and what the bo
 js/split.js           a box that opens between the shafts: where, and its bolts, pins and gasket
 js/box-halves.js      the two halves of such a box and its gasket, as solids
 js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
+js/servo.js           a servo on the wall: its sizes, its arm, and the gear that sits on that
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
 js/chain.js           which wheels a chain or belt is on, its length and its pull
@@ -305,6 +308,11 @@ Where the figures are indicative rather than authoritative:
   in the front of a NEMA motor are a standard; the shaft and the length differ from make to make, so they can be
   changed. None of those drawings says how much sideways push the shaft may take. The app gives the push, and
   leaves that check to you and the datasheet.
+- **The servos are one make of each size** too, the FEETECH
+  [FS90](https://www.pololu.com/file/0J1435/FS90-specs.pdf) and
+  [FS5103B](https://www.pololu.com/file/0J1431/FS5103B-specs.pdf). The arm of the standard one is off Hitec's
+  [drawings of theirs](https://shop.multiplex-rc.de/userdata/files/HITEC%20SERVO%20ACTUATOR%20HORN%20%26%20SPLINE%20TECHNICAL%20DATA%20SHEET_v3_0_1_26C.pdf);
+  the arm of the micro servo is on neither, and is a size in between two of theirs. Measure yours.
 - **Oil times are rules of thumb.** Mineral oil is taken at 5000 hours, halved for every 10 °C above
   80 °C, and synthetic at three times that. Published advice agrees on the order of size and not on
   the number: see [Machinery Lubrication](https://www.machinerylubrication.com/Read/167/oil-analysis),

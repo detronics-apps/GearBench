@@ -217,6 +217,28 @@ function circle(radius, steps) {
   return points;
 }
 
+/* ------------------------------------------------- the arm of a servo -- */
+
+export const ARMS = { two: 'Two arms', four: 'Four arms', round: 'Round' };
+/** How much bigger the hollow for the arm is than the arm, all round. */
+export const ARM_PLAY = 0.2;
+
+/** The arm of a servo, seen flat and anticlockwise: a disc, or arms that get narrower from the hub to their round tips. The first of them points up. */
+export function armOutline({ shape, long, hub, tip, play = 0 }) {
+  const count = { two: 2, four: 4 }[shape];
+  if (!count) return circle(long / 2 + play, 64);
+  const [h, t, out] = [hub / 2 + play, tip / 2 + play, long / 2 - tip / 2];
+  // The straight sides just touch both circles, at this angle from the arm.
+  const a = Math.acos(Math.max(-1, Math.min(1, (h - t) / out)));
+  const half = TAU / 2 / count;
+  const arc = (r, from, to, x = 0, y = 0) => { const n = Math.max(2, Math.ceil((to - from) / 0.2)); return Array.from({ length: n + 1 }, (_, i) => { const at = from + ((to - from) * i) / n; return { x: x + r * Math.cos(at), y: y + r * Math.sin(at) }; }); };
+  return Array.from({ length: count }, (_, i) => TAU / 4 + 2 * half * i).flatMap((way) => [
+    ...arc(t, way - a, way + a, out * Math.cos(way), out * Math.sin(way)),
+    // Four wide arms meet before they get to the hub.
+    ...(a < half - 1e-6 ? arc(h, way + a, way + 2 * half - a) : [{ x: (h / Math.cos(a - half)) * Math.cos(way + half), y: (h / Math.cos(a - half)) * Math.sin(way + half) }]),
+  ]);
+}
+
 /**
  * Resolve a bore specification into the numbers the generator needs.
  *
@@ -229,7 +251,8 @@ export function resolveBore(spec = {}) {
   const radius = diameter / 2;
 
   if (type === 'plain') {
-    return { type, diameter, radius, count: 0, slotWidth: 0, slotDepth: 0, standard: true };
+    // A gear on a servo has a hollow round its hole as well, for the arm. How deep, and on which side, comes with it.
+    return { type, diameter, radius, count: 0, slotWidth: 0, slotDepth: 0, standard: true, ...(spec.pocket ? { pocket: spec.pocket } : {}) };
   }
 
   if (type === 'hex') {
@@ -279,9 +302,10 @@ export function resolveBore(spec = {}) {
   };
 }
 
-/** The bore outline for a specification, ready to draw or cut. */
+/** The bore outline for a specification, ready to draw or cut. With a hollow round it that goes along, as `pocket` on the outline. */
 export function boreOutline(spec, { steps = 24 } = {}) {
   const bore = resolveBore(spec);
+  if (bore.pocket) return Object.assign(circle(bore.radius, Math.max(24, steps * 2)), { pocket: { ...bore.pocket, loop: armOutline({ ...bore.pocket, play: ARM_PLAY }) } });
   const phase = ((Number(spec.phaseDeg) || 0) * Math.PI) / 180;
   if (bore.type === 'hex') return hexagon(bore.flats, phase);
   if (bore.type === 'flat') return flatted(bore.radius, bore.flat + bore.play - bore.radius, { phase, steps: Math.max(24, steps * 2) });

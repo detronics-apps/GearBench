@@ -33,7 +33,8 @@ import { swungBy, setGone } from './halves.js';
 import { mountOf, mountProblems, screwOver, LENGTHS } from './mount.js';
 import { trainPhases } from './phase.js';
 import { layShaft, partLabel } from './shaft.js';
-import { motorOf, layMotor, motorRoom, motorProblems, noScrew, HOLD } from './motor.js';
+import { motorOf, layMotor, motorRoom, motorProblems, noScrew, wordFor, HOLD } from './motor.js';
+import { pocketIn } from './servo.js';
 import { bandsOf } from './loop.js';
 import { nearestTo } from './clash.js';
 import { roomOn, sideProblems, nameOf as named, dowelTorque, pinLengths, pinLength, stockOf, PIN_PLAY } from './holes.js';
@@ -163,6 +164,7 @@ export function shaftsOf(model, result = null) {
     const canMotor = isInput && grip && !slots && !floats && !fast;
     const motor = canMotor ? motorOf(setting.motor) : null;
     if (motor) motor.side = members.length ? open : setting.exit === 'top' ? 'top' : 'bottom';
+    if (motor?.servo) Object.assign(motor, armOn(model, gears.filter((g) => !loose.includes(g)), motor, result));
     const cannot = (setting.bearing === 'slot' && !slots) || (['press', 'bolt'].includes(setting.bearing) && grip);
     const series = motor ? 'motor' : floats || fast ? 'none' : (!cannot && setting.bearing) || (slots ? 'slot' : grip ? 'standard' : 'press');
     const still = ['slot', 'press', 'bolt'].includes(series);
@@ -254,12 +256,28 @@ export function suggestedShaft(torque, step = true, tau = undefined, hex = null)
   return row ? row[0] : Math.ceil(wanted / 10) * 10 + (step ? 10 : 0);
 }
 
+/** Which of the gears on a servo sits on its arm, and the hollow for that arm in it. */
+function armOn(model, gears, motor, result) {
+  // The one closest to it. Only with more than one is there anything to work out.
+  const planes = gears.length > 1 ? layoutTrain(model).planes : {};
+  const at = (g) => (planes[g.of ?? g.id] ?? 0) * (motor.side === 'bottom' ? 1 : -1);
+  const node = gears.reduce((best, g) => (at(g) > at(best) ? g : best));
+  const room = (r, width) => ({ on: node.id, pocket: pocketIn(motor, { r, width }) });
+  if (node.member === 'carrier') {
+    // The pins of the planets are round the arm.
+    const build = buildOf(model, nodeById(model, node.of), result);
+    return room(build.arm - build.pin.d / 2, build.disc.z1 - build.disc.z0);
+  }
+  const geometry = geometryOf(model, node);
+  return room(geometry.internal ? 0 : geometry.rf, widthOf(model, node.of ? nodeById(model, node.of) : node));
+}
+
 /** Gears that are meant to be the same, one of them on a motor that needs another hole. */
 function unlikeHoles(model, shafts) {
   const hole = (node) => JSON.stringify(boreOutline(boreSpecOf(node, shaftOf(shafts, node.id))));
   return shafts.filter((s) => s.motor).flatMap((s) => s.gearIds.map((id) => nodeById(model, id)).filter((n) => n?.same)).flatMap((n) => {
     const others = model.nodes.filter((o) => o.same === n.same && hole(o) !== hole(n));
-    return others.length ? [{ level: 'info', text: `${n.name || n.id} sits on a motor, so its hole is not the same as in ${others.map((o) => o.name || o.id).join(', ')}. Everything else about them is.` }] : [];
+    return others.length ? [{ level: 'info', text: `${n.name || n.id} sits on a ${wordFor(shaftOf(shafts, n.id).motor)}, so its hole is not the same as in ${others.map((o) => o.name || o.id).join(', ')}. Everything else about them is.` }] : [];
   });
 }
 
@@ -297,7 +315,9 @@ export function boreSpecOf(node, shaft) {
   const fix = node?.fix || {};
   if (shaft?.motor) {
     // It has to fit the shaft the motor comes with. The flat is used unless somebody asks for a round hole.
-    const { d, flat } = shaft.motor;
+    const { d, flat, servo, on, pocket } = shaft.motor;
+    // A servo turns the gear with the arm on its shaft. The hole is for the screw of that arm.
+    if (servo) return { type: 'plain', diameter: servo.arm.hole, slotWidth: 0, slotDepth: 0, count: 0, majorDiameter: 0, ...(pocket && on === node.id ? { pocket } : {}) };
     const flatted = flat && fix.type !== 'plain';
     return { type: flatted ? 'flat' : 'plain', diameter: d, slotWidth: 0, slotDepth: flatted ? d - flat : 0, count: 0, majorDiameter: 0, ...(flatted ? { play: fix.play ?? HEX_PLAY } : {}) };
   }
@@ -473,6 +493,20 @@ export function gearboxOf(model, layout, result = null) {
     })];
   });
   const hollow = sets.map((set) => grown(spanning(placesOf(set)), clearance));
+  // The arm of a servo decides how far from the wall its gear is, whatever gap was asked for. Other gears that are closer still keep clear of it.
+  for (const { motor } of shafts.filter((s) => s.motor?.servo)) {
+    const { z0, z1 } = gearOf(motor.on);
+    const { reach } = motor.servo.arm;
+    // A ring has a bottom that needs the whole gap.
+    const least = gears.some((g) => g.internal) ? clearance : Math.min(clearance, 2);
+    hollow.forEach((room, k) => {
+      if (motor.side === 'bottom') room.z1 = Math.max(z1 + reach - wall, Math.max(...sets[k].map((g) => g.z1)) + least);
+      else room.z0 = Math.min(z0 - reach + wall, Math.min(...sets[k].map((g) => g.z0)) - least);
+    });
+  }
+  // The two ends of the box are flat, so every room is as deep as the deepest and every shaft reaches the wall that is really there.
+  const { z0: front, z1: back } = spanning(hollow);
+  for (const room of hollow) Object.assign(room, { z0: front, z1: back });
   // Where a shaft counts as passing through a room, whatever shape its wall is.
   const spans = wrapped ? hollow : [spanning(hollow)];
   for (const shaft of shafts) {
@@ -573,7 +607,10 @@ export function gearboxOf(model, layout, result = null) {
     : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) };
   const stands = wrapped && box.base !== null;
   // What else goes through the walls that the shafts are in: the screws of a motor.
-  const fixings = open ? [] : [...ringed.fixings, ...shafts.filter((s) => s.motor).flatMap(({ x, y, motor }) => motor.spots.map((p) => ({ side: motor.side, x: x + p.x, y: y + p.y, r: motor.screw.hole / 2 })))];
+  const fixings = open ? [] : [...ringed.fixings, ...shafts.filter((s) => s.motor).flatMap(({ x, y, motor }) => [
+    ...motor.spots.map((p) => ({ side: motor.side, x: x + p.x, y: y + p.y, r: motor.screw.hole / 2 })),
+    ...(motor.servo ? [{ side: motor.side, x: x + motor.middle.x, y: y + motor.middle.y, r: 0, loop: motor.servo.window.map((p) => ({ x: x + p.x, y: y + p.y })) }] : []),
+  ])];
   // Screws round the lid and feet, or a split with bolts round it, if it has any. They come on top of the box and leave the hollow in it alone.
   const mount = (box.screws || box.feet || box.split) && bare.outer.length ? mountOf(bare.outer[0], {
     screws: box.screws, feet: box.feet, split: box.split, inner: bare.inner[0], shafts, fixings, rings: gears.filter((g) => g.screws?.side).map((g) => g.node.name), quads: racks.map((r) => opening(r.place)),
@@ -764,7 +801,7 @@ function holesInRings({ model, layout, gears, shafts, open, wall, outer }) {
       shaft.design.screws = null;
       shaft.design.problems = shaft.design.problems.filter((p) => p.level !== 'info');
       if (deep !== null && !gear.screws.length) problems.push({ level: 'info', text: `${name}: ${noScrew(gear.screws.most)}` });
-      shaft.design.order[0] = `${HOLD} The screws come later: they go through ${name} as well.`;
+      shaft.design.order[shaft.motor.servo ? shaft.design.order.length - 2 : 0] = `${shaft.motor.servo ? 'Put the servo through the opening in the wall from the outside.' : HOLD} The screws come later: they go through ${name} as well.`;
       continue;
     }
     if (!side) continue;
@@ -1116,7 +1153,7 @@ export function gearSettings(model, nodeId, result = null) {
   return {
     m: spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
-    boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter, borePlay: bore.play ?? HEX_PLAY, boreCut: !!bore.cut,
+    boreSlotDepth: bore.slotDepth, borePocket: bore.pocket ?? null, boreCount: bore.count, boreMajor: bore.majorDiameter, borePlay: bore.play ?? HEX_PLAY, boreCut: !!bore.cut,
     features: node.features ?? [],
     width: widthOf(model, node), material: materialIdOf(model, node),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,

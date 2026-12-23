@@ -50,6 +50,7 @@ import { howOften, SHOCK, OILS, OIL_TEMP } from '../../upkeep.js';
 import { note } from '../moments.js';
 import { keptRow } from './find.js';
 import { toCsv } from '../../parts.js';
+import { wordFor } from '../../motor.js';
 import { printTables } from '../sheet.js';
 import { openReport } from '../report.js';
 import { chainOf, shiftTo, CHAIN_MARGIN } from '../../chain.js';
@@ -174,7 +175,7 @@ export function render(ctx) {
       info: 'Lossless: power in equals power out, so torque rises exactly as speed falls. Real gears lose 1–3% per stage. Valid while this shaft is the only one taking power out.',
     }),
     stat(box.open ? 'Overall' : 'Gearbox', ['length', 'height', 'width'].map((key) => Math.round(box.size[key])).join('×'), {
-      note: `mm ${box.open ? 'over everything' : 'outside'} · ${countGears(model)} gears on ${box.shafts.length} shafts`,
+      note: `mm ${box.open ? 'over everything' : 'outside'} · ${countGears(model)} gear${countGears(model) === 1 ? '' : 's'} on ${box.shafts.length} shaft${box.shafts.length === 1 ? '' : 's'}`,
       info: 'Length along the train, height as seen from the side, and width along the shafts. Outside the walls, not counting the shaft ends that stick out.',
     }),
     strength.maxInputTorque ? stat('Can take', fmtNum(strength.maxInputTorque, 3), {
@@ -248,7 +249,7 @@ export function render(ctx) {
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
     touch: {
-      headline: swingHeadline(model, layout, result, reference?.rpm ?? 0) ?? (stroke ? `${fmtNum(reference?.rpm ?? 0, 3)} rpm → ${mm0(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s` : output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet'),
+      headline: swingHeadline(model, layout, result, reference?.rpm ?? 0) ?? (stroke && !stroke.racks.length ? `${fmtNum(stroke.servo.angle, 4)}° there and back, ${fmtNum(stroke.seconds, 3)} s one way` : stroke ? `${fmtNum(reference?.rpm ?? 0, 3)} rpm → ${mm0(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s` : output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet'),
       anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(boxPicked ? '[data-box]' : `[data-node="${CSS.escape(selectedId || rack?.id || '')}"], [data-shaft="${CSS.escape(shaft?.id || rack?.id || '')}"]`),
       camera: shown.big.camera,
       actions: boxPicked ? [
@@ -1277,7 +1278,7 @@ export function exitField(model, shaft, change, more = []) {
   if (shaft.floats || shaft.fast) return null;
   // A motor sits on one side of the box, and that is where its shaft goes in.
   if (shaft.motor) more = [];
-  const [label, info] = shaft.motor ? ['The motor is at the', 'Top and bottom as you see them from above. The top is the side the lid is on.'] : ['Comes out at the', 'Top and bottom as you see them from above.'];
+  const [label, info] = shaft.motor ? [`The ${wordFor(shaft.motor)} is at the`, 'Top and bottom as you see them from above. The top is the side the lid is on.'] : ['Comes out at the', 'Top and bottom as you see them from above.'];
   const options = [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, ...more];
   if (!shaft.members.length) return chipField(label, options.filter((o) => !shaft.motor || o.value !== 'both'), shaft.exit, (exit) => change((m) => updateShaft(m, shaft.id, { exit })), { info });
   if (!canFlip(model, shaft.id)) return el('p', { class: 'field__hint', text: `It can only leave at the ${shaft.shut.top ? 'bottom' : 'top'}, because the planets are on its other side. To turn the set round, change “Sits” of the gear or stage it is joined to.` });
@@ -1720,7 +1721,7 @@ function exportSection(drawn, model, layout, result, box) {
         enclosure: [...box.side.outer, ...box.side.inner],
         split: box.split,
         // Also those for a motor and a ring, on whichever side they are.
-        drills: [...box.drills, ...box.fixings, ...box.shafts.filter((s) => s.motor && !box.open).map((s) => ({ x: s.x, y: s.y, r: s.motor.hole / 2 }))],
+        drills: [...box.drills, ...box.fixings, ...box.shafts.filter((s) => s.motor && !s.motor.servo && !box.open).map((s) => ({ x: s.x, y: s.y, r: s.motor.hole / 2 }))],
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
       box.split?.seal ? button('Gasket (DXF)', () => downloadSheetDxf(boxHalves(box).sheet, 'gasket'), { small: true, title: 'What goes between the two halves, flat and full size, with all its holes' }) : null,
       button('Report (PDF)', drawn.report, { small: true, key: 'report', title: 'Every gear and shaft on a page of its own, with the parts list and how to put it together' }),
@@ -1846,7 +1847,7 @@ export function explainPanels(model, layout, result, output, box, strength, sele
       `${layout.planeCount} layer${layout.planeCount === 1 ? '' : 's'}, ${fmtNum(box.clearance, 3)} mm gap to the wall, ${fmtNum(box.wall, 3)} mm wall`,
       `width = ${mm0(box.size.width)} mm`,
       '',
-      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm ${shaft.hex === 'bar' ? 'hex bar' : 'shaft'}${shaft.motor ? ', in the bearings of the motor' : shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
+      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm ${shaft.hex === 'bar' ? 'hex bar' : 'shaft'}${shaft.motor ? `, in the bearings of the ${wordFor(shaft.motor)}` : shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
     ].join('\n'),
   });
 

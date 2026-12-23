@@ -1667,6 +1667,22 @@ export const PRESETS = {
       ],
     }),
   },
+  servo: {
+    label: 'Servo rack',
+    hint: 'A servo turns half a turn and back, and the rack slides 66 mm with it. Its case goes through an opening in the wall, and its plastic arm lies in a hollow in the gear. Change the angle under Motor, or how far the rack has to go: the other one follows.',
+    build: () => ({
+      ...createTrain(),
+      defaults: { m: 1.5, alphaDeg: 20, width: 8, material: 'pla', backlash: 0.1 },
+      box: { mode: 'wrap', clearance: 4, wall: 4, base: null },
+      inputTorque: 0.1,
+      // Just big enough for the arm to lie in it.
+      nodes: [{ id: 'g1', kind: 'gear', name: 'Servo gear', z: 28, parent: null, link: null, angle: 0 }],
+      drives: { g1: 30 },
+      shafts: { g1: { exit: 'bottom', motor: { type: 'servo40' } } },
+      nextId: 3,
+      racks: [{ id: 'r2', name: 'Slide', parent: 'g1', angle: 270, travel: 65.973 }],
+    }),
+  },
   halfRing: {
     label: 'Half ring',
     hint: 'The ring keeps turning one way, and the two gears in it go there and back. It only has teeth on a part of it, and pushes the one gear and then the other. Click its teeth away under Missing teeth, and see what they do then.',

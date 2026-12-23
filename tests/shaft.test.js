@@ -40,8 +40,8 @@ test('nothing on a shaft is inside anything else on it', () => {
   for (const [name, model] of variants) {
     for (const { design } of boxOf(model).shafts) {
       assert.deepEqual(design.parts.map((p) => p.n), design.parts.map((_, i) => i + 1));
-      // The bush of a gear that turns freely is meant to be inside it.
-      const parts = design.parts.filter((p) => !(p.kind === 'bush' && p.loose));
+      // The bush of a gear that turns freely is meant to be inside it, and so is the arm of a servo.
+      const parts = design.parts.filter((p) => !(p.kind === 'bush' && p.loose) && p.kind !== 'arm');
       for (let i = 1; i < parts.length; i += 1) {
         const over = parts[i - 1].z1 - parts[i].z0;
         assert.ok(over < 1e-6 || design.problems.length, `${name}: ${partLabel(parts[i - 1])} and ${partLabel(parts[i])} by ${over}`);
@@ -159,7 +159,8 @@ test('teeth push each gear the way it turns, with the torque it carries', () => 
       assert.equal(Math.sign(torque), Math.sign(body.rpm), `${name} ${node.id}`);
     }
     // Every push has an equal one back. Gears with missing teeth take turns, and only the first of those counts for what they push.
-    if (model.nodes.some((n) => n.also)) continue;
+    // What a rack pushes back against is outside the box.
+    if (model.nodes.some((n) => n.also) || model.racks?.length) continue;
     for (const axis of ['fx', 'fy', 'fz']) near(loads.reduce((sum, l) => sum + l[axis], 0), 0, 1e-6);
   }
 });

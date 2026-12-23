@@ -31,7 +31,7 @@ import { flankAngle, profileRadii } from './involute.js';
 import { centreDistance } from './gearmath.js';
 import { layoutTrain } from './layout.js';
 import { anglesAt, rpmToRadPerSecond } from './phase.js';
-import { racksOf, racksOn, rackSpec, updateRack, TRAVEL } from './rack.js';
+import { racksOf, racksOn, rackSpec, updateRack, settleServo, TRAVEL } from './rack.js';
 import { freshWord } from './copies.js';
 
 const TAU = Math.PI * 2;
@@ -411,9 +411,11 @@ export const moveOn = (moves, id) => moves.find((m) => m.ids.includes(String(id 
 /**
  * After every edit: whatever follows from the rest. The ring that comes back to the shaft of
  * its gear, the teeth and the place of the second half, no more teeth than there is room for,
- * and racks exactly as long as they are moved.
+ * and racks exactly as long as they are moved, by missing teeth or by a servo.
  */
-export function settleHalves(model) {
+export const settleHalves = (model) => settleServo(settleTeeth(model));
+
+function settleTeeth(model) {
   if (!model.nodes.some((n) => n.left || n.gone || n.also || n.from)) return model;
   const next = JSON.parse(JSON.stringify(model));
   for (const n of next.nodes) {

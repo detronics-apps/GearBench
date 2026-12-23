@@ -14,6 +14,7 @@
 
 import { screwOf, screwOver, LENGTHS, APART } from './mount.js';
 import { addOn } from './wrap.js';
+import { wordFor } from './motor.js';
 
 /** What can go between the halves, and how thick it is once the bolts are tight, mm. */
 export const SEALS = Object.freeze([
@@ -95,7 +96,7 @@ export function splitOf(loop, inner, { asked, shafts, fixings = [], rings = [], 
     const out = side === 'top' ? -1 : 1;
     const stops = on.filter(({ s }) => s.reach[side]).map(({ s, u }) => ({ u, r: Math.max(s.bearing?.D ?? 0, ...s.design.parts.filter((p) => p.side === side).map((p) => p.D ?? 0), s.design.seat ?? 0) / 2 + 2 }))
       // The head of a screw through the wall, or its nut.
-      .concat(fixings.filter((h) => h.side === side).map((h) => ({ ...line.to(h), r: 2 * h.r + 1 })).filter((h) => Math.abs(h.v) < high + h.r))
+      .concat(fixings.filter((h) => h.side === side && !h.loop).map((h) => ({ ...line.to(h), r: 2 * h.r + 1 })).filter((h) => Math.abs(h.v) < high + h.r))
       .map(({ u, r }) => [u - r, u + r])
       .concat(shafts.filter((s) => s.motor?.side === side).map((s) => s.motor.face.map((p) => line.to({ x: s.x + p.x, y: s.y + p.y }).u)).map((us) => [Math.min(...us) - 2, Math.max(...us) + 2]))
       .sort((a, b) => a[0] - b[0]);
@@ -148,8 +149,8 @@ export function splitOf(loop, inner, { asked, shafts, fixings = [], rings = [], 
     from: line.at(ends[0].to, 0), to: line.at(ends[1].to, 0),
     rings,
     // Screws go into a motor from inside the box, and once it is shut nobody can reach those in the second half.
-    blind: shafts.filter((s) => s.motor).map((s) => ({ name: s.name, all: s.motor.spots.length, out: s.motor.spots.filter((p) => line.to({ x: s.x + p.x, y: s.y + p.y }).v > 0).length })).filter((m) => m.out),
-    cut: fixings.filter((h) => Math.abs(line.to(h).v) < h.r + 1),
+    blind: shafts.filter((s) => s.motor).map((s) => ({ name: s.name, word: wordFor(s.motor), all: s.motor.spots.length, out: s.motor.spots.filter((p) => line.to({ x: s.x + p.x, y: s.y + p.y }).v > 0).length })).filter((m) => m.out),
+    cut: fixings.filter((h) => !h.loop && Math.abs(line.to(h).v) < h.r + 1),
   };
 }
 
@@ -181,7 +182,7 @@ export function splitProblems(split) {
   if (split.gap > split.most * 1.4) out.push({ level: 'warn', text: `Two bolts of the box are ${mm(split.gap)} mm apart, and the halves can open up between them. About ${split.most} mm is as far as M${split.d} should go. Use bigger ones under Screws and feet.` });
   if (split.pins.length < 2) out.push({ level: 'warn', text: `There is no room for two pins between the M${split.d} bolts, so nothing puts the halves of the box back in the same place. Use smaller bolts under Screws and feet.` });
   if (split.rings.length) out.push({ level: 'warn', text: `The screws of ${list(split.rings)} go in from the inside, and nobody can reach them in a box that opens between the shafts. Give the box a lid, or hold the ring in another way.` });
-  for (const { name, all, out: n } of split.blind) out.push({ level: 'warn', text: `Only ${all - n} of the ${all} screws of the motor on ${name} can be put in. They go in from the inside, and nobody can reach the ${n > 1 ? 'others' : 'other one'} once the box is shut. That can be enough for a small motor that turns lightly. If it is not, give the box a lid.` });
+  for (const { name, word, all, out: n } of split.blind) out.push({ level: 'warn', text: `Only ${all - n} of the ${all} screws of the ${word} on ${name} can be put in. They go in from the inside, and nobody can reach the ${n > 1 ? 'others' : 'other one'} once the box is shut. That can be enough for a small motor that turns lightly. If it is not, give the box a lid.` });
   if (split.cut.length) out.push({ level: 'warn', text: `${split.cut.length > 1 ? `${split.cut.length} screws` : 'A screw'} through the end wall of the box ${split.cut.length > 1 ? 'are' : 'is'} right where the halves meet, so ${split.cut.length > 1 ? 'they have' : 'it has'} only half a hole in each. Turn the motor or the holes a little.` });
   return out;
 }

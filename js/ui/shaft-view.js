@@ -111,7 +111,8 @@ export function buildShaftView(shaft, {
   }
 
   // What goes on it.
-  for (const part of design.parts) {
+  // The arm of a servo is in a hollow in its gear, so it goes on top of that.
+  for (const part of [...design.parts].sort((a, b) => (a.kind === 'arm') - (b.kind === 'arm'))) {
     if (part.kind === 'stop') continue;
     const holder = svg('g', { 'data-part': partKey(part), class: 'shaft-part' }, [svg('title', {}, partLabel(part))]);
     const chosen = partKey(part) === picked;

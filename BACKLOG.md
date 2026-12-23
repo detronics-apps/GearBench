@@ -97,33 +97,6 @@ between the shafts in 2.12.0 (js/split.js, js/box-halves.js). What is left:
 
 ---
 
-## Servos as motors, with the servo's own head in the gear
-
-*Asked for on 2026-12-23: "add to backlog is also to add different servos. As motors, of the
-servo head mounting to a gear. As this can also do the back and forth movement that we want
-for rack gear."*
-
-**Where:** Gear train → Motor, beside the NEMA and geared motors (js/motor.js).
-
-A hobby servo turns to an angle and back by itself, usually through half a turn. So a rack
-driven by one needs no missing teeth, and no switch at its ends. What it has to do:
-
-- **Sizes to choose from**: the micro servo (9 g), the standard one, and your own. Off the maker's
-  drawing, as with the other motors. They are held by two ears with screws, and the shaft is
-  not in the middle of the body, which `motorOf` can already say.
-- **How the gear sits on it.** Either on the plastic or metal arm that comes with it (the "horn"):
-  a pocket in the side of the gear in the shape of the arm, with small screws through it. Or
-  straight on its splined shaft. A spline that small does not print well, so the arm comes first.
-  The pocket is new: js/holes.js only knows round holes. The arms differ from make to make, so
-  the sizes have to be yours to change, with a note to measure.
-- **How far it turns**: 180° by default, yours to change. Then the train goes back and forth over that
-  angle, and the travel of a rack follows from it: `shuttle` in js/rack.js, with the angle setting
-  the ends and not the rack. A gear train in between makes the rack go further, or push harder.
-- **What to say**: the force it can give is in its datasheet at a voltage, and it needs something
-  to tell it where to go. A servo that turns all the way round is an ordinary geared motor.
-
----
-
 ## A lever or a slide that follows a pin
 
 *Asked for on 2026-12-23: "Or have a cam follower follow that pin as the gear

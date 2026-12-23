@@ -14,7 +14,7 @@ import { BELTS, beltWidthOf } from './pulley.js';
 import { grooveOf } from './gearmath.js';
 import { teethText } from './halves.js';
 import { TOOTH_CUTS } from './train.js';
-import { screwText } from './motor.js';
+import { screwText, wordFor } from './motor.js';
 import { sealOf } from './split.js';
 
 const mm = (value) => String(Number(Number(value).toFixed(1)));
@@ -50,7 +50,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     const bore = geometry.internal ? null : boreSpecOf(node, shaft);
     const extra = gear.features.map((f) => `, ${labelOf(f)}`).join('');
     const drilled = gear.features.length ? `, ${gear.features.reduce((n, f) => n + f.count, 0)} holes Ø${mm(gear.features[0].d)} through the rim` : '';
-    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}${extra}` : `, teeth inside${drilled}`;
+    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}${bore.pocket ? ` and a hollow ${mm(bore.pocket.depth)} mm deep for the arm of the servo` : ''}${extra}` : `, teeth inside${drilled}`;
     if (node.chain) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
@@ -87,11 +87,12 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     const { design } = shaft;
     if (shaft.motor) {
       const { motor } = shaft;
-      add('motor', motor.name, `shaft Ø${mm(motor.d)} × ${mm(motor.long)} mm${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}`, '', false);
-      if (design.screws && !box.open) add('bolt', 'Screws for the motor', `${screwText(design.screws, box.wall)}, cap head`, 'Steel', false, design.screws.count);
+      add('motor', motor.name, `${motor.servo ? `case ${mm(motor.servo.caseLong)} × ${mm(motor.servo.caseWide)} mm, with the arm that ${{ two: 'has two ends', four: 'has four ends', round: 'is round' }[motor.servo.arm.shape]} and its screws`
+        : `shaft Ø${mm(motor.d)} × ${mm(motor.long)} mm${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}`}`, '', false);
+      if (design.screws && !box.open) add('bolt', `Screws for the ${wordFor(motor)}`, `${screwText(design.screws, box.wall)}, cap head`, 'Steel', false, design.screws.count);
     } else add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${barOf(shaft)}`, 'Steel', true);
     for (const part of design.parts) {
-      if (['gear', 'stop', 'motor'].includes(part.kind)) continue;
+      if (['gear', 'stop', 'motor', 'arm'].includes(part.kind)) continue;
       const label = partLabel(part);
       const [name, size] = part.kind === 'nut' ? [part.nut.wing ? 'Wing nut' : 'Nut', `M${mm(part.d)}, with a washer`]
         : part.bush || part.kind === 'bush' ? ['Brass bush', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.z1 - part.z0)} mm`]

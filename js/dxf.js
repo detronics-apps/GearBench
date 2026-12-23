@@ -27,6 +27,7 @@ export const DXF_LAYERS = {
   profile: { name: 'GEAR_PROFILE', colour: 7 },
   bore: { name: 'BORE', colour: 7 },
   pins: { name: 'PINS', colour: 6 },
+  hollow: { name: 'HOLLOW', colour: 6 },
   pitch: { name: 'PITCH_CIRCLE', colour: 3 },
   reference: { name: 'REFERENCE', colour: 8 },
   centre: { name: 'CENTRE_MARK', colour: 1 },
@@ -118,6 +119,8 @@ export function gearEntities(geometry, outline, {
   // has to line up with the shaft.
   if (boreProfile?.length) {
     entities.push(polyline(boreProfile.map(place), { layer: DXF_LAYERS.bore.name }));
+    // The hollow for the arm of a servo does not go through, so a cutter has to leave it alone.
+    if (boreProfile.pocket) entities.push(polyline(boreProfile.pocket.loop.map(place), { layer: DXF_LAYERS.hollow.name }));
   } else if (bore > 0) {
     entities.push(circle(cx, cy, bore, { layer: DXF_LAYERS.bore.name }));
   }
@@ -186,7 +189,7 @@ export function trainEntities(model, layout, {
   const beside = (r) => { const spot = { x: row.x + r, y: row.y - r }; row.x += 2 * r + 10; return spot; };
   for (const loop of enclosure) entities.push(polyline(loop, { layer: DXF_LAYERS.box.name }));
   if (split) entities.push(line(split.from.x, split.from.y, split.to.x, split.to.y));
-  for (const { x, y, r } of drills) entities.push(circle(x, y, r, { layer: DXF_LAYERS.bore.name }));
+  for (const { x, y, r, loop } of drills) entities.push(loop ? polyline(loop, { layer: DXF_LAYERS.bore.name }) : circle(x, y, r, { layer: DXF_LAYERS.bore.name }));
 
   for (const node of model.nodes) {
     const centre = at(node.id);

@@ -55,8 +55,9 @@ test('a lesson never changes the ratio of your own train', () => {
       const before = preset.build();
       const after = l.apply(before);
       if (!after) continue;
-      const [a, b] = [before, after.model].map((m) => outputOf(solveTrain(m)).ratio);
-      assert.ok(Math.abs(a - b) < 1e-9, `${l.id}: ${a} became ${b}`);
+      // A gear on its own has no output, and then it should not get one either.
+      const [a, b] = [before, after.model].map((m) => outputOf(solveTrain(m))?.ratio ?? null);
+      assert.ok(a === b || Math.abs(a - b) < 1e-9, `${l.id}: ${a} became ${b}`);
     }
   }
 });

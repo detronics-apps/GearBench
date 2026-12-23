@@ -32,6 +32,7 @@ import { slotOutline } from '../shaft.js';
 import { spotsOf } from '../holes.js';
 import { racksOn, rackOutline } from '../rack.js';
 import { isRed } from '../clash.js';
+import { cutsFor } from '../motor.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -141,6 +142,12 @@ export function gearGroup(geometry, {
       // A keyway or a spline is a shape rather than a hole, so it is drawn as
       // a path when one is supplied. It sits inside the gear group so it turns
       // with the teeth — which is the point of a keyway.
+      // The hollow for the arm of a servo is dashed when it is on the far side.
+      const { pocket } = boreProfile ?? {};
+      if (pocket) group.appendChild(svg('path', {
+        d: toPath(pocket.loop), stroke, 'stroke-width': strokeWidth * 0.8, 'stroke-linejoin': 'round',
+        ...(pocket.side === 'top' ? { fill: 'var(--border-strong)' } : { fill: 'none', 'stroke-dasharray': `${(strokeWidth * 3).toFixed(3)} ${(strokeWidth * 2).toFixed(3)}` }),
+      }));
       group.appendChild(boreProfile?.length
         ? svg('path', {
           d: toPath(boreProfile), fill: 'var(--panel)', stroke,
@@ -458,8 +465,8 @@ export function buildTrainScene(model, layout, result, {
     const hit = isRed(red, `motor ${id}`);
     const line = { fill: 'none', stroke: hit ? 'var(--danger)' : 'var(--text-dim)', 'stroke-width': hit ? 2 : 1, 'stroke-dasharray': '5 3' };
     overlay.appendChild(svg('g', { class: 'motor', 'data-shaft': id, 'pointer-events': 'none' }, [
-      svg('path', { ...line, d: `${motor.face.map((p, i) => `${i ? 'L' : 'M'}${at(p).x.toFixed(2)} ${at(p).y.toFixed(2)}`).join('')}Z` }),
-      ...[{ x: 0, y: 0, r: motor.hole / 2 }, ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))].map((h) => svg('circle', { ...line, 'stroke-dasharray': '3 2', cx: at(h).x.toFixed(2), cy: at(h).y.toFixed(2), r: (h.r * scale).toFixed(2) })),
+      ...[motor.face, ...cutsFor(motor).loops].map((loop) => svg('path', { ...line, d: `${loop.map((p, i) => `${i ? 'L' : 'M'}${at(p).x.toFixed(2)} ${at(p).y.toFixed(2)}`).join('')}Z` })),
+      ...cutsFor(motor).rounds.map((h) => svg('circle', { ...line, 'stroke-dasharray': '3 2', cx: at(h).x.toFixed(2), cy: at(h).y.toFixed(2), r: (h.r * scale).toFixed(2) })),
     ]));
   }
 

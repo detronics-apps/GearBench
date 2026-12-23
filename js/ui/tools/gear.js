@@ -75,6 +75,7 @@ export function render(ctx) {
     majorDiameter: g.boreMajor,
     play: g.borePlay,
     cut: g.boreCut,
+    pocket: node ? g.borePocket : null,
   };
   const bore = resolveBore(boreSpec);
   const borePoints = g.bore > 0 ? boreOutline(boreSpec, { steps: 40 }) : null;
@@ -345,7 +346,7 @@ export function render(ctx) {
       ].filter(Boolean),
       addTitle: g.internal || fixed ? 'Put on this gear' : 'Fix it to its shaft with',
       adds: [
-        ...(g.internal || fixed || loose ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain' && (!node || !shaftOf(box.shafts, node.id)?.motor || t.id === 'flat')).map((t) => ({
+        ...(g.internal || fixed || loose ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain' && (!node || !shaftOf(box.shafts, node.id)?.motor || (t.id === 'flat' && shaftOf(box.shafts, node.id).motor.flat))).map((t) => ({
           label: t.label, note: t.hint, run: () => fix(t.id),
         }))),
         ...(side && atLeast('advanced') ? sideChoices(side).map((c) => ({ label: c.label, note: c.note, run: () => putOn(side, c, node?.name || 'this gear', putSides) })) : []),
@@ -438,18 +439,19 @@ function boreSection(g, bore, geometry, patch, onShaft, motor) {
   const spline = splineForBore(g.bore);
   const hex = g.boreType === 'hex';
   const fields = [
-    motor ? el('p', { class: 'field__hint', text: `It sits on the shaft of the motor, Ø${fmtNum(motor.d, 4)} mm, so the hole follows that. Change the motor under Motor, in the gear train.` }) : numberField(!hex ? 'Bore diameter' : g.boreCut ? 'Shaft diameter' : 'Hex bar, across the flats', g.bore, (value) => patch({ bore: value }), {
+    motor?.servo ? el('p', { class: 'field__hint', text: `${bore.pocket ? `The servo turns it with its arm. That sits in a hollow in the ${bore.pocket.side} side, ${fmtNum(bore.pocket.depth, 3)} mm deep and ${fmtNum(bore.pocket.long, 4)} mm long.` : 'The servo turns it.'} The hole in the middle, Ø${fmtNum(g.bore, 4)} mm, is for the screw of the arm. Change the servo under Motor, in the gear train.` })
+      : motor ? el('p', { class: 'field__hint', text: `It sits on the shaft of the motor, Ø${fmtNum(motor.d, 4)} mm, so the hole follows that. Change the motor under Motor, in the gear train.` }) : numberField(!hex ? 'Bore diameter' : g.boreCut ? 'Shaft diameter' : 'Hex bar, across the flats', g.bore, (value) => patch({ bore: value }), {
       min: onShaft ? 1 : 0, max: 400, step: 1, unit: 'mm', key: 'bore-diameter',
       hint: onShaft ? `This is the shaft’s size, so every gear on the same shaft gets it.${g.boreCut ? ` The biggest hexagon that fits on it is ${fmtNum(bore.bar, 3)} mm across the flats.` : ''}` : 'Zero leaves the gear solid.',
     }),
-    chipField('Fixing', Object.values(BORE_TYPES).filter((type) => !motor || type.id === 'plain' || (type.id === 'flat' && motor.flat)).map((type) => ({
+    !motor?.servo && chipField('Fixing', Object.values(BORE_TYPES).filter((type) => !motor || type.id === 'plain' || (type.id === 'flat' && motor.flat)).map((type) => ({
       value: type.id, label: type.label, title: type.hint,
     })), g.boreType, (value) => patch({
       // Clearing the overrides puts the standard back for the new type.
       boreType: value, boreSlotWidth: 0, boreSlotDepth: 0, boreCount: 0, boreMajor: 0,
     })),
-    el('p', { class: 'field__hint', text: BORE_TYPES[g.boreType]?.hint || '' }),
-  ];
+    !motor?.servo && el('p', { class: 'field__hint', text: BORE_TYPES[g.boreType]?.hint || '' }),
+  ].filter(Boolean);
 
   // The slot is the standard one for this hole until somebody says otherwise.
   const own = atLeast('advanced');

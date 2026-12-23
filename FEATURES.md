@@ -128,6 +128,13 @@ carry a load for a living still needs ISO 6336.
 **Show it:** Planetary set → Planets fitted → 8.
 **For the skill:** a message about something on the screen should say where that is, and take you there.
 
+### Servos            (v2.14.0, 2026-12-23)
+**What it does:** a servo on the wall instead of a motor, with its arm in a hollow in the first gear. Everything behind it goes there and back.
+**Why it is there:** "add different servos. As motors, of the servo head mounting to a gear. As this can also do the back and forth movement that we want for a rack gear."
+**How it was decided:** the shaft of a servo has tiny teeth that no printer makes well, and it comes with an arm that already fits them. So the gear holds the arm and not the shaft. The arm sits at one height only, so the box follows the servo and leaves just the right room on that side. The angle and the travel are one thing seen from two ends, so either can be typed in. The cases are nearly the same for every make and the arms are not, so the arm is at Advanced and says to measure, and the case is at Expert.
+**What it says out loud:** a servo needs something that tells it where to go. It stalls at a torque that sellers print large, and that is not what it can keep up.
+**Show it:** Start from → Servo rack → 3D. Then Motor → 90°, and watch the rack get shorter.
+
 ### A box that opens between the shafts            (v2.12.0, 2026-12-23)
 **What it does:** the box is two halves that meet in the middle of all the shafts, with bolts and nuts, two pins, and a gasket if you want one.
 **Why it is there:** "perhaps a split between all the shafts through the gearbox. Of like an interface between the lid of the gearbox and the base. And like a mounting pattern and say a gasket or something that goes in between."
@@ -147,7 +154,7 @@ carry a load for a living still needs ISO 6336.
 **Why it is there:** "adding mounting holes to the gearbox… it can be on like the ring, where we add a flange of like mounting holes that matches the motor." And: "we just start from a motor."
 **How it was decided:** a motor has two good bearings already, and a third one in the box would only fight them. So the first gear goes straight on its shaft. The price is that the gear hangs on the end of a stick, and the app says how far out it is and how hard it is pushed. A motor stands on the side where its shaft reaches. The box grows round its screws, because they go in from inside. The sizes come from the drawings of real motors, and can be changed, because only the front is the same for every make. How much sideways push a motor takes is not in those drawings, so the app does not pretend to know.
 **The ring:** in a geared motor the ring is what everything is screwed to. If its holes are the same as those of the motor, one set of screws holds the ring, the wall and the motor.
-**Show it:** Start from → 3D printer belt → 3D. Only that example has a motor.
+**Show it:** Start from → 3D printer belt → 3D.
 
 ### Screws and feet            (v2.9.0, 2026-12-23)
 **What it does:** screws all round the lid, feet to bolt the box down, and holes and solid ends for racks.
