@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.9.0
+
+**Screws in the lid.** *Screws and feet*, at Advanced, puts screws all round the lid: one at
+every corner, and never further apart than keeps it flat. Choose the size, and how many if
+you want to. Where the wall is too thin for them it gets a thicker place round each screw. The
+app says how long they have to be and which holes to make. A printed box needs nothing more,
+because the screws cut their own thread in it.
+
+**Feet to bolt it down.** Both sides of the flat bottom get a strip with holes in it, filled
+in along the corner so it does not snap off. A shrink-wrapped box gets a flat base with them.
+The feet belong to the box and not to the lid, so it opens while it is bolted down.
+
+**Racks you can fix something to.** Holes behind the teeth, all along the rack or at one end,
+for the finger of a gripper or a table. And *Solid* ends: a block that the gear cannot get
+past, for when the motor does not stop in time.
+
+**Everywhere it should be.** All of it is in the drawings, in 3D, in the DXF and STL files, on
+the parts list and in the report, with a table of where every screw goes. In Interactive, tap
+the wall of the box and press Screws, or +. *Compound train* and *Rack gripper* show it.
+
+**Fixed:** *Fit in* could end up a little off when part of the box does not grow with the
+gears. It now goes on until it fits.
+
 ## 2.8.0
 
 **Racks: a gear that goes along instead of round.** Choose *Rack* under *Add*, or under + in

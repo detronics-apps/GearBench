@@ -27,6 +27,7 @@ import {
 } from './planetary.js';
 import { sideOn } from './stages.js';
 import { racksOn, dropRacks, racksFrom } from './rack.js';
+import { mountFrom } from './mount.js';
 
 export const MODEL_VERSION = 6;
 
@@ -1337,6 +1338,7 @@ export function migrateTrain(incoming) {
       clearance: positive(incoming.box?.clearance) || base.box.clearance,
       wall: positive(incoming.box?.wall) || base.box.wall,
       base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? within(incoming.box.base, 0, 5000, null) : null,
+      ...mountFrom(incoming.box, { within }),
     },
     fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
     service: migrateService(incoming.service),
@@ -1492,9 +1494,10 @@ export const PRESETS = {
   },
   compound: {
     label: 'Compound train',
-    hint: 'Two stages, and the reductions multiply. Every gear has a hexagonal hole and sits on hex bar, so nothing slips and there is no key to cut.',
+    hint: 'Two stages, and the reductions multiply. Every gear has a hexagonal hole and sits on hex bar, so nothing slips and there is no key to cut. The lid is screwed on, and the box has feet to bolt it down.',
     build: () => ({
       ...createTrain(),
+      box: { mode: 'rect', clearance: 10, wall: 6, base: null, screws: { d: 4, count: 0 }, feet: { d: 5, count: 2 } },
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
         { id: 'g2', kind: 'gear', name: 'Counter A', z: 54, parent: 'g1', link: 'mesh', angle: 0 },
@@ -1585,7 +1588,7 @@ export const PRESETS = {
   },
   rack: {
     label: 'Rack gripper',
-    hint: 'One motor, two racks. They slide opposite ways, so a finger on each makes a hand that opens and closes. At the end of the racks everything turns back, the motor as well.',
+    hint: 'One motor, two racks. They slide opposite ways, so a finger on each makes a hand that opens and closes. There are holes to screw the fingers on. At the end of the racks everything turns back, the motor as well.',
     build: () => ({
       ...createTrain(),
       defaults: { m: 1.5, alphaDeg: 20, width: 12, material: 'pla', backlash: 0.1 },
@@ -1597,8 +1600,8 @@ export const PRESETS = {
       ],
       nextId: 5,
       racks: [
-        { id: 'r3', name: 'Upper finger', parent: 'g2', angle: 90, travel: 40 },
-        { id: 'r4', name: 'Lower finger', parent: 'g2', angle: 270, travel: 40 },
+        { id: 'r3', name: 'Upper finger', parent: 'g2', angle: 90, travel: 40, solid: true, holes: { d: 3, count: 2, at: 'end' } },
+        { id: 'r4', name: 'Lower finger', parent: 'g2', angle: 270, travel: 40, solid: true, holes: { d: 3, count: 2, at: 'start' } },
       ],
     }),
   },

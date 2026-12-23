@@ -165,7 +165,7 @@ export const dxfFilename = (parts) =>
  * Each gear is put on its own layer so a cutter can take one at a time.
  */
 export function trainEntities(model, layout, {
-  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, setFor = null, enclosure = [],
+  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, setFor = null, enclosure = [], drills = [],
 } = {}) {
   const entities = [];
   const at = (nodeId) => layout.positions[nodeId];
@@ -175,6 +175,7 @@ export function trainEntities(model, layout, {
   const row = { x: layout.bounds.minX, y: Math.min(layout.bounds.minY, ...enclosure.flat().map((p) => p.y)) - 10 };
   const beside = (r) => { const spot = { x: row.x + r, y: row.y - r }; row.x += 2 * r + 10; return spot; };
   for (const loop of enclosure) entities.push(polyline(loop, { layer: DXF_LAYERS.box.name }));
+  for (const { x, y, r } of drills) entities.push(circle(x, y, r, { layer: DXF_LAYERS.bore.name }));
 
   for (const node of model.nodes) {
     const centre = at(node.id);
@@ -231,6 +232,7 @@ export function trainEntities(model, layout, {
     // Drawn on its own its teeth point up; here they point at the gear.
     const put = ({ x, y }) => ({ x: place.x + place.along.x * (x + s) - place.dir.x * y, y: place.y + place.along.y * (x + s) - place.dir.y * y });
     entities.push(polyline(rackOutline(place).map(put), { layer: DXF_LAYERS.profile.name }));
+    for (const spot of place.holes?.spots ?? []) { const { x, y } = put(spot); entities.push(circle(x, y, spot.r, { layer: DXF_LAYERS.bore.name })); }
   }
   return entities;
 }

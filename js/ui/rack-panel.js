@@ -4,9 +4,10 @@
  */
 
 import { el } from './dom.js';
-import { section, numberField, sliderField, buttonRow, button, stat, atLeast } from './widgets.js';
+import { section, numberField, sliderField, selectField, chipField, buttonRow, button, stat, atLeast } from './widgets.js';
 import { nodeById } from '../train.js';
-import { updateRack, removeRack, addRack, strokeOf, turnsPerStroke, TRAVEL, RACK_TEETH, SPARE, RAMP } from '../rack.js';
+import { updateRack, removeRack, addRack, strokeOf, turnsPerStroke, TRAVEL, RACK_TEETH, RAMP, HOLES_AT, MOST_HOLES } from '../rack.js';
+import { SCREWS } from '../mount.js';
 import { workOut } from '../bench.js';
 import { fmtNum } from '../format.js';
 import { note } from './moments.js';
@@ -38,6 +39,8 @@ export function rackSection(model, rack, result, force, update) {
   const set = (values) => update((draft) => { draft.train = updateRack(draft.train, id, values); });
   const stroke = strokeOf(model, result.speeds);
   const own = stroke?.racks.find((r) => r.id === id);
+  const { holes } = place;
+  const drill = (values) => set({ holes: { d: 4, count: 2, at: 'all', ...rack.holes, ...values } });
   const facts = [
     ['Length', `${mm(place.length)} mm`],
     ['Room it needs, end to end', `${mm(place.reach * 2)} mm`],
@@ -47,6 +50,7 @@ export function rackSection(model, rack, result, force, update) {
     ...(atLeast('advanced') ? [
       ['Height, back to tooth tip', `${mm(place.height)} mm`],
       ['Width', `${mm(rack.width)} mm, the same as its gear`],
+      holes?.step && ['From one hole to the next', `${mm(holes.step)} mm`],
       ['From the middle of the gear to its pitch line', `${mm(place.ref)} mm`],
       Number.isFinite(force) && force > 0 && ['Pushes with', `${fmtNum(force, 3)} N`],
     ] : []),
@@ -64,13 +68,26 @@ export function rackSection(model, rack, result, force, update) {
     }),
     numberField('Teeth', place.teeth, (teeth) => set({ teeth }), {
       min: RACK_TEETH[0], max: RACK_TEETH[1], step: 1, integer: true, key: 'rack-teeth',
-      hint: `${SPARE} of them at each end are spare, so it cannot run off.`,
+      hint: `${place.spare} of them at each end are spare, so it cannot run off.`,
       info: 'Choose this instead and the travel follows. The teeth are as big as those of its gear, or they would not fit.',
     }),
     sliderField(`Where it sits on ${nameOf(model, parent)}`, ((rack.angle % 360) + 360) % 360, (angle) => set({ angle }), {
       min: 0, max: 355, step: 5, format: (v) => `${v}°`, key: 'rack-angle',
       info: '0° is to the right of the gear, 90° above it, 180° to the left and 270° below. The rack always slides square to that.',
     }),
+    atLeast('advanced') && chipField('Its ends', [
+      { value: 'open', label: 'Open', title: 'Teeth right to the end, so it can slide out' },
+      { value: 'solid', label: 'Solid', title: 'A block at each end that the gear cannot get past' },
+    ], place.block ? 'solid' : 'open', (value) => set({ solid: value === 'solid' || undefined }), {
+      info: 'If the motor does not stop in time, a block at the end keeps the rack from running off its gear. It is there for when something goes wrong. A switch is still what stops it every time.',
+    }),
+    atLeast('advanced') && selectField('Holes to screw something on', [{ value: 0, label: 'None' }, ...SCREWS.map(({ d }) => ({ value: d, label: `For M${d}` }))], holes?.d ?? 0,
+      (d) => (Number(d) ? drill({ d: Number(d) }) : set({ holes: undefined })), {
+        key: 'rack-holes', info: 'Straight through from side to side, behind the teeth: for the finger of a gripper, a table or a switch. For big screws the rack gets thicker there.',
+        hint: holes ? 'Keep whatever you screw on outside the box. The rack only just fits through the wall.' : null,
+      }),
+    atLeast('advanced') && holes && numberField('How many holes', rack.holes.count, (count) => drill({ count }), { min: 1, max: MOST_HOLES, step: 1, integer: true, key: 'rack-hole-count' }),
+    atLeast('advanced') && holes && chipField('Where', Object.entries(HOLES_AT).map(([value, label]) => ({ value, label })), rack.holes.at, (at) => drill({ at })),
     el('dl', { class: 'dims' }, facts.flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
     buttonRow([
       button(`Go to ${nameOf(model, parent)}`, () => update((draft) => { draft.selectedId = parent; }), { small: true, key: 'rack-gear' }),
@@ -114,7 +131,7 @@ export function rackPanels(model, box, result, picked) {
     worked: [
       `${nameOf(model, parent)}: π × ${fmtNum(g.m, 4)} × ${g.z} = ${mm(place.perTurn)} mm a turn`,
       `${rack.name} travels ${mm(place.travel)} mm, and that is ${turnsOf(place.travel / place.perTurn)}`,
-      `Teeth: ${mm(place.travel)} / ${mm(place.pitch)} = ${Math.ceil(place.travel / place.pitch - 1e-6)}, and ${SPARE} spare at each end makes ${place.teeth}`,
+      `Teeth: ${mm(place.travel)} / ${mm(place.pitch)} = ${Math.ceil(place.travel / place.pitch - 1e-6)}, and ${place.spare} spare at each end makes ${place.teeth}`,
       ...(stroke ? [`One way at full speed: ${fmtNum(stroke.full, 3)} s, with the slowing down ${fmtNum(stroke.seconds, 3)} s`] : []),
     ].join('\n'),
   }, {

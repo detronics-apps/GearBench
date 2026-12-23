@@ -26,7 +26,7 @@ import { barOf } from './parts.js';
 import { howOften } from './upkeep.js';
 import { BELTS } from './pulley.js';
 import { CHAINS } from './sprocket.js';
-import { strokeOf, turnsPerStroke, rackForces, SLIDE, SPARE } from './rack.js';
+import { strokeOf, turnsPerStroke, rackForces, SLIDE } from './rack.js';
 import { fmtNum, fmtRatio, fmtHours, fmtDirection } from './format.js';
 
 /** All of it, one gear with its shaft, or just the gear. */
@@ -208,10 +208,12 @@ function rackBlocks(work, { rack, ids, names }) {
     names.length > 1 ? text(`Make ${names.length} of these, all the same: ${list(names)}.`) : null,
     draw('rack', ids[0]),
     facts([
-      ['Teeth', `${place.teeth}, of which ${SPARE} at each end are spare`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
+      ['Teeth', `${place.teeth}, of which ${place.spare} at each end are spare`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
       ['Teeth are', g.betaDeg ? `${TOOTH_CUTS[g.helix].label.toLowerCase()}, ${fmtNum(g.betaDeg, 4)}°, to match the gear` : 'straight'],
       ['Length', `${mm(place.length)} mm`], ['Height, back to tooth tip', `${mm(place.height)} mm`], ['Width', `${mm(width)} mm`],
       ['From one tooth to the next', `${mm(place.pitch)} mm`], ['Depth of a tooth', `${mm(place.ha + place.hf)} mm`], ['Sides of a tooth lean over', `${fmtNum(g.alphaDeg, 4)}°`],
+      place.block ? ['Solid block at each end', `${mm(place.block)} mm long, as high as the teeth`] : null,
+      place.holes ? ['Holes from side to side', `${place.holes.spots.length} × Ø${place.holes.hole} mm for M${place.holes.d}, ${mm(place.back / 2)} mm from the back${place.holes.spots.length > 1 ? `, ${mm(place.holes.step)} mm apart` : ''}, the first ${mm(place.length / 2 + place.holes.spots[0].x)} mm from the left end`] : null,
       ['Material', materialOf(materialIdOf(model, nodeById(model, parent))).label],
       box.open ? null : ['Opening in the wall, at both ends', `${open(width)} mm along the shafts × ${open(place.height)} mm`],
     ]),
@@ -273,6 +275,7 @@ function gearboxBlocks(work) {
   const { model, box, layout, chains, belts, problems } = work;
   const from = origin(work);
   const open = problems.filter((p) => p.level !== 'info');
+  const { screws, feet } = box.mount ?? {};
   return [
     draw('gears'),
     draw('box'),
@@ -280,6 +283,9 @@ function gearboxBlocks(work) {
       [`${box.open ? 'Over everything' : 'Outside'} (L × H × W)`, `${mm(box.size.length)} × ${mm(box.size.height)} × ${mm(box.size.width)} mm`],
       box.open ? null : ['Walls', `${mm(box.wall)} mm`],
       ['Gap beside the gears', `${mm(box.clearance)} mm`],
+      screws ? ['Screws for the lid', `${screws.spots.length} × M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}`] : null,
+      screws ? ['Their holes', `Ø${screws.hole} mm through the lid, Ø${screws.tap} mm and ${mm(screws.depth)} mm deep in the box`] : null,
+      feet ? ['Feet', `${mm(feet.thick)} mm thick, ${feet.holes.length} holes Ø${feet.hole} mm for M${feet.d}, ${mm(feet.holes.at(-1).x - feet.holes[0].x)} mm from side to side${feet.count > 1 ? ` and ${mm(feet.holes[feet.count - 1].z - feet.holes[0].z)} mm along` : ''}`] : null,
       ['Turned with', `${fmtNum(model.inputTorque, 3)} N·m`],
     ]),
     head('Shafts, and where they go'),
@@ -289,6 +295,8 @@ function gearboxBlocks(work) {
       hole: s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
     }))),
     text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.`),
+    screws ? head('Where the screws of the lid go') : null,
+    screws ? grid([['nr', 'Screw'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1]], screws.spots.map((s, i) => ({ nr: i + 1, x: mm(s.x - from.x), y: mm(s.y - from.y) }))) : null,
     model.nodes.length > 1 ? head('How the gears hang together') : null,
     model.nodes.length > 1 ? grid([['name', 'Gear'], ['z', 'Teeth', 1], ['on', 'Turned by'], ['a', 'Shafts apart, mm', 1]], coordinateTable(model, layout, originNode(model)).map((row) => {
       const node = nodeById(model, row.id);
@@ -312,6 +320,10 @@ export function buildSteps({ model, box, chains, belts, upkeep, result }) {
   const pins = box.dowels.filter((d) => d.length);
   const slots = box.shafts.filter((s) => s.slot);
   const { oil } = upkeep;
+  const { screws, feet } = box.mount ?? {};
+  // A gear cannot be dropped onto a rack with solid ends from the side, so that one is there first.
+  const [first, later] = [box.racks.filter((r) => r.place.block), box.racks.filter((r) => !r.place.block)];
+  const through = box.open ? '' : ' through the opening in the wall';
   const turns = Math.ceil(Math.abs(outputBody(model, result)?.ratio ?? 0));
   return [
     'Get everything on the parts list together. Take the sharp edges off what you made, and blow the chips and dust out.',
@@ -319,14 +331,16 @@ export function buildSteps({ model, box, chains, belts, upkeep, result }) {
     box.shafts.length > 1 ? 'Put every shaft together by itself first, as on its own page.' : 'Put the shaft together, as on its own page.',
     belts.length ? 'Put each belt round its pulleys now. It has no joint, so it has to go in together with their shafts.' : null,
     box.open ? 'Put the shafts in the frame that holds them, at the places in the table of shafts.' : 'Lay the box down on its closed side, with the open side up.',
+    first.length ? `Slide ${list(first.map((r) => r.name))} in${through}, with the teeth to where the gear will be. ${first.length > 1 ? 'They have' : 'It has'} solid ends, so ${first.length > 1 ? 'they have' : 'it has'} to be there before the gears are.` : null,
     held.length ? `Fix ${list(held.map((id) => partName(model, id)))} to the box so that ${held.length > 1 ? 'they cannot' : 'it cannot'} turn. This design does not say how: screws, a press fit or a printed key all do.` : null,
     box.open ? null : box.shafts.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time. Turn them until the teeth drop in between each other. Never force one.' : 'Lower the shaft in with its bearings.',
     sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
     chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
-    box.racks.length ? `Slide ${list(box.racks.map((r) => r.name))} in${box.open ? '' : ' through the opening in the wall'}, teeth to the gear, and turn the input until ${box.racks.length > 1 ? 'all of them are' : 'it is'} half-way.${box.racks.length > 1 ? ' If one is further along than the others, pull it out and put it in one tooth over.' : ''} Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.` : null,
+    box.racks.length ? `${later.length ? `Slide ${list(later.map((r) => r.name))} in${through}, teeth to the gear, and turn` : 'Turn'} the input until ${box.racks.length > 1 ? 'all the racks are' : `${box.racks[0].name} is`} half-way.${box.racks.length > 1 ? ' If one is further along than the others, take it out of the teeth and put it back one tooth over.' : ''} Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.` : null,
     slots.length ? `Slide ${list(slots.map((s) => s.name))} along until the chain or belt gives a little when you press on it, and no more. Then do up the nuts.` : null,
     oil?.fill ? `Pour in the oil: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep.` : oil ? `Put ${oil.viscosity ? 'oil' : 'grease'} on all the teeth.` : null,
-    box.open ? null : 'Put the lid on and press it down evenly, so that every bearing goes into its hole straight. The design has no screw holes yet: use clamps, glue, or drill your own where there is room.',
+    box.open ? null : 'Put the lid on and press it down evenly, so that every bearing goes into its hole straight.' + (screws ? ` Then put in the ${screws.spots.length} screws, M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}. Do them all up loosely first and then tight, each time going to the one across. In a printed box they cut their own thread, so stop as soon as they are tight. In metal, cut the thread first.` : ' This design has no screws in the lid, so use clamps or glue, or add some under Screws and feet.'),
+    feet ? `Bolt it down by its feet with ${feet.holes.length} M${feet.d} bolts and a washer under each head. If it rocks before you tighten them, put something thin under the foot that is up, or the box bends and the shafts run stiff.` : null,
     box.racks.length ? 'Turn the input by hand until the racks are at one end of their travel, and then all the way back. It should turn just as easily everywhere. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.' : turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
     `Then let it run${box.racks.length ? ' back and forth' : ''} without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.`,
   ].filter(Boolean);

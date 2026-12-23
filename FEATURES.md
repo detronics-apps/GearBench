@@ -121,6 +121,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### Screws and feet            (v2.9.0, 2026-12-23)
+**What it does:** screws all round the lid, feet to bolt the box down, and holes and solid ends for racks.
+**Why it is there:** "adding mounting holes to the gearbox… if there's like a flat at the bottom, then we can add a flange to the sides. And add mounting also."
+**How it was decided:** nothing is there until you ask, and each can be taken off again. A screw belongs in the middle of the wall. Most printed walls are too thin for that, so there the wall gets an ear, all the way down, because then it prints standing up without support. One screw sits at every corner and the rest are spread evenly, no more than twenty times their thickness apart, which is a rule of thumb for keeping a lid flat. They move aside for a rack. Screws come in fixed sizes, so they do not grow with the train. The feet are on the box and not on the lid, or you could not open it where it stands.
+**Show it:** Start from → Compound train → 3D. Then Gearbox → Shrink-wrap, and see the ears follow the wall.
+
 ### Racks            (v2.8.0, 2026-12-23)
 **What it does:** a straight bar with teeth that a gear slides back and forth.
 **Why it is there:** "we either need to lock the travel… It can only rotate from when the rack gear is connected at the top or on one side until it is still connected on the opposite side, and then it needs to change direction. So it kind of then pulses between two set positions instead of doing full rotations." And: "add a rack example then as well."

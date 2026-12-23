@@ -14,7 +14,8 @@
  * the pinion. Drawn on its own its teeth point up, so there x is `s` and y is -`n`.
  */
 
-import { nodeById, geometryOf, turnsWith } from './train.js';
+import { nodeById, geometryOf, turnsWith, widthOf } from './train.js';
+import { screwOf, rimOf } from './mount.js';
 import { rpmToRadPerSecond } from './phase.js';
 
 const DEG = Math.PI / 180;
@@ -27,6 +28,9 @@ export const TRAVEL = [1, 5000];
 export const RAMP = 0.2;
 /** What the opening in a wall leaves free on every side of the rack, mm. */
 export const SLIDE = 0.3;
+/** Holes to screw something to a rack. */
+export const MOST_HOLES = 40;
+export const HOLES_AT = { all: 'All along it', start: 'At one end', end: 'At the other end' };
 
 /* --------------------------------------------------------------- the list -- */
 
@@ -71,35 +75,56 @@ export function rackSpec(model, rack) {
   const g = geometryOf(model, pinion);
   const pitch = Math.PI * g.m;
   const most = (TEETH[1] - 2 * SPARE) * pitch;
-  const asked = rack.teeth ? (Math.max(TEETH[0], rack.teeth) - 2 * SPARE) * pitch : rack.travel;
-  const travel = Math.min(asked, most);
-  const teeth = Math.min(TEETH[1], Math.ceil(travel / pitch - 1e-6) + 2 * SPARE);
   const ha = g.m * g.haCoef;
   const hf = g.m * g.hfCoef;
-  // Enough behind the teeth that it does not bend away from the gear. In modules, so it scales with the rest.
-  const back = 4 * g.mn;
+  const ref = g.r + g.x * g.m;
+  // How far a slanted tooth has run along the rack by the time it is at its side.
+  const lean = g.betaDeg ? (widthOf(model, pinion) / 2) * Math.tan(g.betaDeg * DEG) : 0;
+  // Solid ends start just past where the tips of the gear still reach, which for a big gear is further than the spare teeth.
+  const dip = Math.sqrt(Math.max(0, g.ra ** 2 - (ref - ha) ** 2));
+  const spare = rack.solid ? Math.max(SPARE, Math.ceil((dip + lean) / pitch + 0.5)) : SPARE;
+  const block = rack.solid ? 1.5 * pitch : 0;
+  const asked = rack.teeth ? Math.max(1, rack.teeth - 2 * spare) * pitch : rack.travel;
+  const travel = Math.min(asked, most);
+  const teeth = Math.min(TEETH[1], Math.ceil(travel / pitch - 1e-6) + 2 * spare);
+  const length = teeth * pitch + 2 * block;
+  const screw = rack.holes ? screwOf(rack.holes.d) : null;
+  // Enough behind the teeth that it does not bend away from the gear. In modules, so it scales with the rest, unless a screw needs more.
+  const back = Math.max(4 * g.mn, screw ? screw.hole + 2 * rimOf(screw) : 0);
+  const holes = screw ? drilled(rack.holes, screw, { length, y: -hf - back / 2, edge: screw.washer / 2 + 1 + lean }) : null;
   return {
     id: rack.id, name: rack.name, parent: pinion.id, geometry: g,
-    pitch, teeth, travel, length: teeth * pitch, perTurn: Math.PI * g.d,
+    pitch, teeth, travel, spare, block, holes, length, perTurn: Math.PI * g.d,
     ha, hf, back, height: ha + hf + back,
     // From the middle of the gear: a gear with a profile shift stands that much further off.
-    ref: g.r + g.x * g.m,
+    ref,
     // Both sides give up half of the play, as two gears do.
     thick: pitch / 2 - Math.min(Math.max(0, model.defaults.backlash || 0), g.m * 0.6) / 2,
   };
 }
 
+/** Holes through the side of it, in the back behind the teeth, where a finger or a table can be screwed on. */
+function drilled({ count, at }, screw, { length, y, edge }) {
+  const room = Math.max(0, length - 2 * edge);
+  const least = screw.washer + 1;
+  const n = Math.max(1, Math.min(count, 1 + Math.floor(room / least + 1e-9)));
+  const step = n > 1 ? (at === 'all' ? room / (n - 1) : Math.min(room / (n - 1), Math.max(least, 4 * screw.d))) : 0;
+  const from = { all: n > 1 ? -room / 2 : 0, start: -room / 2, end: room / 2 - step * (n - 1) }[at];
+  return { d: screw.d, hole: screw.hole, step, asked: count, spots: Array.from({ length: n }, (_, i) => ({ x: from + step * i, y, r: screw.hole / 2 })) };
+}
+
 /** The outline, teeth up, going round anticlockwise. */
-export function rackOutline({ teeth, pitch, thick, ha, hf, back, length, geometry }) {
+export function rackOutline({ teeth, pitch, thick, ha, hf, back, length, block, geometry }) {
   const slope = Math.tan(geometry.alphaRad);
-  const points = [{ x: -length / 2, y: -hf - back }, { x: length / 2, y: -hf - back }, { x: length / 2, y: -hf }];
+  const [out, face] = [length / 2, length / 2 - block];
+  const points = [{ x: -out, y: -hf - back }, { x: out, y: -hf - back }, ...(block ? [{ x: out, y: ha }, { x: face, y: ha }] : []), { x: face, y: -hf }];
   for (let i = teeth - 1; i >= 0; i -= 1) {
     const at = (i - (teeth - 1) / 2) * pitch;
     const root = thick / 2 + hf * slope;
     const tip = Math.max(0.01 * pitch, thick / 2 - ha * slope);
     points.push({ x: at + root, y: -hf }, { x: at + tip, y: ha }, { x: at - tip, y: ha }, { x: at - root, y: -hf });
   }
-  return [...points, { x: -length / 2, y: -hf }];
+  return [...points, { x: -face, y: -hf }, ...(block ? [{ x: -face, y: ha }, { x: -out, y: ha }] : [])];
 }
 
 /**
@@ -232,6 +257,9 @@ export function rackProblems(model, layout, box, result) {
     }
     for (const other of box.racks.slice(i + 1)) if (overlapZ(other, rack) && crossed(other.place.corners, rack.place.corners)) hits.add(other.name);
     if (hits.size) out.push({ level: 'error', text: `${rack.name} runs into ${[...hits].join(' and ')} on its way. Point it another way, let it travel less, or put it on a gear further along the shaft.` });
+    const { holes, geometry } = rack.place;
+    if (holes && holes.spots.length < holes.asked) out.push({ level: 'warn', text: `Only ${holes.spots.length} M${holes.d} ${holes.spots.length > 1 ? 'holes fit' : 'hole fits'} in ${rack.name}, not ${holes.asked}.` });
+    if (rack.place.block && geometry.helix === 'double' && !box.open) out.push({ level: 'warn', text: `${rack.name} has solid ends, and the teeth of its gear slant both ways. Neither can go into the box past the other. Leave the ends open, or choose teeth that are straight or slant one way.` });
     if (!box.open && box.base !== null && Math.min(...rack.place.corners.map((p) => p.y)) < box.outer.y0 - 1e-6) {
       out.push({ level: 'warn', text: `${rack.name} comes out underneath the gearbox, which stands on a flat base. Point it another way, or leave the base off.` });
     }
@@ -265,6 +293,8 @@ export function racksFrom(list, model, { ownId, nameFrom, within, most }) {
     out.push({
       id: raw.id, name: nameFrom(raw), parent: raw.parent, angle: within(raw.angle, -1e9, 1e9, 270) % 360,
       ...(teeth > 0 ? { teeth: Math.max(TEETH[0], teeth) } : { travel: within(raw.travel, ...TRAVEL, 50) }),
+      ...(raw.solid === true ? { solid: true } : {}),
+      ...(raw.holes && typeof raw.holes === 'object' ? { holes: { d: screwOf(within(raw.holes.d, 2, 10, 4)).d, count: Math.round(within(raw.holes.count, 1, MOST_HOLES, 2)), at: Object.hasOwn(HOLES_AT, raw.holes.at) ? raw.holes.at : 'all' } } : {}),
     });
   }
   return out;

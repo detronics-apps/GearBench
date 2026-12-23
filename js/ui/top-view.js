@@ -56,7 +56,7 @@ export function buildTopView(model, layout, box, {
   });
   if (showGrid && !small) root.appendChild(gridLayer(scale, px(0), pz(0)));
   // One gear on its own has no box, and nothing is driving it either.
-  if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked));
+  if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked, box.bolts));
 
   const turning = [];
   const going = [];

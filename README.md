@@ -167,6 +167,7 @@ js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat b
 js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/rack.js            racks: their teeth, their travel, and going back and forth
+js/mount.js           screws in the lid and feet: where they go, and what the box needs for them
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
 js/chain.js           which wheels a chain or belt is on, its length and its pull

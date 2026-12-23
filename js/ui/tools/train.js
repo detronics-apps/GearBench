@@ -27,6 +27,7 @@ import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRep
 import { huntingPanel } from '../wear-map.js';
 import { addRackTo, takeRackOff, rackSection, rackStats, rackPanels } from '../rack-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
+import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
 import { explainStack } from '../explain.js';
 import {
   LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
@@ -123,10 +124,10 @@ export function render(ctx) {
     },
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
-      draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || p.kind !== 'box'), {
+      draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || !(p.kind === 'box' || p.ofBox)), {
         room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!(selectedId ?? rack) && p.nodeId === (selectedId ?? rack.id)),
         onPick: (p) => {
-          if (p?.kind === 'box') { pickBox(); return; }
+          if (p?.kind === 'box' || p?.ofBox) { pickBox(); return; }
           pick(p?.nodeId || p?.shaftId || null);
         },
       }),
@@ -202,6 +203,7 @@ export function render(ctx) {
     shaft ? shaftSection(model, shaft, strength, update, selected.kind === 'planetary' ? box.shafts.filter((s) => s.members.some((m) => m.setId === selectedId)) : []) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
+    mountSection(model, box, update),
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
     driveSection(model, turning, result, shaft?.gearIds.includes(state.selectedId) ? state.selectedId : selectedId, update),
@@ -236,9 +238,10 @@ export function render(ctx) {
       camera: shown.big.camera,
       actions: boxPicked ? [
         { label: 'Design', sheet: 'box' },
+        !box.open && atLeast('advanced') ? { label: 'Screws', sheet: 'mount' } : null,
         // What it would become, so one tap shows the other shape.
         { label: model.box.mode === 'wrap' ? 'Rectangle' : 'Shrink-wrap', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: model.box.mode === 'wrap' ? 'rect' : 'wrap' } }; }) },
-      ] : rack ? [
+      ].filter(Boolean) : rack ? [
         { label: rack.name, sheet: 'rack' },
         { label: nameOf(model, rack.parent), run: () => pick(rack.parent) },
       ] : selected ? [
@@ -252,9 +255,14 @@ export function render(ctx) {
             : selected.kind === 'gear' && !selected.belt && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
-      adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
+      adds: (boxPicked && !box.open && atLeast('advanced') ? [
+        model.box.screws ? { label: 'Take the screws out', note: 'Then the lid needs clamps or glue.', run: () => setMount(update, { screws: null }) }
+          : { label: 'Screws in the lid', note: 'All round, in the wall, with a thicker place where the wall is thin.', run: () => setMount(update, { screws: screwsFor(box) }) },
+        model.box.feet ? { label: 'Take the feet off', note: 'The box itself stays as it is.', run: () => setMount(update, { feet: null }) }
+          : { label: 'Feet to bolt it down', note: 'A strip on both sides of a flat bottom, with holes in it.', run: () => setMount(update, { feet: feetFor(box) }) },
+      ] : []).concat(Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
-      })).concat(canRack(model, nodeById(model, aboutId)) ? { label: RACK.label, note: RACK.summary, run: () => addRackTo(update, aboutId) } : []).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
+      }))).concat(canRack(model, nodeById(model, aboutId)) ? { label: RACK.label, note: RACK.summary, run: () => addRackTo(update, aboutId) } : []).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
         .concat(atLeast('advanced') && canRepeat(model, aboutId) && roomAround(model, aboutId) > Math.max(1, ringOf(model, aboutId).length) ? [{
           label: 'One more of the same', note: `Another ${nameOf(model, aboutId)}, with everything on it, evenly spaced round ${nameOf(model, nodeById(model, aboutId).parent)}. Change one and all of them change.`,
           run: () => update((draft) => { draft.train = repeatAround(draft.train, aboutId, Math.max(1, ringOf(draft.train, aboutId).length) + 1); }),
@@ -1302,6 +1310,55 @@ export function shaftSizeFields(shaft, patch) {
   ];
 }
 
+/** Change the screws or the feet of the box. Feet need a flat bottom, so a round one gets that. */
+const setMount = (update, values) => update((draft) => {
+  const box = { ...draft.train.box, ...values };
+  for (const key of ['screws', 'feet']) if (!box[key]) delete box[key];
+  if (box.feet && box.mode === 'wrap' && box.base === null) box.base = 10;
+  draft.train = { ...draft.train, box };
+});
+const screwsFor = (box) => ({ d: suggestScrew(box.size), count: 0 });
+const feetFor = (box) => ({ d: suggestScrew(box.size, 4), count: 2 });
+
+/** What closes the gearbox, and what holds it down. */
+function mountSection(model, box, update) {
+  if (box.open) return null;
+  const asked = model.box;
+  const { screws, feet } = box.mount ?? {};
+  const size = (label, key, start, options) => selectField(label, [{ value: 0, label: 'None' }, ...SCREWS.map(({ d }) => ({ value: d, label: `M${d}` }))], asked[key]?.d ?? 0,
+    (value) => setMount(update, { [key]: Number(value) ? { ...start, ...asked[key], d: Number(value) } : null }), { key: `mount-${key}`, ...options });
+  const facts = [
+    ...(screws ? [
+      ['Screws for the lid', `${screws.spots.length} × M${screws.d}${screws.length ? ` × ${screws.length} mm` : ''}`],
+      ['Holes in the lid', `Ø${screws.hole} mm`],
+      ['Holes in the box, for the thread', `Ø${screws.tap} mm, ${mm0(screws.depth)} mm deep`],
+      ['Furthest apart', `${mm0(screws.gap)} mm`],
+    ] : []),
+    ...(feet ? [
+      ['Holes in the feet', `${feet.holes.length} × Ø${feet.hole} mm`],
+      ['From one foot to the other', `${mm0(feet.holes.at(-1).x - feet.holes[0].x)} mm`],
+      feet.count > 1 && ['Along one foot, first to last', `${mm0(feet.holes[feet.count - 1].z - feet.holes[0].z)} mm`],
+      ['Thickness of the feet', `${mm0(feet.thick)} mm`],
+    ].filter(Boolean) : []),
+  ];
+  return section('Screws and feet', [
+    size('Screws in the lid', 'screws', screwsFor(box), {
+      info: 'They go into the wall all round. Where the wall is too thin for them, it gets a thicker place there.',
+      hint: asked.screws ? 'In a printed box they cut their own thread. In metal, cut it first with a tap.' : 'Without them you need clamps or glue to keep the lid on.',
+    }),
+    asked.screws && numberField('How many', asked.screws.count || '', (count) => setMount(update, { screws: { ...asked.screws, count: count || 0 } }), {
+      min: 0, max: MOST_SCREWS, step: 1, integer: true, optional: true, key: 'mount-count',
+      hint: `Leave it empty for one every ${screws?.most ?? 0} mm or less, and at every corner.`,
+    }),
+    size('Feet to bolt it down', 'feet', feetFor(box), {
+      info: 'A strip along both sides of a flat bottom, with holes in it. They belong to the box and not to the lid, so you can open it while it is bolted down.',
+      hint: !asked.feet && box.mode === 'wrap' && box.base === null ? 'It gets a flat base with them.' : null,
+    }),
+    asked.feet && numberField('Bolts on each side', asked.feet.count, (count) => setMount(update, { feet: { ...asked.feet, count } }), { min: 1, max: MOST_FEET, step: 1, integer: true, key: 'mount-feet-count' }),
+    facts.length ? el('dl', { class: 'dims' }, facts.flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])) : null,
+  ].filter(Boolean), { key: 'mount', group: 'train', info: 'What keeps the gearbox shut, and what holds it down.' });
+}
+
 /** The enclosure: what shape it is, and the space it has to go in. */
 function boxSection(model, box, update) {
   const set = (host, values) => update((draft) => {
@@ -1318,6 +1375,8 @@ function boxSection(model, box, update) {
     min: 0, max: 5000, step: 5, unit: 'mm', key: `fit-${key}`, optional: true,
   });
 
+  // A round bottom has nothing for feet to be on.
+  const underneath = (base) => update((draft) => { const { feet, ...rest } = draft.train.box; draft.train = { ...draft.train, box: { ...rest, base, ...(feet && base !== null ? { feet } : {}) } }; });
   return section('Gearbox', [
     chipField('Box shape', [
       { value: 'rect', label: 'Rectangle', title: 'One plain box round everything' },
@@ -1329,7 +1388,7 @@ function boxSection(model, box, update) {
     more && box.mode === 'wrap' ? chipField('Underneath', [
       { value: 'round', label: 'Round', title: 'Follows the gears all the way round' },
       { value: 'flat', label: 'Flat base', title: 'Straight sides down to a flat bottom it can stand on' },
-    ], box.base === null ? 'round' : 'flat', (value) => set('box', { base: value === 'flat' ? 10 : null }), {
+    ], box.base === null ? 'round' : 'flat', (value) => underneath(value === 'flat' ? 10 : null), {
       info: 'A flat base goes straight down from the widest points, so the box stands level whatever angle the gears are at.',
     }) : null,
     more && box.mode === 'wrap' && box.base !== null ? numberField('How far down', box.base, (base) => set('box', { base }), {
@@ -1597,6 +1656,7 @@ function exportSection(drawn, model, layout, result, box) {
         featuresFor: (node) => box.gears.find((g) => g.id === node.id)?.features,
         setFor: (id) => setCuts(model, box, id),
         enclosure: [...box.side.outer, ...box.side.inner],
+        drills: box.drills,
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
       button('Report (PDF)', drawn.report, { small: true, key: 'report', title: 'Every gear and shaft on a page of its own, with the parts list and how to put it together' }),
       button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),

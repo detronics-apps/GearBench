@@ -252,6 +252,8 @@ test('what is in the way of a rack is named', () => {
 
 test('it is on the parts list, in the DXF and in the report, and it scales with the rest', () => {
   const model = PRESETS.rack.build();
+  // Holes for screws stay as big as the screws are, so this is about a rack without them.
+  model.racks = model.racks.map(({ solid, holes, ...rack }) => rack);
   const work = workOut(model);
   const row = work.parts.find((p) => p.kind === 'rack');
   assert.equal(row.count, 2);

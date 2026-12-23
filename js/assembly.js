@@ -33,7 +33,7 @@ export function gearPart(geometry, { width, hand = 1, bore = null, features = []
 /** A rack, lying on its side. */
 export const rackPart = (spec, { width, hand = 1 }) => ({
   kind: 'gear', name: spec.name, print: true,
-  key: `rack ${JSON.stringify([spec.teeth, spec.pitch, spec.thick, spec.ha, spec.hf, spec.back, spec.geometry.alphaDeg, spec.geometry.betaDeg, spec.geometry.helix, spec.geometry.r, width, hand])}`,
+  key: `rack ${JSON.stringify([spec.teeth, spec.pitch, spec.thick, spec.ha, spec.hf, spec.back, spec.geometry.alphaDeg, spec.geometry.betaDeg, spec.geometry.helix, spec.geometry.r, spec.block, spec.holes?.spots, width, hand])}`,
   build: () => rackSolid(spec, { width, hand }),
 });
 
@@ -137,10 +137,16 @@ export function assemblyOf(model, layout, box) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
     const make = () => { made ??= housingSolids(box); return made; };
-    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings]);
+    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings, box.mount]);
     for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
       parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
     }
+    const { screws } = box.mount ?? {};
+    // A cap head is as high as its thread is thick.
+    if (screws?.length) parts.push({
+      kind: 'dowel', name: 'Screws of the lid', print: false, ofBox: true, x: 0, y: 0, z: box.outer.z0 - screws.d, key: `screws ${JSON.stringify([screws.spots, screws.d, screws.length])}`,
+      build: () => screws.spots.flatMap((at) => [...tube(0, screws.d, screws.head / 2, 0, at), ...tube(screws.d, screws.d + screws.length, screws.d / 2, 0, at)]),
+    });
   }
   return parts;
 }
@@ -169,7 +175,7 @@ function carrierParts(model, box, gear, at) {
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
   const ends = [...box.shafts.map((s) => s.design), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
-  return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0, ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
+  return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0 - (box.mount?.screws?.d ?? 0), ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
 }
 
 /** What has to be made, each shape once, with how many of it. */

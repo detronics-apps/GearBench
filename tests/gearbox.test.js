@@ -91,7 +91,7 @@ test('every gear clears the wall by exactly the clearance, in both kinds of box'
 });
 
 test('a rectangle is one room; shrink-wrap follows the gear sets and uses less space', () => {
-  const model = PRESETS.compound.build();
+  const model = { ...PRESETS.compound.build(), box: createTrain().box };
   const rect = boxOf(model);
   const wrapped = boxOf(wrap(model));
   assert.equal(rect.rooms.length, 1);
@@ -135,7 +135,7 @@ test('scaling to fit lands on the size asked for, never over it', () => {
     for (const mode of ['rect', 'wrap']) {
       const model = { ...preset.build(), box: { mode, clearance: 8, wall: 6, base: mode === 'wrap' ? 12 : null } };
       for (const fit of [{ length: 100, height: 0, width: 0 }, { length: 100, height: 50, width: 0 }, { length: 0, height: 0, width: 30 }]) {
-        const { size } = boxOf(scaleTrain(model, fitScale(boxOf(model).size, fit)));
+        const { size } = boxOf(fitTrain({ ...model, fit }));
         const tightest = Math.max(...Object.keys(fit).filter((k) => fit[k]).map((k) => size[k] / fit[k]));
         assert.ok(tightest <= 1 + 1e-9 && tightest > 0.985, `${preset.label} ${mode} ${JSON.stringify(fit)}: ${tightest}`);
       }

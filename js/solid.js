@@ -31,10 +31,11 @@ class Skin {
   /** Four corners, anticlockwise from outside. */
   quad(a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); }
 
-  /** The wall between two loops of the same length, `low` under `high`. `inside` faces it inwards. */
-  wall(low, high, inside = false) {
+  /** The wall between two loops of the same length, `low` under `high`. `inside` faces it inwards, and `skip` leaves pieces out. */
+  wall(low, high, inside = false, skip = null) {
     for (let i = 0; i < low.length; i += 1) {
       const j = (i + 1) % low.length;
+      if (skip?.(low[i], low[j])) continue;
       if (inside) this.quad(low[j], low[i], high[i], high[j]);
       else this.quad(low[i], low[j], high[j], high[i]);
     }
@@ -85,6 +86,11 @@ class Skin {
         j += 1;
       }
     }
+  }
+
+  /** A flat piece of wall with holes in it. `outer` is anticlockwise from outside, in directions of its own that `put` turns into a place. */
+  panel(outer, holes, put) {
+    for (const corners of triangulate(outer, holes)) this.tri(...corners.map(put));
   }
 
   /** A flat face with any number of holes in it. */
@@ -401,8 +407,11 @@ export function rackSolid(spec, { width, hand = 1 }) {
   const layers = heights.map((z) => lift(outline.map((p) => ({ x: p.x + spec.geometry.r * twist(z), y: p.y })), z));
   const skin = new Skin();
   for (let i = 1; i < layers.length; i += 1) skin.wall(layers[i - 1], layers[i]);
-  skin.face(layers[0], [], false);
-  skin.face(layers.at(-1), [], true);
+  // Straight through, however much the teeth slant.
+  const holes = (spec.holes?.spots ?? []).map(({ x, y, r }) => circleLoop(r, 24, x, y));
+  for (const h of holes) skin.wall(lift(h, 0), lift(h, width), true);
+  skin.face(layers[0], holes.map((h) => lift(h, 0)), false);
+  skin.face(layers.at(-1), holes.map((h) => lift(h, width)), true);
   return skin.out;
 }
 
@@ -461,20 +470,56 @@ export function housingSolids(box) {
   const tray = new Skin();
   const floor = holes('bottom');
   let from = z0 + wall;
+  const { screws, feet } = box.mount ?? {};
+  const screwHoles = (d) => (screws?.spots ?? []).map(({ x, y }) => circleLoop(d / 2, 24, x, y));
+  const drilled = feet ? footHoles(tray, [[outer], ...bands.map((b) => b.rest)], feet, [from, ...bands.flatMap((b) => [b.z0, b.z1]), z1]) : null;
   for (const { z0: a, z1: b, rest, taken } of bands) {
-    tray.wall(lift(outer, from), lift(outer, a));
+    tray.wall(lift(outer, from), lift(outer, a), false, drilled);
     tray.wall(lift(inner, from), lift(inner, a), true);
-    for (const loop of rest) tray.wall(lift(loop, a), lift(loop, b));
+    for (const loop of rest) tray.wall(lift(loop, a), lift(loop, b), false, drilled);
     for (const loop of taken) { tray.face(lift(loop, a), [], true); tray.face(lift(loop, b), [], false); }
     from = b;
   }
-  tray.wall(lift(outer, from), lift(outer, z1));
+  tray.wall(lift(outer, from), lift(outer, z1), false, drilled);
   tray.wall(lift(inner, from), lift(inner, z1 - wall), true);
   for (const h of floor) tray.wall(lift(h, z1 - wall), lift(h, z1), true);
   tray.face(lift(outer, z1), floor.map((h) => lift(h, z1)), true);
   tray.face(lift(inner, z1 - wall), floor.map((h) => lift(h, z1 - wall)), false);
-  tray.face(lift(outer, z0 + wall), [lift(inner, z0 + wall)], false);
-  return { tray: tray.out, lid: block(outer, z0, z0 + wall, holes('top')) };
+  // The holes that the screws of the lid go into stop before the far side.
+  const threads = screws?.depth ? screwHoles(screws.tap) : [];
+  for (const h of threads) {
+    tray.wall(lift(h, z0 + wall), lift(h, z0 + wall + screws.depth), true);
+    tray.face(lift(h, z0 + wall + screws.depth), [], false);
+  }
+  tray.face(lift(outer, z0 + wall), [inner, ...threads].map((h) => lift(h, z0 + wall)), false);
+  return { tray: tray.out, lid: block(box.side.lid[0], z0, z0 + wall, [...holes('top'), ...screwHoles(screws?.hole)]) };
+}
+
+/**
+ * The holes through the feet, and the flat sides they come out of: the bottom of the
+ * box and the top of each foot. Those are made here in one piece, so this says which
+ * pieces of the wall to leave out.
+ */
+function footHoles(skin, shapes, { x0, x1, sides, slope, thick, floor, holes, hole }, levels) {
+  const top = floor + thick;
+  const flat = [[x0, x1, floor], [x1, sides[1] + slope, top], [sides[0] - slope, x0, top]];
+  const is = ([a, b, y], p, q) => [p[0] - a, q[0] - b, p[1] - y, q[1] - y].every((v) => Math.abs(v) < 1e-5);
+  const has = (loops, side) => loops.some((loop) => loop.some((p, i) => { const q = loop[(i + 1) % loop.length]; return is(side, [p.x, p.y], [q.x, q.y]); }));
+  // ponytail: a rack that goes through a foot cuts these up, and then no foot has holes. The app warns about that rack anyway.
+  if (!flat.every((side) => shapes.every((loops) => has(loops, side)))) return null;
+  const sort = (h) => circleLoop(hole / 2, 24, h.x, h.z);
+  for (const [a, b, y] of flat) {
+    const way = Math.sign(b - a);
+    const up = levels.map((z) => [b * way, z]);
+    const down = [...levels].reverse().map((z) => [a * way, z]);
+    const here = holes.filter((h) => (h.x - a) * way > 0 && (b - h.x) * way > 0).map((h) => sort(h).map((p) => [p.x * way, p.y]));
+    skin.panel([...down.slice(-1), ...up, ...down.slice(0, -1)], here.map((loop) => (way > 0 ? loop : [...loop].reverse())), ([u, z]) => [u * way, y, z]);
+  }
+  for (const h of holes) {
+    const loop = sort(h);
+    loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length]; skin.quad([q.x, floor, q.y], [q.x, top, q.y], [p.x, top, p.y], [p.x, floor, p.y]); });
+  }
+  return (p, q) => flat.some((side) => is(side, p, q));
 }
 
 /**
@@ -513,8 +558,11 @@ const inside = (p, a, b, c) => cross(a, b, p) > 1e-12 && cross(b, c, p) > 1e-12 
  * Cut a flat shape into triangles, using every point of its outline: holes are
  * joined to the outside by a slit, then ears are clipped off until none is left.
  */
-function triangulate(outer, holes) {
-  let ring = [...outer];
+function triangulate(level, cuts) {
+  // Turned a little first. Holes in a neat row, all with corners at the same height, leave it to rounding which one is met first.
+  const lean = (loop) => loop.map((p) => [p[0] * 0.921 - p[1] * 0.3895, p[0] * 0.3895 + p[1] * 0.921, p]);
+  const holes = cuts.map(lean);
+  let ring = lean(level);
   const right = (loop) => loop.reduce((best, p, i) => (p[0] > loop[best][0] ? i : best), 0);
   for (const hole of [...holes].sort((a, b) => b[right(b)][0] - a[right(a)][0])) {
     const loop = [...hole].reverse();
@@ -535,11 +583,19 @@ function triangulate(outer, holes) {
     const corner = ring[to];
     const tri = cross(m, at, corner) > 0 ? [m, at, corner] : [m, corner, at];
     let best = Infinity;
+    // A corner that a bridge already goes to is in the ring twice, and only one of the two looks this way.
+    const faces = (k) => {
+      const [a, b, c] = [ring[(k + ring.length - 1) % ring.length], ring[k], ring[(k + 1) % ring.length]];
+      const [before, after] = [cross(a, b, m) > -1e-12, cross(b, c, m) > -1e-12];
+      return cross(a, b, c) > 0 ? before && after : before || after;
+    };
     ring.forEach((p, i) => {
-      if (i === hit.i || !inside(p, ...tri)) return;
+      if (i === hit.i || !inside(p, ...tri) || !faces(i)) return;
       const slope = Math.abs(p[1] - m[1]) / (p[0] - m[0]);
       if (slope < best) { best = slope; to = i; }
     });
+    if (!faces(to)) to = ring.findIndex((p, i) => p[0] === ring[to][0] && p[1] === ring[to][1] && faces(i));
+    if (to < 0) to = hit.i;
     ring = [...ring.slice(0, to + 1), ...loop.slice(from), ...loop.slice(0, from + 1), ...ring.slice(to)];
   }
 
@@ -554,7 +610,10 @@ function triangulate(outer, holes) {
     const turn = cross(a, b, c);
     // Once round with nothing cut: what is left is points in a line.
     const fits = misses > n ? turn > -1e-9 : turn > 1e-9;
-    if (fits && !left.some((k) => k !== ia && k !== ib && k !== ic && inside(ring[k], a, b, c))) {
+    // Nor may a corner lie on the cut itself, unless it is one end of it: bridges make corners double.
+    const inWay = (p) => inside(p, a, b, c) || (misses <= n && Math.abs(cross(c, a, p)) < 1e-9 && ![a, c].some((o) => o[2][0] === p[2][0] && o[2][1] === p[2][1])
+      && (p[0] - a[0]) * (p[0] - c[0]) + (p[1] - a[1]) * (p[1] - c[1]) < 0);
+    if (fits && !left.some((k) => k !== ia && k !== ib && k !== ic && inWay(ring[k]))) {
       out.push([a, b, c]);
       left.splice(i % n, 1);
       misses = 0;
@@ -568,7 +627,7 @@ function triangulate(outer, holes) {
     }
   }
   if (left.length === 3) out.push(left.map((k) => ring[k]));
-  return out;
+  return out.map((corners) => corners.map((p) => p[2]));
 }
 
 /* ---------------------------------------------------------------- STL -- */

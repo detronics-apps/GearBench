@@ -27,13 +27,12 @@ extrudes in any CAD program.
 
 ## More for racks
 
-Racks shipped in 2.8.0 (js/rack.js). What is left:
+Racks shipped in 2.8.0 (js/rack.js), holes and solid ends in 2.9.0. What is left:
 
 - **A handle to swing it round its gear.** Now that is a slider, *Where it sits*.
 - **Its own width and material.** Now both are its gear's.
 - **A groove in a double helical rack**, as its gear has.
-- **Something at each end**: a stop, or a place for a switch, on the box.
-- **Holes to fix something to it**, such as the finger of the gripper.
+- **A place for a switch** at each end, on the box. Solid ends only save it when the motor does not stop.
 - **For a motor that only goes one way**: a crank, or a gear with teeth on part of it
   between two racks. That comes after hidden teeth, below.
 - **Racks in copies.** *Same as* skips them.
@@ -67,6 +66,18 @@ What it has to do:
 - **Warnings:** a gap wide enough that the pair can disengage without a detent
   will not re-engage cleanly; say so.
 
+**What it is for first: the gripper with a motor that only turns one way.** Asked for on
+2026-12-23: "we can have one gear that spins as the input. From the motor, but then there's
+2 gears, each with only half of their teeth. That changes the direction of the middle gear.
+So the motor gear can rotate constantly."
+
+Two gears that turn opposite ways, joined by a full pair, each with teeth on a little less
+than half of its rim, both on the same middle gear. One pushes it there, the other pushes it
+back. The teeth left on them set the travel, both must have as many, and they may never both
+be in the middle gear at once, so the teeth of the one end a tooth or two before those of
+the other begin. The app has to say that it turns round with a jolt, so slowly only, and that
+nothing holds the middle gear for a moment at each change.
+
 Deliberately not a Geneva mechanism proper (that needs a locking plate and a
 driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
 
@@ -93,7 +104,7 @@ Stages and the output shaft shipped in 2.6.0 (js/stages.js). What is left:
 
 ---
 
-## Flanges, mounting holes, and a box that opens between the shafts
+## A flange for a motor, and a box that opens between the shafts
 
 *Asked for on 2026-12-23: "adding mounting holes to the gearbox. So of like planetary
 gears, it can be on like the ring, where we add a flange of like mounting holes that
@@ -102,29 +113,29 @@ we can add a flange to the sides. And add mounting holes. And also perhaps a spl
 all the shafts through the gearbox, like an interface between the lid of the gearbox and
 the base. And a mounting pattern and say a gasket or something that goes in between."*
 
-**Where:** Gear train → Gearbox, as *Mounting*, and Planetary set for the ring. Nothing is
+Screws for the lid and feet shipped in 2.9.0 (js/mount.js, *Screws and feet*). Nothing is
 added until you ask for it, and everything can be taken off again.
 
 In steps, each one useful by itself:
 
-1. **Feet.** With *Flat base* chosen, a flange along both sides with holes for bolts:
-   how many, which size, how far apart. In the drawings, the 3D, the STL, the DXF and the
-   parts list. Simplest, and the one that makes a printed box usable.
-2. **A flange for a motor.** A ring of holes round the input shaft, with the round hole the
+1. **A flange for a motor.** A ring of holes round the input shaft, with the round hole the
    motor's collar sits in. A list of common ones to choose from (NEMA 17 and 23, and the
    usual small gearmotors), or your own circle, count and size. Look the sizes up before
    filling in the list. A motor shaft that goes straight into the first gear is part of it.
-3. **On the ring of a planetary set.** The held ring is the housing in most gearmotors, so
+2. **On the ring of a planetary set.** The held ring is the housing in most gearmotors, so
    the same circle of holes goes in its end: through the ring if its wall is thick enough,
    or in a flange round it. The wall outside the teeth has to stay thick enough, so check it.
-4. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
+3. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
    through the middles of the shafts lets you lay a finished shaft in, bearings and all.
    It works when all the shafts lie in one flat plane; otherwise the split has to step from
    one to the next, or only some of them lie in it. Say which, and never pretend.
-5. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
+4. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
    apart than keeps it shut, two dowel pins so that the halves always meet the same way, and
    a gasket: a DXF outline with the same holes, its thickness counted in the bearing seats.
    Or a groove for a round seal.
+
+Also: brass inserts or nuts instead of a thread in the box itself, for a printed box that is
+opened often. A hole of another size, and room for the nut.
 
 js/gearbox.js holds the box and js/wrap.js its outline, js/solid.js cuts holes already, and
 `spotsOf` in js/holes.js spaces a circle of holes. Bolts and pins go through js/parts.js.

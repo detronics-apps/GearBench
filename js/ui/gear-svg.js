@@ -303,7 +303,7 @@ export function renderRack(place, { width = 660, most = 150 } = {}) {
   const [w, h] = [place.length * scale + margin * 2, place.height * scale + margin * 2 + 16];
   const root = svg('svg', { viewBox: `${((w - width) / 2).toFixed(1)} 0 ${width.toFixed(1)} ${h.toFixed(1)}`, class: 'gear-svg', role: 'img', 'aria-label': `Rack with ${place.teeth} teeth` });
   root.append(svg('g', { transform: `translate(${(w / 2).toFixed(2)} ${(margin + place.ha * scale).toFixed(2)}) scale(${scale.toFixed(5)})` }, [
-    svg('path', { d: toPath(rackOutline(place)), fill: 'var(--plane-0)', stroke: 'var(--border-strong)', 'stroke-width': 1 / scale, 'stroke-linejoin': 'round' }),
+    svg('path', { d: rackPath(place), 'fill-rule': 'evenodd', fill: 'var(--plane-0)', stroke: 'var(--border-strong)', 'stroke-width': 1 / scale, 'stroke-linejoin': 'round' }),
     svg('path', { d: `M${-place.length / 2} 0H${place.length / 2}`, fill: 'none', stroke: 'var(--accent-strong)', 'stroke-width': 1 / scale, 'stroke-dasharray': `${4 / scale} ${3 / scale}` }),
   ]), scaleBar(scale, { x: (w - width) / 2 + 10, y: h - 18, grid: 0 }));
   return root;
@@ -431,7 +431,7 @@ export function buildTrainScene(model, layout, result, {
   const running = [];
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
-  if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked));
+  if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked, box.drills));
   root.append(belts, stack, chains, overlay);
 
   const drives = model.drives || {};
@@ -668,7 +668,7 @@ function rackGroup(place, { px, py, scale, selected, fill, small, label, rpm }) 
   const { id, along, dir, turn, corners, hf, back } = place;
   const look = strokeFor({ selected });
   const outline = (points) => `M${points.map((p) => `${px(p.x).toFixed(1)} ${py(p.y).toFixed(1)}`).join('L')}Z`;
-  const body = svg('g', {}, [svg('path', { d: toPath(rackOutline(place)), fill, stroke: look.stroke, 'stroke-width': look.width / scale, 'stroke-linejoin': 'round' })]);
+  const body = svg('g', {}, [svg('path', { d: rackPath(place), 'fill-rule': 'evenodd', fill, stroke: look.stroke, 'stroke-width': look.width / scale, 'stroke-linejoin': 'round' })]);
   const node = svg('g', { class: 'gear-holder', 'data-node': id, 'data-body': id }, [
     svg('path', { d: outline(corners), fill: 'transparent', stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: small ? 0.5 : 0.9 }),
     body,
@@ -698,18 +698,23 @@ function rackGroup(place, { px, py, scale, selected, fill, small, label, rpm }) 
   return { node, mark, apply };
 }
 
+const roundHole = (x, y, r) => `M${(x - r).toFixed(3)} ${y.toFixed(3)}a${r.toFixed(3)} ${r.toFixed(3)} 0 1 0 ${(2 * r).toFixed(3)} 0a${r.toFixed(3)} ${r.toFixed(3)} 0 1 0 ${(-2 * r).toFixed(3)} 0Z`;
+/** A rack as one path, with its holes left open. */
+const rackPath = (place) => `${toPath(rackOutline(place))}${(place.holes?.spots ?? []).map(({ x, y, r }) => roundHole(x, -y, r)).join('')}`;
+
 /**
  * The walls of the box: the space between its outside line and its inside one.
  * The same shape in both views, which is why it takes the two axes as functions.
  * A wall is thin, so the part of it a finger can hit is wider than the part you see.
  */
-export function enclosurePath({ outer, inner }, px, py, picked = false) {
+export function enclosurePath({ outer, inner }, px, py, picked = false, holes = []) {
   const path = (loops) => loops.map((loop) =>
     `M ${loop.map((p) => `${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`).join(' L ')} Z`).join(' ');
+  const round = holes.map((h) => roundHole(px(h.x), py(h.y), Math.abs(px(h.r) - px(0)))).join('');
   return svg('g', { class: 'enclosure', 'data-box': '' }, [
     svg('path', { d: path(outer), fill: 'none', stroke: 'transparent', 'stroke-width': 26, 'pointer-events': 'stroke' }),
     svg('path', {
-      d: `${path(outer)} ${path(inner)}`, 'fill-rule': 'evenodd', fill: picked ? 'var(--accent-soft)' : 'var(--panel-3)',
+      d: `${path(outer)} ${path(inner)} ${round}`, 'fill-rule': 'evenodd', fill: picked ? 'var(--accent-soft)' : 'var(--panel-3)',
       stroke: picked ? 'var(--accent-strong)' : 'var(--border-strong)', 'stroke-width': picked ? 2 : 1, 'stroke-linejoin': 'round',
     }),
   ]);

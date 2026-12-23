@@ -6,7 +6,8 @@ import { layoutTrain } from '../js/layout.js';
 import { gearboxOf } from '../js/gearbox.js';
 
 const boxOf = (model) => gearboxOf(model, layoutTrain(model), solveTrain(model));
-const wrap = (model, base = null) => ({ ...model, box: { ...model.box, mode: 'wrap', base } });
+// The bare wall: screws and feet on it have tests of their own.
+const wrap = (model, base = null) => ({ ...model, box: { ...model.box, mode: 'wrap', base, screws: undefined, feet: undefined } });
 const area = (loop) => loop.reduce((sum, p, i) => {
   const q = loop[(i + 1) % loop.length];
   return sum + p.x * q.y - q.x * p.y;

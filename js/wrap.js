@@ -117,19 +117,10 @@ export function standOn(loops, floor) {
 
 const ON = 1e-6;
 
-/**
- * Take a rectangle out of a flat shape. Pure.
- *
- * `loops` have their material on the left of every edge, so an outside goes round
- * anticlockwise and a hole clockwise. `quad` is any four-sided shape, anticlockwise.
- *
- * @returns {null|{split, rest, taken}} the same loops with a corner wherever the
- *          rectangle crosses them, what is left, and what came out. Null when the two
- *          only just touch, and there is no saying which side a line is on.
- */
-export function cutOut(loops, quad) {
-  const sides = quad.map((a, k) => {
-    const b = quad[(k + 1) % 4];
+/** Where a flat shape and a piece cross. The piece has no hollows in it and goes round anticlockwise. */
+function meet(loops, piece) {
+  const sides = piece.map((a, k) => {
+    const b = piece[(k + 1) % piece.length];
     const long = Math.hypot(b.x - a.x, b.y - a.y);
     const [ux, uy] = [(b.x - a.x) / long, (b.y - a.y) / long];
     return { a, b, long, on: [], off: (p) => ux * (p.y - a.y) - uy * (p.x - a.x), far: (p) => ux * (p.x - a.x) + uy * (p.y - a.y) };
@@ -151,27 +142,56 @@ export function cutOut(loops, quad) {
     return [p, ...hits.sort((a, b) => a.t - b.t)];
   }));
 
-  const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  const inQuad = (p) => sides.every((side) => side.off(p) > 0);
+  const inPiece = (p) => sides.every((side) => side.off(p) > 0);
   const inShape = (p) => split.reduce((odd, loop) => loop.reduce((o, a, i) => {
     const b = loop[(i + 1) % loop.length];
     return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y) ? !o : o;
   }, odd), false);
-
-  const [rest, taken] = [new Map(), new Map()];
-  for (const loop of split) loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length]; (inQuad(middle(p, q)) ? taken : rest).set(p, q); });
-  for (const side of sides) {
+  // The edges of the piece, cut up wherever a line of the shape crosses them.
+  const edges = sides.flatMap((side) => {
     const points = [side.a, ...side.on.filter((p) => side.far(p) > ON && side.far(p) < side.long - ON).sort((a, b) => side.far(a) - side.far(b)), side.b];
-    for (let i = 1; i < points.length; i += 1) {
-      const [p, q] = [points[i - 1], points[i]];
-      if (!inShape(middle(p, q))) continue;
-      if (taken.has(p) || rest.has(q)) return null;
-      taken.set(p, q);
-      rest.set(q, p);
-    }
+    return points.slice(1).map((q, i) => [points[i], q]);
+  });
+  return { split, inPiece, inShape, edges };
+}
+const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const edgesOf = (loops) => loops.flatMap((loop) => loop.map((p, i) => [p, loop[(i + 1) % loop.length]]));
+
+/**
+ * Take a piece out of a flat shape. Pure.
+ *
+ * `loops` have their material on the left of every edge, so an outside goes round
+ * anticlockwise and a hole clockwise.
+ *
+ * @returns {null|{split, rest, taken}} the same loops with a corner wherever the
+ *          piece crosses them, what is left, and what came out. Null when the two
+ *          only just touch, and there is no saying which side a line is on.
+ */
+export function cutOut(loops, piece) {
+  const { split, inPiece, inShape, edges } = meet(loops, piece);
+  const [rest, taken] = [new Map(), new Map()];
+  for (const [p, q] of edgesOf(split)) (inPiece(middle(p, q)) ? taken : rest).set(p, q);
+  for (const [p, q] of edges) {
+    if (!inShape(middle(p, q))) continue;
+    if (taken.has(p) || rest.has(q)) return null;
+    taken.set(p, q);
+    rest.set(q, p);
   }
   const [left, out] = [linked(rest), linked(taken)];
   return left && out && { split, rest: left, taken: out };
+}
+
+/** Grow a flat shape with a piece that is partly in it. One loop, with whatever the piece closed off filled in, or null as above. */
+export function addOn(loop, piece) {
+  const { split, inPiece, inShape, edges } = meet([loop], piece);
+  const all = new Map();
+  for (const [p, q] of edgesOf(split)) if (!inPiece(middle(p, q))) all.set(p, q);
+  for (const [p, q] of edges) {
+    if (inShape(middle(p, q))) continue;
+    if (all.has(p)) return null;
+    all.set(p, q);
+  }
+  return linked(all)?.reduce((most, l) => (signedArea(l) > signedArea(most) ? l : most), [{ x: 0, y: 0 }]) ?? null;
 }
 
 /** Edges, from corner to corner, joined up into loops. Null if one of them leads nowhere. */

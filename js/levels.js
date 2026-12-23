@@ -76,6 +76,7 @@ export const CONNECTS = {
   'train:shaft': 'The torque picks the diameter and the diameter picks the bearing. The hole and the key slot in every gear on this shaft follow, and so does the parts list.',
   'train:add': 'A gear beside another makes the box longer. One on the same shaft makes it wider, and starts a new stage as soon as something meshes with it.',
   'train:box': 'The gap and the wall also decide how long every shaft is, so they show up on the Shafts page and in how far a shaft bends.',
+  'train:mount': 'The screws go in the wall, so a thicker wall can do without the ears. Feet make the box longer, and that counts when it has to fit somewhere. Neither grows when the train does: screws come in fixed sizes.',
   'train:strength': 'The torque sizes the shafts and the bearings as well as the teeth. The width of a gear makes the box wider and its shaft longer.',
   'train:geometry': 'These come out of the tooth counts and the angles. The DXF uses the same numbers, so what you drill is what you see here.',
   'train:drive': 'Every shaft you drive or hold takes away one thing that could still move on its own. The speeds are decided when nothing is left.',
