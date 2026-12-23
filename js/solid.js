@@ -15,6 +15,7 @@ import { DEG, grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
 import { slotOutline } from './shaft.js';
 import { hexagon, cornersOf } from './bore.js';
+import { possible, spotsOf } from './holes.js';
 
 const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
@@ -160,10 +161,11 @@ function grooved(heights, cut, { ra, rf }, width, fine) {
  * A gear standing on z = 0.
  *
  * @param {object} geometry from js/train.js `geometryOf`
- * @param {{width:number, hand?:number, bore?:Array|null, fine?:boolean}} options
- *        `bore` is the outline of the hole, as js/bore.js draws it
+ * @param {{width:number, hand?:number, bore?:Array|null, features?:Array, fine?:boolean}} options
+ *        `bore` is the outline of the hole, as js/bore.js draws it, and `features`
+ *        the holes and pins of js/holes.js. Pins at the top stick out below z = 0.
  */
-export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false }) {
+export function gearSolid(geometry, { width, hand = 1, bore = null, features = [], fine = false }) {
   const outline = tidy(gearOutline(geometry, fine ? { flankSteps: 14, tipSteps: 4, rootSteps: 6 } : { flankSteps: 6, tipSteps: 2, rootSteps: 3 }));
   const twist = twistAt(geometry, width, hand);
   // Enough layers that the slant looks and prints smooth, and a crease at the
@@ -201,6 +203,7 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false
 
   const root = nearest(outline);
   const hole = bore && farthest(bore) < root * 0.98 ? tidy(bore) : null;
+  if (features.length) return sided(skin, { ends, under, root, hole, width, features, fine }, geometry);
   const middle = hole ? (root + farthest(hole)) / 2 : root * 0.6;
   for (const [layer, up] of ends) {
     const round = under(layer, middle);
@@ -210,6 +213,38 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false
   }
   if (hole) skin.wall(lift(hole, 0), lift(hole, width), true);
   else for (const [layer, up] of ends) skin.face(lift(circleLoop(middle * 0.01, 3), layer[0][2]), [], up);
+  return skin.out;
+}
+
+/**
+ * The ends of a gear with holes and pins in them. The teeth are joined to a plain
+ * circle just inside their roots, and what is within that is one flat face with
+ * round holes in it: a wall down through the gear for a hole, and a wall up and a lid
+ * for a pin. Anything that would run into something else is left out, because then
+ * there is no such solid.
+ */
+function sided(skin, { ends, under, root, hole, width, features, fine }, geometry) {
+  const room = { inner: hole ? farthest(hole) : 0, outer: root * 0.985, m: geometry.m, depth: 0 };
+  const good = features.reduce((list, f) => (possible(f, room, list) ? [...list, f] : list), []);
+  const reach = good.reduce((r, f) => Math.max(r, f.r + f.d / 2), room.inner);
+  const rim = circleLoop((root + Math.max(reach, root * 0.5)) / 2, 128);
+  // Smooth when there are a few, and still quick when there are hundreds.
+  const sides = Math.max(8, Math.min(fine ? 48 : 24, Math.round(1600 / Math.max(1, good.reduce((n, f) => n + f.count, 0)))));
+  const rounds = good.map((f) => ({ ...f, loops: spotsOf(f).map((p) => circleLoop(f.d / 2, sides, p.x, p.y)) }));
+  for (const [layer, up] of ends) {
+    const z = layer[0][2];
+    const round = under(layer, root * 0.995);
+    skin.strip(layer, round, up);
+    skin.zip(round, lift(rim, z), up);
+    const here = rounds.filter((f) => f.kind === 'hole' || (f.side === 'bottom') === up);
+    skin.face(lift(rim, z), [...(hole ? [hole] : []), ...here.flatMap((f) => f.loops)].map((loop) => lift(loop, z)), up);
+    for (const f of here.filter((x) => x.kind === 'pin')) for (const loop of f.loops) {
+      const end = up ? z + f.height : z - f.height;
+      skin.wall(lift(loop, Math.min(z, end)), lift(loop, Math.max(z, end)));
+      skin.face(lift(loop, end), [], up);
+    }
+  }
+  for (const loop of [...(hole ? [hole] : []), ...rounds.filter((f) => f.kind === 'hole').flatMap((f) => f.loops)]) skin.wall(lift(loop, 0), lift(loop, width), true);
   return skin.out;
 }
 

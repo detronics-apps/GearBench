@@ -7,11 +7,19 @@ export function closed(t, name) {
   assert.ok(t.every(Number.isFinite), `${name}: not a number`);
   const edges = new Map();
   // Corners get numbers, so an edge is one number too: plus one way, minus the other.
-  const corners = new Map();
+  // One map a height, and x and y side by side in one whole number: text keys took
+  // most of the time the whole suite needs.
+  const heights = new Map();
+  let count = 0;
+  const HALF = 2 ** 25;
   const at = (i) => {
-    const k = `${Math.round(t[i] * 1e5)},${Math.round(t[i + 1] * 1e5)},${Math.round(t[i + 2] * 1e5)}`;
-    if (!corners.has(k)) corners.set(k, corners.size);
-    return corners.get(k);
+    const [x, y, z] = [Math.round(t[i] * 1e5), Math.round(t[i + 1] * 1e5), Math.round(t[i + 2] * 1e5) + 0];
+    let corners = heights.get(z);
+    if (!corners) heights.set(z, corners = new Map());
+    const k = Math.abs(x) < HALF && Math.abs(y) < HALF ? (x + HALF) * 2 * HALF + (y + HALF) : `${x + 0},${y + 0}`;
+    let id = corners.get(k);
+    if (id === undefined) { id = count; count += 1; corners.set(k, id); }
+    return id;
   };
   for (let i = 0; i < t.length; i += 9) {
     const k = [at(i), at(i + 3), at(i + 6)];

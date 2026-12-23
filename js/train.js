@@ -16,6 +16,7 @@
 
 import { gearGeometry, centreDistance, meshProblems, grooveOf, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
+import { MAX_FEATURES, MAX_COUNT } from './holes.js';
 import { createService, migrateService } from './service.js';
 import { MATERIALS, FACTORS, migrateFactors } from './strength.js';
 import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
@@ -25,7 +26,7 @@ import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
 } from './planetary.js';
 
-export const MODEL_VERSION = 4;
+export const MODEL_VERSION = 5;
 
 /**
  * The speed a new bench is driven at, in rpm.
@@ -871,6 +872,8 @@ export function removeNode(model, id) {
   const doomed = new Set(subtree(model, id).map((n) => n.id));
   const next = copy(model);
   next.nodes = next.nodes.filter((n) => !doomed.has(n.id));
+  // Pins that went into a gear that is gone have nothing left to do.
+  for (const n of next.nodes) if (n.features) n.features = n.features.filter((f) => !doomed.has(f.into));
   next.grounds = (next.grounds || []).filter((bodyId) => !doomed.has(bodyId.split('.')[0]));
   for (const key of Object.keys(next.drives || {})) {
     if (doomed.has(key.split('.')[0])) delete next.drives[key];
@@ -955,6 +958,7 @@ export function scaleTrain(model, factor) {
   for (const node of next.nodes) {
     scale(node, ['m', 'width', 'distance', 'push']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
+    for (const f of node.features ?? []) scale(f, ['d', 'r', 'height']);
   }
   for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW', 'travel']);
   return next;
@@ -1030,6 +1034,18 @@ const TEETH = [3, 1000];
 const inTable = (table, word) => typeof word === 'string' && Object.hasOwn(table, word);
 /** The bench names its own gears, so no other name is one: `__proto__` is not a gear. */
 const ownId = (id) => typeof id === 'string' && /^[a-z]{1,8}\d{1,9}$/i.test(id);
+/** What is on the side of a gear, from outside: the entries js/holes.js describes. */
+export const featuresFrom = (list) => (Array.isArray(list) ? list : [])
+  .filter((f) => ['hole', 'pin'].includes(f?.kind) && positive(f.d)).slice(0, MAX_FEATURES)
+  .map((f) => ({
+    kind: f.kind, d: positive(f.d, 0.2, 2000), r: within(f.r, 0, 5000, 0),
+    count: Math.round(within(f.count, 1, MAX_COUNT, 1)), start: turned(f.start),
+    ...(f.kind === 'pin' ? {
+      side: f.side === 'top' ? 'top' : 'bottom', height: positive(f.height, 0.2, 2000) || 5,
+      ...(ownId(f.into) ? { into: f.into } : {}),
+      ...(within(f.play, 0, 5, null) === null ? {} : { play: within(f.play, 0, 5, 0) }),
+    } : {}),
+  }));
 const turned = (angle) => within(angle, -1e9, 1e9, 0) % 360;
 const nameFrom = (raw) => (['string', 'number'].includes(typeof raw.name) && String(raw.name).slice(0, 80)) || raw.id;
 
@@ -1120,6 +1136,7 @@ export function migrateTrain(incoming) {
       ...(positive(raw.beltW) ? { beltW: positive(raw.beltW) } : {}),
       ...(raw.flange !== 'slope' && inTable(FLANGES, raw.flange) ? { flange: raw.flange } : {}),
       ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
+      ...(featuresFrom(raw.features).length ? { features: featuresFrom(raw.features) } : {}),
       ...(inTable(BORE_TYPES, raw.fix?.type) ? {
         fix: {
           type: raw.fix.type,

@@ -31,13 +31,17 @@ export function buildShaftView(shaft, {
   const others = Math.max(design.thickest, ...design.parts.filter((p) => p.kind !== 'gear').map((p) => p.D)) / 2;
   const gears = design.parts.filter((p) => p.kind === 'gear');
   const most = Math.max(others, ...gears.map((p) => p.D / 2));
-  const scale = Math.min(room.w / design.length, room.h / Math.min(most, others * 1.5), 14);
+  // A handle can stand out past the end of the shaft it is on.
+  const pins = gears.flatMap((p) => (p.features ?? []).filter((f) => f.kind === 'pin').map((f) => (f.side === 'bottom' ? p.z1 + f.height : p.z0 - f.height)));
+  const from = Math.min(design.z0, ...pins);
+  const long = Math.max(design.z1, ...pins) - from;
+  const scale = Math.min(room.w / long, room.h / Math.min(most, others * 1.5), 14);
   const reach = Math.min(most, room.h / scale);
 
-  const W = design.length * scale + pad.x * 2;
+  const W = long * scale + pad.x * 2;
   const H = reach * scale * 2 + pad.top + pad.bottom;
   const axis = pad.top + reach * scale;
-  const px = (z) => pad.x + (z - design.z0) * scale;
+  const px = (z) => pad.x + (z - from) * scale;
   const py = (r) => axis - r * scale;
   const path = (points, close = true) => points.map((p, i) => `${i ? 'L' : 'M'}${px(p.x).toFixed(2)} ${py(p.y).toFixed(2)}`).join('') + (close ? 'Z' : '');
 
@@ -136,6 +140,13 @@ export function buildShaftView(shaft, {
         holder.appendChild(svg('path', {
           d: `M${x0} ${y0}${teeth}L${x1} ${y0}Z`, fill: 'var(--panel-2)', 'stroke-linejoin': 'round', ...edge,
         }));
+      }
+      for (const f of part.features ?? []) {
+        // Out where the gear is cut short on the drawing, there is nothing to draw it on.
+        if (f.r + f.d / 2 > r) continue;
+        const [a, b] = f.kind === 'hole' ? [part.z0, part.z1] : f.side === 'bottom' ? [part.z1, part.z1 + f.height] : [part.z0 - f.height, part.z0];
+        const look = f.kind === 'hole' ? { fill: 'var(--panel)', 'stroke-dasharray': '3 2' } : { fill: 'var(--border-strong)' };
+        holder.append(...ring(a, b, f.r - f.d / 2, f.r + f.d / 2, { stroke: 'var(--text-dim)', ...look }).slice(0, f.count > 1 ? 2 : 1));
       }
       if (part.bore && part.bore.type.startsWith('keyway')) {
         // The slot in the gear, above the shaft, where the key stands up into it.

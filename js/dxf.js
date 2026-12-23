@@ -18,11 +18,13 @@ import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
+import { spotsOf } from './holes.js';
 
 /** The layers a gear drawing is split across, so the cutter can pick one. */
 export const DXF_LAYERS = {
   profile: { name: 'GEAR_PROFILE', colour: 7 },
   bore: { name: 'BORE', colour: 7 },
+  pins: { name: 'PINS', colour: 6 },
   pitch: { name: 'PITCH_CIRCLE', colour: 3 },
   reference: { name: 'REFERENCE', colour: 8 },
   centre: { name: 'CENTRE_MARK', colour: 1 },
@@ -98,7 +100,7 @@ export function dxfDocument(entities, { units = 4 } = {}) {
  * cutting geometry, but the lines an inspector or a drawing wants.
  */
 export function gearEntities(geometry, outline, {
-  cx = 0, cy = 0, angle = 0, bore = 0, reference = true, rim = null, boreProfile = null,
+  cx = 0, cy = 0, angle = 0, bore = 0, reference = true, rim = null, boreProfile = null, features = [],
 } = {}) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -116,6 +118,13 @@ export function gearEntities(geometry, outline, {
     entities.push(polyline(boreProfile.map(place), { layer: DXF_LAYERS.bore.name }));
   } else if (bore > 0) {
     entities.push(circle(cx, cy, bore, { layer: DXF_LAYERS.bore.name }));
+  }
+
+  // Holes are cut with the shaft hole. Pins stand on the gear, so they get a layer of
+  // their own that a cutter can leave alone.
+  for (const f of features) for (const spot of spotsOf(f)) {
+    const { x, y } = place(spot);
+    entities.push(circle(x, y, f.d / 2, { layer: (f.kind === 'pin' ? DXF_LAYERS.pins : DXF_LAYERS.bore).name }));
   }
 
   if (reference) {
@@ -155,7 +164,7 @@ export const dxfFilename = (parts) =>
  * Each gear is put on its own layer so a cutter can take one at a time.
  */
 export function trainEntities(model, layout, {
-  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, enclosure = [],
+  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, enclosure = [],
 } = {}) {
   const entities = [];
   const at = (nodeId) => layout.positions[nodeId];
@@ -195,6 +204,7 @@ export function trainEntities(model, layout, {
       cx: centre.x, cy: centre.y, angle: phases?.angles?.[node.id] || 0,
       reference, bore: geometry.internal ? 0 : bore,
       boreProfile: geometry.internal ? null : boreFor?.(node) ?? null,
+      features: featuresFor?.(node) ?? [],
       rim: geometry.internal ? rimRadius(geometry) : null,
     }));
   }

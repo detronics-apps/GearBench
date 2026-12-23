@@ -21,11 +21,13 @@ const HOLE = { steps: 48 };
 const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
-export function gearPart(geometry, { width, hand = 1, bore = null, name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.smooth, width, hand, bore];
+export function gearPart(geometry, { width, hand = 1, bore = null, features = [], name = 'Gear' }) {
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.smooth, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
-    build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), fine }),
+    // Pins stand up from the print bed. With pins on both sides one lot has to be supported.
+    flip: features.some((f) => f.kind === 'pin') && !features.some((f) => f.kind === 'pin' && f.side === 'bottom'),
+    build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), features, fine }),
   };
 }
 
@@ -90,7 +92,7 @@ export function assemblyOf(model, layout, box) {
     const shaft = box.shafts.find((s) => s.gearIds.includes(node.id));
     parts.push({
       ...gearPart(gear.geometry, {
-        width: gear.width, hand: handOf(model, node), name: node.name || node.id, bore: gear.internal ? null : boreSpecOf(node, shaft),
+        width: gear.width, hand: handOf(model, node), name: node.name || node.id, bore: gear.internal ? null : boreSpecOf(node, shaft), features: gear.features,
       }), ...at,
     });
     if (gear.internal) {
@@ -157,7 +159,7 @@ function planetaryParts(model, layout, node, at) {
 
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
-  const ends = box.shafts.map((s) => s.design);
+  const ends = [...box.shafts.map((s) => s.design), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
   return { ...box.outer, z0: Math.min(box.outer.z0, ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
 }
 

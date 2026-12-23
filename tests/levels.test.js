@@ -34,6 +34,8 @@ test('the layout is kept on this device and never travels with a design', () => 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const TOOL_FILES = readdirSync(new URL('../js/ui/tools/', import.meta.url)).map((f) => `js/ui/tools/${f}`);
 const SECTIONS = TOOL_FILES.flatMap((f) => [...read(f).matchAll(/key: '([a-z-]+)', group: '([a-z]+)'/g)].map((m) => `${m[2]}:${m[1]}`));
+// One section is written once and used on two pages, which say where it goes.
+for (const f of TOOL_FILES) for (const m of read(f).matchAll(/holesSection\(side, \{\s*group: '([a-z]+)'/g)) SECTIONS.push(`${m[1]}:holes`);
 
 test('every section named in the lists is a real one', () => {
   const named = [SIMPLE, EXPERT].flatMap((list) => Object.entries(list).flatMap(([group, keys]) => keys.map((key) => `${group}:${key}`)));

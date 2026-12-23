@@ -63,10 +63,10 @@ export async function downloadPng(source, name, scale = 2) {
 }
 
 /** One gear, at 1:1 in millimetres, with its reference circles on their own layer. */
-export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference = true, boreProfile = null } = {}) {
+export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference = true, boreProfile = null, features = [] } = {}) {
   const outline = gearOutline(geometry, { flankSteps: 24, tipSteps: 6, rootSteps: 10 });
   const entities = gearEntities(geometry, outline, {
-    bore, reference, boreProfile, rim: geometry.internal ? rimRadius(geometry) : null,
+    bore, reference, boreProfile, features, rim: geometry.internal ? rimRadius(geometry) : null,
   });
   download(
     new Blob([dxfDocument(entities)], { type: 'application/dxf' }),

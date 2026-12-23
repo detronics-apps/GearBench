@@ -17,9 +17,11 @@ import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
 import { helicalPanel, playField, grooveFields, FILE } from './train.js';
-import { TOOTH_CUTS, isWheel, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
+import { TOOTH_CUTS, isWheel, geometryOf, nodeById, solveTrain, handOf, materialIdOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
-import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
+import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts } from '../../gearbox.js';
+import { sideProblems } from '../../holes.js';
+import { holesSection, sideChoices, putOn } from '../holes-panel.js';
 import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength.js';
 import { renderSingleGear } from '../gear-svg.js';
 import { explainStack } from '../explain.js';
@@ -48,7 +50,13 @@ export function render(ctx) {
     else Object.assign(draft.gear, rest);
   });
 
-  const solo = soloTrain(g);
+  const asOwn = soloTrain(g);
+  // Out of the train, a gear also has the holes that the pins of its neighbour go into.
+  const box = node ? gearboxOf(state.train, layoutTrain(state.train), solved) : gearboxOf(asOwn, layoutTrain(asOwn));
+  const side = sideFacts(box, node?.id ?? 'solo', { solid: !(g.bore > 0) });
+  const features = side?.all ?? [];
+  const putSides = (list, id = null) => (id ? update((draft) => { draft.train = applyGearSettings(draft.train, id, { features: list }); }) : patch({ features: list }));
+  const solo = node ? soloTrain({ ...g, features }) : asOwn;
   const geometry = geometryOf(solo, solo.nodes[0]);
   const load = node ? trainStrength(state.train, solved).gears[node.id] : null;
   const capacity = load || toothCapacity(geometry, { width: g.width, material: g.material });
@@ -69,7 +77,7 @@ export function render(ctx) {
   /* -- drawing --------------------------------------------------------- */
 
   const drawGear = (room) => renderSingleGear(geometry, {
-    boreProfile: borePoints, small: room.small,
+    boreProfile: borePoints, features, small: room.small,
     showGrid: state.view.showGrid && !room.small,
     width: Math.min(520, room.width, room.height),
     caption: room.canvas || room.small ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
@@ -86,12 +94,13 @@ export function render(ctx) {
     },
   };
   const part = gearPart(geometry, {
-    width: g.width, hand: node ? handOf(state.train, node) : 1, bore: g.internal || !(g.bore > 0) ? null : boreSpec, name: node?.name || 'Gear',
+    width: g.width, hand: node ? handOf(state.train, node) : 1, bore: g.internal || !(g.bore > 0) ? null : boreSpec, features, name: node?.name || 'Gear',
   });
   const r = g.internal ? rimRadius(geometry) : geometry.ra;
+  const pins = (on) => features.filter((f) => f.kind === 'pin' && f.side === on).map((f) => f.height);
   views.solid = {
     label: '3D', caption: 'In 3D', aspect: 1.4,
-    draw: (room) => buildView3d([part], { room, of: 'gear', bounds: { x0: -r, x1: r, y0: -r, y1: r, z0: 0, z1: g.width }, onPick: () => ctx.openSheet?.('make') }),
+    draw: (room) => buildView3d([part], { room, of: 'gear', bounds: { x0: -r, x1: r, y0: -r, y1: r, z0: -Math.max(0, ...pins('top')), z1: g.width + Math.max(0, ...pins('bottom')) }, onPick: () => ctx.openSheet?.('make') }),
   };
   const shown = placeViews(ctx, views);
 
@@ -162,6 +171,7 @@ export function render(ctx) {
   // see coming, so it is reported beside the geometry warnings, not hidden in
   // the bore panel.
   if (g.bore > 0) problems.push(...boreProblems(boreSpec, geometry));
+  if (side) problems.push(...(node ? box.problems.filter((p) => p.side && p.nodeId === node.id) : sideProblems(features, side.room)));
 
   banners.append(...bannerList(problems, { emptyText: 'A sound, standard, cuttable gear.' }));
 
@@ -269,6 +279,11 @@ export function render(ctx) {
     ], { key: 'make', group: 'gear' }),
 
     g.internal ? null : boreSection(g, bore, geometry, patch, !!node),
+    side ? holesSection(side, {
+      group: 'gear', name: node?.name || 'this gear', geometry, width: g.width, bore: g.bore > 0 ? boreSpec : null, material: g.material,
+      materialFor: (other) => materialIdOf(state.train, other.node), onChange: putSides,
+      goTo: (id) => update((draft) => { draft.gearOf = id; draft.selectedId = id; }),
+    }) : null,
 
     section('Every dimension', [dimensionTable(geometry, g.m)], { key: 'dimensions', group: 'gear' }),
 
@@ -280,7 +295,7 @@ export function render(ctx) {
     section('Export', [
       buttonRow([
         button('To cut (DXF)', () => downloadGearDxf(geometry, {
-          name: 'gear', bore: g.bore / 2, boreProfile: borePoints,
+          name: 'gear', bore: g.bore / 2, boreProfile: borePoints, features,
         }), { small: true, primary: true, title: 'Full size, for a laser, a router or a drawing program' }),
         button('To print (STL)', () => downloadStl(part, `gear-m${g.m}-z${g.z}`), { small: true, title: 'A 3D file for printing, in millimetres' }),
         button('Picture (PNG)', () => downloadPng(drawGear(FILE), `gear-m${g.m}-z${g.z}`), { small: true }),
@@ -373,11 +388,15 @@ export function render(ctx) {
         node ? { label: '‹ Gear train', run: () => update((draft) => { draft.selectedId = node.id; draft.tool = 'train'; }) } : null,
         { label: 'Teeth', sheet: 'gear' },
         g.internal ? null : { label: 'Shaft hole', sheet: 'bore' },
+        side && features.length && atLeast('advanced') ? { label: 'Holes and pins', sheet: 'holes' } : null,
       ].filter(Boolean),
-      addTitle: 'Fix it to its shaft with',
-      adds: g.internal || fixed ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
-        label: t.label, note: t.hint, run: () => fix(t.id),
-      })),
+      addTitle: g.internal || fixed ? 'Put on this gear' : 'Fix it to its shaft with',
+      adds: [
+        ...(g.internal || fixed ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
+          label: t.label, note: t.hint, run: () => fix(t.id),
+        }))),
+        ...(side && atLeast('advanced') ? sideChoices(side).map((c) => ({ label: c.label, note: c.note, run: () => putOn(side, c, node?.name || 'this gear', putSides) })) : []),
+      ],
       remove: fixed ? { label: `Remove the ${BORE_TYPES[g.boreType].label.toLowerCase()}`, run: () => fix('plain') } : null,
     },
   };

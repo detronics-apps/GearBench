@@ -39,11 +39,12 @@ import { partsList, toCsv } from '../../parts.js';
 import { printTables } from '../sheet.js';
 import { beltReport, beltProblems, chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
 import {
-  gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, fitTrain, fitScale, BEARING_LABEL,
+  gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, sideFacts, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
 import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../strength.js';
 import { nearestHunting, huntingOf } from '../../hunting.js';
 import { boreOutline, HEX_BARS, HEX_SHAFTS } from '../../bore.js';
+import { holesSection } from '../holes-panel.js';
 import { MEMBER_LABEL } from '../../planetary.js';
 import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
@@ -171,6 +172,9 @@ export function render(ctx) {
   if (state.kept) problems.push({ level: 'info', text: `${{ link: 'This came from a link', file: 'This came from a file' }[state.kept.from] ?? 'This is an example from a lesson'}. Your own ${state.kept.from ? 'bench' : 'train'} is kept, and “Start from” puts it back.` });
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
+  const side = selected ? sideFacts(box, selectedId) : null;
+  const putSides = (features, id = null) => update((draft) => { draft.train = updateNode(draft.train, id ?? selectedId, { features }); });
+
   /* -- the sidebar ----------------------------------------------------- */
 
   sidebar.append(
@@ -180,6 +184,11 @@ export function render(ctx) {
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, update) : null,
+    side ? holesSection(side, {
+      group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: widthOf(model, selected),
+      bore: boreSpecOf(selected, shaftOf(box.shafts, selectedId)), material: materialIdOf(model, selected), materialFor: (other) => materialIdOf(model, other.node),
+      onChange: putSides, goTo: (id) => update((draft) => { draft.selectedId = id; }),
+    }) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
@@ -224,7 +233,8 @@ export function render(ctx) {
       addTitle: `Add to ${nameOf(model, aboutId)}`,
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
-      })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : []),
+      })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
+        .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. Pins make a handle, or lock it to the gear beside it.', run: () => ctx.openSheet?.('holes') }] : []),
       remove: boxPicked && !box.open ? {
         label: 'Take the box away', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'none' } }; draft.selectedId = null; }),
       } : selected?.parent ? {
@@ -1389,6 +1399,7 @@ function exportSection(drawn, model, layout, result, box) {
         phases: trainPhases(model, layout, result.speeds, 0),
         bore: 4,
         boreFor: (node) => boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 48 }),
+        featuresFor: (node) => box.gears.find((g) => g.id === node.id)?.features,
         enclosure: [...box.side.outer, ...box.side.inner],
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
       button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),

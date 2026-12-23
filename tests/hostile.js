@@ -1,7 +1,8 @@
 import { migrate, defaults } from '../js/state.js';
-import { solveTrain, PRESETS } from '../js/train.js';
+import { solveTrain, PRESETS, updateNode, updateShaft } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
-import { gearboxOf, trainStrength } from '../js/gearbox.js';
+import { gearboxOf, trainStrength, sideFacts, boreSpecOf, shaftOf } from '../js/gearbox.js';
+import { suggestHoles, suggestHandle, suggestLock, gramsOf } from '../js/holes.js';
 import { chainReport, beltReport } from '../js/chain.js';
 import { shaftLoads, shaftStatics, beamOf } from '../js/loads.js';
 import { partsList } from '../js/parts.js';
@@ -24,7 +25,15 @@ export function workOut(incoming, { solids = false } = {}) {
     const loads = shaftLoads(model, box, result);
     for (const shaft of box.shafts) { shaftStatics(shaft, loads[shaft.id]); beamOf(shaft, loads[shaft.id]); }
     partsList(model, box);
-    trainEntities(model, layout, { steps: 4 });
+    for (const gear of box.gears) {
+      const side = sideFacts(box, gear.id);
+      if (!side) continue;
+      suggestHoles(side.room, side.all);
+      suggestHandle(side.room, side.all, side.free);
+      for (const m of side.mates) suggestLock(side.room, m.room, { into: m.gear.id, width: m.gear.width, clear: m.clear, side: m.side, on: side.all, under: m.gear.features });
+      gramsOf(gear.geometry, { width: gear.width, bore: boreSpecOf(gear.node, shaftOf(box.shafts, gear.id)), features: gear.features, material: gear.node.material });
+    }
+    trainEntities(model, layout, { steps: 4, featuresFor: (n) => box.gears.find((g) => g.id === n.id)?.features });
     const parts = assemblyOf(model, layout, box);
     if (solids) for (const part of printList(parts)) part.build(true);
   }
@@ -38,7 +47,15 @@ export function dice(seed) {
 }
 
 const NASTY = [0, -1, 0.001, 0.5, 3, 7.7, 1e3, 1e9, -1e9, 1e308, '1e999', '', 'x', '12', null, true, [], [5], {}, { a: 1 }, '__proto__', 'constructor', 'g1', 'g2', 'g3', 'box', 'mesh', 'shaft', 'chain', 'belt', 'tension', 'internal'];
-const starts = () => [...Object.values(PRESETS).map((p) => p.build()), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(PRESETS.chain.build(), 'g1', { g1: 10 }).model];
+/** A counter shaft that is a hexagon, holes in one gear, and pins in the other that go into it. */
+const busy = (hex) => {
+  let model = PRESETS.compound.build();
+  for (const id of ['g2', 'g3']) model = updateNode(model, id, { fix: { type: 'hex' } });
+  if (hex) model = updateShaft(model, 'g2', { hex });
+  model = updateNode(model, 'g2', { features: [{ kind: 'hole', d: 12, r: 34, count: 6, start: 0 }, { kind: 'pin', d: 8, r: 44, count: 1, start: 30, side: 'bottom', height: 20 }] });
+  return updateNode(model, 'g3', { features: [{ kind: 'pin', d: 4, r: 12, count: 3, start: 0, side: 'top', height: 4, into: 'g2', play: 0.2 }] });
+};
+const starts = () => [busy(null), busy('cut'), ...Object.values(PRESETS).map((p) => p.build()), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(PRESETS.chain.build(), 'g1', { g1: 10 }).model];
 
 /** A real design with a few of its values swapped for something nobody should send. */
 export function scrambled(seed) {

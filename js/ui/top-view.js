@@ -17,6 +17,7 @@ import { handOf, chainEnds } from '../train.js';
 import { DEG, grooveOf } from '../gearmath.js';
 import { flangeSteps, beltWidthOf } from '../pulley.js';
 import { nutOutline } from '../shaft.js';
+import { spotsOf } from '../holes.js';
 
 const MARK = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
@@ -33,7 +34,10 @@ export function buildTopView(model, layout, box, {
   const x1 = Math.max(box.outer.x1, ...box.shafts.map((s, i) => s.x + reach[i]));
   const inside = { w: width - EDGE * 2, h: height - (MARK + EDGE) * 2 };
   // A nut is drawn at its real size, and may need more room than the stub of a shaft.
-  const proud = Math.max(0, ...box.shafts.flatMap(nutsOn).map((p) => p.z1 - p.z0));
+  const pins = box.gears.flatMap((gear) => gear.features.filter((f) => f.kind === 'pin')
+    .map((f) => ({ gear, f, z0: f.side === 'bottom' ? gear.z1 : gear.z0 - f.height, z1: f.side === 'bottom' ? gear.z1 + f.height : gear.z0 })));
+  // And so may a handle that stands out of the end of it all.
+  const proud = Math.max(0, ...box.shafts.flatMap(nutsOn).map((p) => p.z1 - p.z0), ...pins.flatMap((p) => [box.outer.z0 - p.z0, p.z1 - box.outer.z1]));
   const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, proud ? (height - EDGE * 2) / (box.size.width + proud * 2) : Infinity, 9);
   const STUB = Math.max(MARK, proud * scale);
   const W = (x1 - x0) * scale + EDGE * 2;
@@ -51,6 +55,7 @@ export function buildTopView(model, layout, box, {
   if (!bare) root.appendChild(enclosurePath(box.top, px, pz, boxPicked));
 
   const turning = [];
+  const going = [];
   const names = [];
   // Highest last, because from above the highest is the nearest.
   for (const shaft of [...box.shafts].sort((a, b) => a.y - b.y)) {
@@ -107,6 +112,16 @@ export function buildTopView(model, layout, box, {
       }
     }
 
+    // Pins go round with their gear, so they are placed in `apply`.
+    for (const pin of pins.filter((p) => shaft.gearIds.includes(p.gear.id))) {
+      const rects = spotsOf(pin.f).map(() => svg('rect', {
+        y: pz(pin.z0).toFixed(1), width: Math.max(1, pin.f.d * scale).toFixed(1), height: Math.max(1, (pin.z1 - pin.z0) * scale).toFixed(1),
+        fill: 'var(--border-strong)', stroke: 'var(--text-dim)', 'stroke-width': 0.7,
+      }));
+      holder.append(...rects);
+      going.push({ ...pin, rects });
+    }
+
     for (const side of ['top', 'bottom']) if (out(side) && !bare) holder.append(...exitMark(shaft, side, x, side === 'top' ? y0 : y1, half));
     root.appendChild(holder);
   }
@@ -127,6 +142,10 @@ export function buildTopView(model, layout, box, {
 
   const apply = (phases) => {
     for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz, t.cut));
+    for (const { gear, f, rects } of going) {
+      const turned = -((phases?.angles?.[gear.id] ?? 0) * 180) / Math.PI;
+      spotsOf({ ...f, start: f.start + turned }).forEach(({ x }, i) => rects[i].setAttribute('x', px(gear.x + x - f.d / 2).toFixed(1)));
+    }
   };
   apply(null);
   if (!small) root.appendChild(scaleBar(scale, { x: 10, y: H - 20, grid: showGrid ? gridStep(scale) : 0 }));

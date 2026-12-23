@@ -5,6 +5,7 @@
 import { nodeById, planetarySpec, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { resolveBore } from './bore.js';
+import { labelOf } from './holes.js';
 import { materialOf } from './strength.js';
 import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
@@ -27,7 +28,8 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     else { row.count += count; if (!row.names.includes(name)) row.names.push(name); }
   };
 
-  for (const { node, geometry } of box.gears) {
+  for (const gear of box.gears) {
+    const { node, geometry } = gear;
     const shaft = box.shafts.find((s) => s.gearIds.includes(node.id));
     const material = materialOf(materialIdOf(model, node)).label;
     if (node.kind === 'planetary') {
@@ -40,7 +42,8 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       continue;
     }
     const bore = geometry.internal ? null : boreSpecOf(node, shaft);
-    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}` : ', teeth inside';
+    const extra = gear.features.map((f) => `, ${labelOf(f)}`).join('');
+    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}${extra}` : ', teeth inside';
     if (node.chain) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;

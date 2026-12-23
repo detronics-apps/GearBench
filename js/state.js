@@ -15,7 +15,7 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
-import { createTrain, createShaft, migrateTrain, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
+import { createTrain, createShaft, migrateTrain, featuresFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { BORE_TYPES, HEX_PLAY } from './bore.js';
 import { MATERIALS } from './strength.js';
@@ -75,6 +75,7 @@ export const defaults = () => ({
     boreCount: 0,
     boreMajor: 0,
     borePlay: HEX_PLAY,
+    features: [],
     series: 'I',
     width: 20,
     material: 'steel',
@@ -226,6 +227,7 @@ function otherTools(incoming, base) {
       boreCount: gearWhole('boreCount', 0, 60),
       boreMajor: gear('boreMajor', 0, 5000),
       borePlay: gear('borePlay', 0, 5),
+      features: featuresFrom(incoming.gear?.features),
       series: gearPick('series', ['I', 'II', 'any']),
       width: gear('width', 0.1, 5000),
       material: gearPick('material', Object.keys(MATERIALS)),

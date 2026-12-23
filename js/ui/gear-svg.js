@@ -28,6 +28,7 @@ import { boreSpecOf, shaftOf } from '../gearbox.js';
 import { boreOutline } from '../bore.js';
 import { BELTS } from '../pulley.js';
 import { slotOutline } from '../shaft.js';
+import { spotsOf } from '../holes.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -36,7 +37,7 @@ const cache = new Map();
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -70,6 +71,7 @@ export function gearGroup(geometry, {
   showMark = true,
   halo = false,
   boreProfile = null,
+  features = [],
 } = {}) {
   const group = svg('g', { class: 'gear' });
   const { path } = outlineFor(geometry, steps);
@@ -115,6 +117,12 @@ export function gearGroup(geometry, {
         : svg('circle', {
           r: boreRadius(geometry), fill: 'var(--panel)', stroke, 'stroke-width': strokeWidth * 0.8,
         }));
+    }
+    // A pin on the far side is dashed, as anything hidden is on a drawing.
+    for (const f of features) for (const { x, y } of spotsOf(f)) {
+      const look = f.kind === 'hole' ? { fill: 'var(--panel)' } : f.side === 'bottom' ? { fill: 'var(--border-strong)' }
+        : { fill: 'none', 'stroke-dasharray': `${(strokeWidth * 3).toFixed(3)} ${(strokeWidth * 2).toFixed(3)}` };
+      group.appendChild(svg('circle', { cx: x.toFixed(4), cy: (-y).toFixed(4), r: f.d / 2, stroke, 'stroke-width': strokeWidth * 0.8, ...look }));
     }
   }
 
@@ -265,7 +273,7 @@ export function strokeFor({ selected, driven, grounded }) {
  * paints on screen. See references/pitfalls.md #4.
  */
 export function renderSingleGear(geometry, {
-  width = 520, showCircles = true, caption = '', boreProfile = null, showGrid = false, small = false,
+  width = 520, showCircles = true, caption = '', boreProfile = null, features = [], showGrid = false, small = false,
 } = {}) {
   const reach = geometry.internal ? rimRadius(geometry) : geometry.ra;
   const margin = small ? 8 : 24;
@@ -285,7 +293,7 @@ export function renderSingleGear(geometry, {
   if (showGrid) root.appendChild(gridLayer(scale, centre, centre));
   const scene = svg('g', { transform: `translate(${centre.toFixed(2)} ${centre.toFixed(2)}) scale(${scale.toFixed(5)})` });
   scene.appendChild(gearGroup(geometry, {
-    strokeWidth: 1 / scale, steps: 18, showPitch: false, boreProfile,
+    strokeWidth: 1 / scale, steps: 18, showPitch: false, boreProfile, features,
   }));
 
   if (showCircles) {
@@ -415,6 +423,7 @@ export function buildTrainScene(model, layout, result, {
       steps, showPitch,
       boreProfile: box && !geometry.internal
         ? boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 24 }) : null,
+      features: box?.gears.find((g) => g.id === node.id)?.features,
     }));
     stack.appendChild(holder);
     const shaft = box && shaftOf(box.shafts, node.id);
