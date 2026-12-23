@@ -15,7 +15,7 @@ import { solveTrain, outputOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearboxOf, trainStrength } from '../../gearbox.js';
 import { chainReport } from '../../chain.js';
-import { state } from '../../state.js';
+import { state, restoreKept } from '../../state.js';
 
 const count = () => { const { found, all } = findCount(state.ui.found); return `${found}/${all}`; };
 
@@ -119,13 +119,14 @@ function showTrain(draft, train, selected = null, view = null) {
   draft.tool = 'train';
 }
 
-/** The reader's own train, while an example from a lesson stands in its place. */
+/** The reader's own work, while an example, a link or a file stands in its place. */
 export const keptRow = (update) => el('div', { class: 'btn-row' }, [
-  button('Put my own train back', () => update((draft) => {
-    showTrain(draft, draft.kept.train, draft.kept.selectedId);
-    draft.kept = null;
+  button(`Put my own ${state.kept.from ? 'bench' : 'train'} back`, () => update((draft) => {
+    const { train, selectedId } = draft.kept;
+    restoreKept(draft);
+    showTrain(draft, train, selectedId);
   }), { small: true, primary: true, key: 'kept-back' }),
-  button('Keep this one', () => update((draft) => { draft.kept = null; }), { small: true, key: 'kept-drop', title: 'Forget the train you had before the example' }),
+  button('Keep this one', () => update((draft) => { draft.kept = null; }), { small: true, key: 'kept-drop', title: 'Forget what you had before this' }),
 ]);
 
 /** "Found something": the name, the sentence, and a way to the page. */

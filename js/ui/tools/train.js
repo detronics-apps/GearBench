@@ -168,7 +168,7 @@ export function render(ctx) {
     });
   }
   problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts), ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box));
-  if (state.kept) problems.push({ level: 'info', text: 'This is an example from a lesson. Your own train is kept, and “Start from” puts it back.' });
+  if (state.kept) problems.push({ level: 'info', text: `${{ link: 'This came from a link', file: 'This came from a file' }[state.kept.from] ?? 'This is an example from a lesson'}. Your own ${state.kept.from ? 'bench' : 'train'} is kept, and “Start from” puts it back.` });
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
   /* -- the sidebar ----------------------------------------------------- */

@@ -12,7 +12,7 @@
  * `{ node, apply?, camera? }`. Nothing here knows what is in the picture.
  */
 
-import { el, iconSvg } from './dom.js';
+import { el, icon } from './dom.js';
 import { chipField } from './widgets.js';
 import { pickViews, swapViews, showBig } from '../views.js';
 import { keepSize } from './grips.js';
@@ -85,7 +85,7 @@ export function placeViews({ state, stage, update, drawing, tool }, views, graph
           class: 'inset__down', type: 'button', 'data-field': 'view:min',
           title: 'Put this away at the bottom', 'aria-label': 'Put this away at the bottom',
           on: { click: () => set({ inset: 'min' }) },
-        }, iconSvg(ICONS.down, { size: 16, width: 2 })),
+        }, icon(ICONS.down, { size: 16, strokeWidth: 2 })),
       ]),
     ]));
   } else if (small && inset === 'min') {
@@ -93,7 +93,7 @@ export function placeViews({ state, stage, update, drawing, tool }, views, graph
       class: 'inset-tab', type: 'button', 'data-field': 'view:open',
       title: `Pull “${views[small].label}” back up`,
       on: { click: () => set({ inset: 'open' }) },
-    }, [iconSvg(ICONS.up, { size: 14, width: 2.2 }), el('span', { text: views[small].label })]));
+    }, [icon(ICONS.up, { size: 14, strokeWidth: 2.2 }), el('span', { text: views[small].label })]));
   }
 
   return { main, small, big, corner, apply: (...args) => { big.apply?.(...args); corner?.apply?.(...args); } };
@@ -153,9 +153,9 @@ function pageZoom({ state, set, node, camera, of, turns, graph }) {
     }
   }
 
-  const button = (icon, label, run, key) => el('button', {
+  const button = (which, label, run, key) => el('button', {
     class: 'view-tools__btn', type: 'button', title: label, 'aria-label': label, 'data-field': `view:${key}`, on: { click: run },
-  }, iconSvg(ICONS[icon], { size: 16, width: 2 }));
+  }, icon(ICONS[which], { size: 16, strokeWidth: 2 }));
   const running = state.view.animate;
   return el('div', { class: 'view-tools', role: 'group', 'aria-label': 'Movement and zoom' }, [
     // Anything that moves has to have a stop beside it, at every level.
@@ -166,6 +166,6 @@ function pageZoom({ state, set, node, camera, of, turns, graph }) {
     button('home', 'Show it all', home, 'zoom-home'),
     graph ? el('button', {
       class: 'view-tools__btn', type: 'button', title: graph.label, 'aria-label': graph.label, 'aria-pressed': String(graph.pressed), 'data-field': 'view:graph', on: { click: graph.run },
-    }, iconSvg(ICONS.graph, { size: 16, width: 2 })) : null,
+    }, icon(ICONS.graph, { size: 16, strokeWidth: 2 })) : null,
   ]);
 }

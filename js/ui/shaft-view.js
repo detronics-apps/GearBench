@@ -56,7 +56,7 @@ export function buildShaftView(shaft, {
   // The walls the bearings sit in.
   for (const b of shaft.bearings) {
     const z0 = b.side === 'top' ? shaft.z0 : shaft.z1 - wall;
-    root.append(...ring(z0, z0 + wall, shaft.bearing.D / 2, reach, { fill: 'var(--box-fill, var(--border))', stroke: 'var(--border)', opacity: '0.7' }));
+    root.append(...ring(z0, z0 + wall, shaft.bearing.D / 2, reach, { fill: 'var(--border)', stroke: 'var(--border)', opacity: '0.7' }));
   }
 
   // The shaft.
@@ -106,7 +106,7 @@ export function buildShaftView(shaft, {
     } else if (part.kind === 'nut') {
       const [from, way] = part.side === 'top' ? [part.z1, -1] : [part.z0, 1];
       for (const shape of nutOutline(part.nut)) {
-        holder.appendChild(svg('path', { d: path(shape.map(({ a, r }) => ({ x: from + way * a, y: r }))), fill: chosen ? 'var(--accent)' : 'var(--border-strong, var(--border))', 'stroke-linejoin': 'round', ...edge }));
+        holder.appendChild(svg('path', { d: path(shape.map(({ a, r }) => ({ x: from + way * a, y: r }))), fill: chosen ? 'var(--accent)' : 'var(--border-strong)', 'stroke-linejoin': 'round', ...edge }));
       }
     } else if (part.kind === 'bearing') {
       holder.append(...ring(part.z0, part.z1, part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent-soft)' : 'var(--panel)', ...edge }));
@@ -138,7 +138,7 @@ export function buildShaftView(shaft, {
         holder.appendChild(k);
       }
     } else {
-      holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong, var(--border))', ...edge }));
+      holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong)', ...edge }));
     }
     root.appendChild(holder);
   }

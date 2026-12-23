@@ -372,6 +372,7 @@ function settleChains(model) {
   // A tensioner is nothing without a belt or chain to lean on, and runs on whichever it is.
   model.nodes = model.nodes.filter((n) => n.link !== 'tension' || ['belt', 'chain'].includes(nodeById(model, n.parent)?.link));
   for (const node of model.nodes) {
+    if (node.parent && !nodeById(model, node.parent)) Object.assign(node, { parent: null, link: null });
     if (node.link !== 'tension') continue;
     const { chain } = nodeById(model, node.parent);
     if (chain) node.chain = chain; else delete node.chain;
@@ -1011,8 +1012,25 @@ const SHAFT_CHOICES = {
   fixed: ['top', 'bottom'],            // the bearing that may not slide
 };
 
+/** A number from outside, held to what the bench can draw. Anything else gives `fallback`. */
+export const within = (value, low, high, fallback) => {
+  const n = ['number', 'string'].includes(typeof value) && value !== '' ? Number(value) : NaN;
+  return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : fallback;
+};
+
 /** A usable length from an untrusted value, or 0 for "not set". */
-const positive = (value) => (Number(value) > 0 && Number.isFinite(Number(value)) ? Number(value) : 0);
+const positive = (value, low = 0.01, high = 5000) => (Number(value) > 0 ? within(value, low, high, 0) : 0);
+
+/** More than anybody draws, and few enough to work out while you wait. */
+export const MAX_GEARS = 300;
+const MODULE = [0.05, 1000];
+const TEETH = [3, 1000];
+/** Whether a word from outside names a row. `table[word]` is not enough: every object has a `constructor`. */
+const inTable = (table, word) => typeof word === 'string' && Object.hasOwn(table, word);
+/** The bench names its own gears, so no other name is one: `__proto__` is not a gear. */
+const ownId = (id) => typeof id === 'string' && /^[a-z]{1,8}\d{1,9}$/i.test(id);
+const turned = (angle) => within(angle, -1e9, 1e9, 0) % 360;
+const nameFrom = (raw) => (['string', 'number'].includes(typeof raw.name) && String(raw.name).slice(0, 80)) || raw.id;
 
 /**
  * Bring an older saved train up to date.
@@ -1029,82 +1047,82 @@ export function migrateTrain(incoming) {
   const model = {
     version: MODEL_VERSION,
     defaults: {
-      m: Number(incoming.defaults?.m) || base.defaults.m,
-      alphaDeg: Number(incoming.defaults?.alphaDeg) || base.defaults.alphaDeg,
+      m: positive(incoming.defaults?.m, ...MODULE) || base.defaults.m,
+      alphaDeg: positive(incoming.defaults?.alphaDeg, 5, 45) || base.defaults.alphaDeg,
       // Before v4 a gear had no thickness. Ten modules is the usual proportion.
-      width: positive(incoming.defaults?.width) || 10 * (positive(incoming.defaults?.m) || base.defaults.m),
-      material: MATERIALS[incoming.defaults?.material] ? incoming.defaults.material : base.defaults.material,
+      width: positive(incoming.defaults?.width) || 10 * (positive(incoming.defaults?.m, ...MODULE) || base.defaults.m),
+      material: inTable(MATERIALS, incoming.defaults?.material) ? incoming.defaults.material : base.defaults.material,
       backlash: Math.min(2, positive(incoming.defaults?.backlash)),
     },
     nodes: [],
     drives: {},
     grounds: [],
-    inputTorque: Number(incoming.inputTorque) || base.inputTorque,
+    inputTorque: within(incoming.inputTorque, 0, 1e6, base.inputTorque),
     shafts: {},
     box: {
       mode: ['wrap', 'none'].includes(incoming.box?.mode) ? incoming.box.mode : 'rect',
       clearance: positive(incoming.box?.clearance) || base.box.clearance,
       wall: positive(incoming.box?.wall) || base.box.wall,
-      base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? incoming.box.base : null,
+      base: typeof incoming.box?.base === 'number' && incoming.box.base >= 0 ? within(incoming.box.base, 0, 5000, null) : null,
     },
     fit: Object.fromEntries(Object.keys(base.fit).map((key) => [key, positive(incoming.fit?.[key])])),
     service: migrateService(incoming.service),
     factors: migrateFactors(incoming.factors),
-    nextId: Number(incoming.nextId) || 1,
+    nextId: Math.round(within(incoming.nextId, 1, 1e9, 1)),
   };
 
-  for (const raw of incoming.nodes) {
-    if (!raw || !raw.id) continue;
+  for (const raw of incoming.nodes.slice(0, MAX_GEARS)) {
+    if (!ownId(raw?.id) || model.nodes.some((n) => n.id === raw.id)) continue;
     // v1 called a same-shaft link "compound"; v2 called an internal one "annulus".
     const link = raw.link === 'compound' ? 'shaft' : raw.link === 'annulus' ? 'internal' : raw.link;
     if (raw.kind === 'planetary') {
-      const zSun = Number(raw.zSun) || 24;
-      const zPlanet = Number(raw.zPlanet) || 18;
+      const zSun = positive(raw.zSun, ...TEETH) || 24;
+      const zPlanet = positive(raw.zPlanet, ...TEETH) || 18;
       model.nodes.push({
-        id: raw.id, kind: 'planetary', name: raw.name || raw.id,
-        zSun, zPlanet, zRing: Number(raw.zRing) || ringTeeth(zSun, zPlanet),
-        planets: Number(raw.planets) || 3,
+        id: raw.id, kind: 'planetary', name: nameFrom(raw),
+        zSun, zPlanet, zRing: positive(raw.zRing, 3, 3000) || ringTeeth(zSun, zPlanet),
+        planets: Math.round(positive(raw.planets, 1, 12)) || 3,
         parent: raw.parent || null,
         link: raw.parent ? 'shaft' : null,
-        attach: PLANET_ATTACH[raw.attach] ? raw.attach : 'none',
-        angle: Number(raw.angle) || 0,
-        ...(Number(raw.m) ? { m: Number(raw.m) } : {}),
+        attach: inTable(PLANET_ATTACH, raw.attach) ? raw.attach : 'none',
+        angle: turned(raw.angle),
+        ...(positive(raw.m) ? { m: positive(raw.m, ...MODULE) } : {}),
         ...(raw.locked === true ? { locked: true } : {}),
       });
       continue;
     }
     model.nodes.push({
-      id: raw.id, kind: 'gear', name: raw.name || raw.id,
-      z: Number(raw.z) || 20,
+      id: raw.id, kind: 'gear', name: nameFrom(raw),
+      z: positive(raw.z, ...TEETH) || 20,
       parent: raw.parent || null,
-      link: raw.parent ? (LINKS[link] ? link : 'mesh') : null,
-      angle: Number(raw.angle) || 0,
+      link: raw.parent ? (inTable(LINKS, link) ? link : 'mesh') : null,
+      angle: turned(raw.angle),
       ...(['sun', 'ring', 'carrier'].includes(raw.parentMember) ? { parentMember: raw.parentMember } : {}),
-      ...(Number(raw.m) ? { m: Number(raw.m) } : {}),
-      ...(Number.isFinite(Number(raw.x)) && Number(raw.x) !== 0 ? { x: Number(raw.x) } : {}),
-      ...(Number(raw.distance) ? { distance: Number(raw.distance) } : {}),
+      ...(positive(raw.m) ? { m: positive(raw.m, ...MODULE) } : {}),
+      ...(within(raw.x, -3, 3, 0) ? { x: within(raw.x, -3, 3, 0) } : {}),
+      ...(positive(raw.distance) ? { distance: positive(raw.distance) } : {}),
       ...(link === 'tension' ? {
         run: raw.run === 1 ? 1 : -1, along: Math.min(0.95, positive(raw.along) || 0.5),
         ...(positive(raw.push) ? { push: positive(raw.push) } : {}), ...(raw.inside === true ? { inside: true } : {}),
       } : {}),
-      ...(positive(raw.alphaDeg) ? { alphaDeg: positive(raw.alphaDeg) } : {}),
+      ...(positive(raw.alphaDeg) ? { alphaDeg: positive(raw.alphaDeg, 5, 45) } : {}),
       ...(positive(raw.width) ? { width: positive(raw.width) } : {}),
-      ...(MATERIALS[raw.material] ? { material: raw.material } : {}),
-      ...(raw.helix !== 'spur' && TOOTH_CUTS[raw.helix] ? { helix: raw.helix } : {}),
-      ...(positive(raw.betaDeg) ? { betaDeg: Math.min(45, positive(raw.betaDeg)) } : {}),
-      ...(raw.groove !== 'none' && GROOVES[raw.groove] ? { groove: raw.groove } : {}),
+      ...(inTable(MATERIALS, raw.material) ? { material: raw.material } : {}),
+      ...(raw.helix !== 'spur' && inTable(TOOTH_CUTS, raw.helix) ? { helix: raw.helix } : {}),
+      ...(positive(raw.betaDeg) ? { betaDeg: positive(raw.betaDeg, 1, 45) } : {}),
+      ...(raw.groove !== 'none' && inTable(GROOVES, raw.groove) ? { groove: raw.groove } : {}),
       ...(positive(raw.grooveW) ? { grooveW: positive(raw.grooveW) } : {}),
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
-      ...(CHAINS[raw.chain] ? { chain: raw.chain } : {}),
-      ...(BELTS[raw.belt] ? { belt: raw.belt } : {}),
+      ...(inTable(CHAINS, raw.chain) ? { chain: raw.chain } : {}),
+      ...(inTable(BELTS, raw.belt) ? { belt: raw.belt } : {}),
       ...(positive(raw.beltW) ? { beltW: positive(raw.beltW) } : {}),
-      ...(raw.flange !== 'slope' && FLANGES[raw.flange] ? { flange: raw.flange } : {}),
+      ...(raw.flange !== 'slope' && inTable(FLANGES, raw.flange) ? { flange: raw.flange } : {}),
       ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
-      ...(BORE_TYPES[raw.fix?.type] ? {
+      ...(inTable(BORE_TYPES, raw.fix?.type) ? {
         fix: {
           type: raw.fix.type,
-          ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw.fix[key])])),
+          ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw.fix[key], 0.01, key === 'count' ? 60 : 5000)])),
         },
       } : {}),
     });
@@ -1116,6 +1134,14 @@ export function migrateTrain(incoming) {
     if (node.parent && !model.nodes.some((p) => p.id === node.parent)) {
       node.parent = null;
       node.link = null;
+    }
+  }
+  // Two gears that each hang on the other would be followed round for ever.
+  for (const node of model.nodes) {
+    const above = new Set([node.id]);
+    for (let at = node; at.parent; at = nodeById(model, at.parent)) {
+      if (above.has(at.parent)) { at.parent = null; at.link = null; break; }
+      above.add(at.parent);
     }
   }
   settleChains(model);
@@ -1133,9 +1159,9 @@ export function migrateTrain(incoming) {
 
   const known = new Set(bodies(model).map((b) => b.id));
   for (const [id, rpm] of Object.entries(incoming.drives || {})) {
-    if (known.has(id) && Number.isFinite(Number(rpm))) model.drives[id] = Number(rpm);
+    if (known.has(id) && within(rpm, -1e6, 1e6, null) !== null) model.drives[id] = within(rpm, -1e6, 1e6, 0);
   }
-  for (const id of incoming.grounds || []) if (known.has(id)) model.grounds.push(id);
+  if (Array.isArray(incoming.grounds)) model.grounds.push(...new Set(incoming.grounds.filter((id) => known.has(id))));
 
   const maxId = Math.max(0, ...model.nodes.map((n) => Number(String(n.id).slice(1)) || 0));
   model.nextId = Math.max(model.nextId, maxId + 1);

@@ -12,7 +12,7 @@ import { stlBinary, placed, onBed } from '../solid.js';
 import { printList, poseOf } from '../assembly.js';
 import { zip } from '../zip.js';
 import { note } from './moments.js';
-import { shareLink, projectJson, loadProject } from '../state.js';
+import { shareLink, projectJson, loadProject, save, state } from '../state.js';
 
 /**
  * Serialise a live SVG into a standalone file.
@@ -152,11 +152,11 @@ export function openProject(onDone) {
     const file = input.files?.[0];
     if (!file) return;
     try {
-      loadProject(await file.text());
-      toast(`Opened ${file.name}`);
-      onDone?.();
-    } catch {
-      toast('That file could not be read as a Gear Bench project');
+      loadProject(await file.text(), onDone);
+      save();
+      toast(state.kept ? `Opened ${file.name}. Your own bench is kept: Start from puts it back.` : `Opened ${file.name}`);
+    } catch (error) {
+      toast(error.message);
     }
   });
   input.click();

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.0
+
+**Safer with files and links from other people.** A security check found two ways
+to lose work, and both are fixed. A damaged project file could leave the bench
+blank on every visit; now it is refused in plain words and your bench stays as it
+was. And opening somebody's link, or a file, used to replace your own bench. Now
+yours is kept, and "Start from" puts it back. Files from other programs, or from a
+newer Gear Bench, are refused rather than half read.
+
+Pictures and SVGs of a shaft work again: the Shafts page could not save them.
+
+Also from that check: the page only runs its own code (a Content Security Policy),
+every change is tested on GitHub, `SECURITY.md` says how to report a problem, and
+the privacy text now says that the other Detronics apps share the same storage.
+
 ## 2.1.0
 
 **A handle to move, a padlock to stay.** Dragging a gear no longer moves it.

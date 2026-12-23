@@ -11,7 +11,7 @@
  * can be removed. This file draws the buttons and handles the fingers.
  */
 
-import { el, clear, iconSvg } from './dom.js';
+import { el, clear, icon as lineIcon } from './dom.js';
 import { LEVELS, LEVEL_LABEL, LEVEL_HINT, READING, defaultLayout } from '../levels.js';
 import { keepSize } from './grips.js';
 
@@ -174,12 +174,12 @@ export function createStageUi({ stage, sources, state, update, render, tools, me
     class: `corner__btn${extra}`, type: 'button', 'aria-label': label, title: label,
     'aria-pressed': pressed === null ? null : String(pressed), 'data-field': `corner:${key}`,
     on: { click: onClick },
-  }, ICONS[icon] ? iconSvg(ICONS[icon], { size: 20, width: 1.9 }) : icon);
+  }, ICONS[icon] ? lineIcon(ICONS[icon], { size: 20, strokeWidth: 1.9 }) : icon);
 
   const popup = (icon, label, side, items, { title = null, key = label } = {}) => {
     const box = el('details', { class: `corner corner--${side}` }, [
       el('summary', { class: 'corner__btn', 'aria-label': label, title: label, 'data-field': `corner:${key}` },
-        ICONS[icon] ? iconSvg(ICONS[icon], { size: 20, width: 1.9 }) : icon),
+        ICONS[icon] ? lineIcon(ICONS[icon], { size: 20, strokeWidth: 1.9 }) : icon),
       el('div', { class: 'corner__menu' }, [
         title ? el('p', { class: 'corner__title', text: title }) : null,
         ...items.filter(Boolean).map((item) => (item === '-' ? el('hr') : el('button', {

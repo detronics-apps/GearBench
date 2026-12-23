@@ -71,11 +71,11 @@ export const PRIVACY_DOC = {
     },
     {
       heading: 'What is stored on your device',
-      body: "Your current bench and settings are kept in this browser's localStorage so the page opens where you left it. That data never leaves your device, is not readable by anyone else, and is cleared when you clear your browser's site data. Saving a project simply downloads a JSON file to your own computer.",
+      body: "Your current bench and settings are kept in this browser's localStorage so the page opens where you left it. That data never leaves your device and is cleared when you clear your browser's site data. It is not encrypted: anyone who uses this browser can open it, and so could the other Detronics apps, because they share this web address. It holds gear designs and settings, nothing about you. Saving a project simply downloads a JSON file to your own computer.",
     },
     {
       heading: 'Shareable links',
-      body: 'A share link encodes the whole design into the part of the URL after the #, which browsers never send to a server. Whoever you send the link to can see what is in it, so treat it like any other message.',
+      body: 'A share link encodes the whole design into the part of the URL after the #, which browsers never send to a server. Whoever you send the link to can see what is in it, so treat it like any other message. When you open somebody else\'s link, your own bench is kept and one click puts it back.',
     },
     {
       heading: 'Hosting',
@@ -84,6 +84,10 @@ export const PRIVACY_DOC = {
     {
       heading: 'Third parties',
       body: 'None. No fonts, scripts, stylesheets or images are loaded from anywhere else, and the page makes no network request of any kind once it has loaded.',
+    },
+    {
+      heading: 'Found a security problem?',
+      body: `Please do not post it in public. Write to ${CONTACT.email} with "security" in the subject and say how to repeat it. You will get an answer within a week. How problems are handled is in SECURITY.md in the repository.`,
     },
     {
       heading: 'Contact',

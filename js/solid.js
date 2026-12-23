@@ -117,8 +117,9 @@ const turned = (points, a) => {
 export const circleLoop = (r, sides = 64, x = 0, y = 0) => Array.from({ length: sides }, (_, i) => ({
   x: x + r * Math.cos((TAU * i) / sides), y: y + r * Math.sin((TAU * i) / sides),
 }));
-const farthest = (loop) => Math.max(...loop.map((p) => Math.hypot(p.x, p.y)));
-const nearest = (loop) => Math.min(...loop.map((p) => Math.hypot(p.x, p.y)));
+// Not Math.max(...loop): a big gear has more corners than a call can take arguments.
+const farthest = (loop) => loop.reduce((r, p) => Math.max(r, Math.hypot(p.x, p.y)), 0);
+const nearest = (loop) => loop.reduce((r, p) => Math.min(r, Math.hypot(p.x, p.y)), Infinity);
 
 /* --------------------------------------------------------------- gears -- */
 

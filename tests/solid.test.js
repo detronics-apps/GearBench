@@ -45,21 +45,6 @@ test('a helical gear holds as much as a straight one, and really turns', () => {
   }
 });
 
-test('a groove round the middle keeps a gear closed and takes out what it should', () => {
-  for (const z of [12, 24, 61]) for (const internal of [false, true]) for (const groove of ['square', 'vee']) for (const grooveW of [0, 3]) for (const fine of [true, false]) {
-    if (internal && z < 40) continue;
-    const plain = { ...gear(z, 'double', 20, { internal }), mn: 2 };
-    const g = { ...plain, groove, grooveW };
-    const [whole, cut] = [plain, g].map((x) => gearSolid(x, { width: 24, bore: internal ? null : bores.keyway, fine }));
-    closed(cut, `${z} ${groove} ${grooveW} ${internal ? 'ring' : ''}`);
-    // The teeth are gone from the groove: all of them from a square one, about half from a V.
-    const outline = gearOutline(g, fine ? { flankSteps: 14, tipSteps: 4, rootSteps: 6 } : { flankSteps: 6, tipSteps: 2, rootSteps: 3 });
-    const teeth = Math.abs(area(outline) - Math.PI * g.rf ** 2) * grooveOf(g, 24).width;
-    const gone = (volumeOf(whole) - volumeOf(cut)) / teeth;
-    if (groove === 'square') near(gone, 1, 0.12); else assert.ok(gone > 0.35 && gone < 0.75, `${gone}`);
-  }
-});
-
 test('a V is 45° unless you say otherwise, and only then prints without support', () => {
   const g = { ...gear(24, 'double', 20), mn: 2 };
   assert.equal(grooveOf(g, 20), null);

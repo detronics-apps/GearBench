@@ -76,6 +76,16 @@ test('the privacy claims match what the app actually does', () => {
   assert.match(body, /logs/i, 'it must admit the host keeps its own logs');
 });
 
+test('the imprint says how to report a security problem, and who else can read what is stored', () => {
+  const report = PRIVACY_DOC.sections.find((s) => /security/i.test(s.heading));
+  assert.ok(report.body.includes(CONTACT.email));
+  assert.match(report.body, /SECURITY\.md/);
+  // Every app on this address shares one browser store. "Nobody else can read it" was not true.
+  const stored = PRIVACY_DOC.sections.find((s) => /device/i.test(s.heading)).body;
+  assert.match(stored, /not encrypted/);
+  assert.match(stored, /other Detronics apps/);
+});
+
 test('the quick start is five or fewer real actions', () => {
   assert.ok(QUICK_START.intro.length > 60);
   assert.ok(QUICK_START.steps.length >= 3 && QUICK_START.steps.length <= 6,

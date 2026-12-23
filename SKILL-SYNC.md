@@ -1,9 +1,9 @@
 # Gear Bench: skill sync
 
-Skill revision: r11
+Skill revision: r12
 
-Which revision of the `detronics-app` skill this app is in step with. r12 is not
-done, so the number stops there, although parts of later ones are in.
+Which revision of the `detronics-app` skill this app is in step with. Parts of later
+ones are in, but not all of r17, so the number stops here.
 
 ## Interactive: the four tests
 
@@ -13,6 +13,7 @@ removed; it is what you watch while you work; and the sidebar is several phone s
 ## Adopted
 
 - **r18**: Things to find, on a tab beside How to use, with lessons under it (v2.0.0)
+- **r12**: the security baseline, and limits on what a link or file may ask for (v2.2.0)
 - **r11**: Simple, Advanced and Expert with one job each, from one list in `js/levels.js` (v2.0.0)
 - **r17, r16** in part: the button set, visible pan, zoom and home (v2.0.0)
 - **r14**: How to use sits after the rule. There is no settings page
@@ -21,8 +22,6 @@ removed; it is what you watch while you work; and the sidebar is several phone s
 
 ## Not yet
 
-- **r12 · security baseline.** No content security policy, no `tests/security.test.js`, no
-  `SECURITY.md`. Applies to every app, so this one is due next
 - **r17 · objectives and follow.** There is no guided walk here
 - **r9 · `STORY.md`.** `FEATURES.md` was started at v2.0.0
 - **r6 · questions.** The achievements half is Things to find

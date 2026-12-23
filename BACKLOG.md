@@ -3,8 +3,6 @@
 Wanted, not yet built. Each entry says what it is, why it is worth doing, and
 what it will touch — enough to start from cold.
 
-The security baseline (skill r12) comes before any of this; see `SKILL-SYNC.md`.
-
 ## Design brief
 
 *Asked for on 2026-12-22: "from the start just say like the size they're working

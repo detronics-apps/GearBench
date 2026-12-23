@@ -110,7 +110,10 @@ it just draws as a flower. Invariants that hold on a broken drawing are not wort
 
 ## Deploying to GitHub Pages
 
-Push to `main`, then **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
+Every push runs the tests (`.github/workflows/test.yml`). Work on a branch, and merge to
+`main` only when they are green: whatever is on `main` is live about a minute later.
+
+Once, when setting it up: push to `main`, then **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
 `.nojekyll` is already present. There is nothing to build.
 
 **After a push, GitHub Pages serves the previous build for up to ten minutes.** Read the
@@ -194,6 +197,13 @@ Nothing you enter leaves your browser. No analytics, no cookies, no fonts or scr
 other hosts, and no network request of any kind after the page has loaded. Settings are kept
 in `localStorage` on your own device. Share links encode the state into the URL **fragment**,
 which browsers never transmit to a server. Saving downloads a JSON file to your own machine.
+
+## Security
+
+Share links and project files are treated as untrusted: everything in them is rebuilt from the
+defaults, field by field, and held to what the app can draw. A Content Security Policy in
+`index.html` stops anything that is not ours from running. How to report a problem, and how a
+bad version is withdrawn, is in [SECURITY.md](SECURITY.md).
 
 ## Accuracy
 

@@ -12,7 +12,7 @@
  *   replaces the very element being used.
  */
 
-import { el, field, infoIcon, select, chips, iconSvg, LOCK_CLOSED, LOCK_OPEN } from './dom.js';
+import { el, field, infoIcon, select, chips, icon, LOCK_CLOSED, LOCK_OPEN } from './dom.js';
 import { parseEng } from '../units.js';
 import { fmtNum } from '../format.js';
 import { LEVELS, LEVEL_LABEL, LEVEL_HINT, INTERACTIVE, levelReaches, sectionLevel, CONNECTS } from '../levels.js';
@@ -122,7 +122,7 @@ export function section(title, children, {
         const next = node.dataset.locked !== 'true';
         node.dataset.locked = String(next);
         lock.setAttribute('aria-pressed', String(next));
-        lock.replaceChildren(iconSvg(next ? LOCK_CLOSED : LOCK_OPEN, { size: 14, width: 1.9 }));
+        lock.replaceChildren(icon(next ? LOCK_CLOSED : LOCK_OPEN, { size: 14, strokeWidth: 1.9 }));
         lock.title = next
           ? 'Locked open — it will stay open when you open another section'
           : 'Lock this section open';
@@ -130,7 +130,7 @@ export function section(title, children, {
         sectionStore.setLocked(id, next);
       },
     },
-  }, iconSvg(isLocked ? LOCK_CLOSED : LOCK_OPEN, { size: 14, width: 1.9 }));
+  }, icon(isLocked ? LOCK_CLOSED : LOCK_OPEN, { size: 14, strokeWidth: 1.9 }));
 
   const node = el('details', {
     class: 'section',

@@ -15,8 +15,9 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
-import { createTrain, createShaft, migrateTrain, nodeById, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
+import { createTrain, createShaft, migrateTrain, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
+import { BORE_TYPES } from './bore.js';
 import { MATERIALS } from './strength.js';
 import { cleanFound } from './finds.js';
 import { VIEWS, INSETS, pickViews } from './views.js';
@@ -43,7 +44,8 @@ export const defaults = () => ({
   shaftPart: null,
 
   train: createTrain(),
-  // The reader's own train, while an example from a lesson stands in its place.
+  // The reader's own work, while an example, somebody's link or a file stands in
+  // its place. From a lesson that is the train; otherwise it is every tool.
   kept: null,
 
   // A shaft of its own is a train with one shaft in it.
@@ -132,7 +134,6 @@ export const defaults = () => ({
 
 export const state = defaults();
 
-const number = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 
@@ -155,54 +156,11 @@ export function migrate(incoming) {
     shaftPart: typeof incoming.shaftPart === 'string' ? incoming.shaftPart.slice(0, 40) : null,
 
     train,
-    kept: incoming.kept?.train ? { train: migrateTrain(incoming.kept.train), selectedId: String(incoming.kept.selectedId ?? 'g1') } : null,
-    shaft: loneShaft(incoming.shaft),
-
-    planetary: {
-      m: number(incoming.planetary?.m, base.planetary.m),
-      zSun: Math.round(number(incoming.planetary?.zSun, base.planetary.zSun)),
-      zPlanet: Math.round(number(incoming.planetary?.zPlanet, base.planetary.zPlanet)),
-      planets: Math.round(number(incoming.planetary?.planets, base.planetary.planets)),
-      fixed: oneOf(incoming.planetary?.fixed, ['sun', 'ring', 'carrier', 'none'], base.planetary.fixed),
-      input: oneOf(incoming.planetary?.input, ['sun', 'ring', 'carrier'], base.planetary.input),
-      inputRpm: number(incoming.planetary?.inputRpm, base.planetary.inputRpm),
-      inputTorque: number(incoming.planetary?.inputTorque, base.planetary.inputTorque),
-    },
-
-    gear: {
-      m: number(incoming.gear?.m, base.gear.m),
-      z: Math.round(number(incoming.gear?.z, base.gear.z)),
-      alphaDeg: number(incoming.gear?.alphaDeg, base.gear.alphaDeg),
-      x: number(incoming.gear?.x, base.gear.x),
-      internal: bool(incoming.gear?.internal, base.gear.internal),
-      bore: number(incoming.gear?.bore, base.gear.bore),
-      // Added after v1.2: an older save has none of these, and every one of
-      // them means "use the standard", so the defaults are the migration.
-      boreType: oneOf(incoming.gear?.boreType, ['plain', 'keyway', 'keyway2', 'spline'], base.gear.boreType),
-      boreSlotWidth: Math.max(0, number(incoming.gear?.boreSlotWidth, base.gear.boreSlotWidth)),
-      boreSlotDepth: Math.max(0, number(incoming.gear?.boreSlotDepth, base.gear.boreSlotDepth)),
-      boreCount: Math.max(0, Math.round(number(incoming.gear?.boreCount, base.gear.boreCount))),
-      boreMajor: Math.max(0, number(incoming.gear?.boreMajor, base.gear.boreMajor)),
-      series: oneOf(incoming.gear?.series, ['I', 'II', 'any'], base.gear.series),
-      width: Math.max(0.1, number(incoming.gear?.width, base.gear.width)),
-      material: oneOf(incoming.gear?.material, Object.keys(MATERIALS), base.gear.material),
-      helix: oneOf(incoming.gear?.helix, Object.keys(TOOTH_CUTS), base.gear.helix),
-      betaDeg: Math.max(5, Math.min(45, number(incoming.gear?.betaDeg, base.gear.betaDeg))),
-      groove: oneOf(incoming.gear?.groove, Object.keys(GROOVES), base.gear.groove),
-      grooveW: Math.max(0, number(incoming.gear?.grooveW, base.gear.grooveW)),
-      backlash: Math.max(0, Math.min(2, number(incoming.gear?.backlash, base.gear.backlash))),
-    },
-
-    ratio: {
-      target: number(incoming.ratio?.target, base.ratio.target),
-      mode: oneOf(incoming.ratio?.mode, ['single', 'compound', 'planetary'], base.ratio.mode),
-      minTeeth: Math.round(number(incoming.ratio?.minTeeth, base.ratio.minTeeth)),
-      maxTeeth: Math.round(number(incoming.ratio?.maxTeeth, base.ratio.maxTeeth)),
-      planets: Math.round(number(incoming.ratio?.planets, base.ratio.planets)),
-    },
+    kept: keptFrom(incoming.kept, base),
+    ...otherTools(incoming, base),
 
     view: {
-      zoom: Math.max(0.25, Math.min(4, number(incoming.view?.zoom, base.view.zoom))),
+      zoom: within(incoming.view?.zoom, 0.25, 4, base.view.zoom),
       showPitch: bool(incoming.view?.showPitch, base.view.showPitch),
       showLabels: bool(incoming.view?.showLabels, base.view.showLabels),
       showGrid: bool(incoming.view?.showGrid, base.view.showGrid),
@@ -210,7 +168,7 @@ export function migrate(incoming) {
       ...viewsFrom(incoming.view, base.view),
       plane: oneOf(incoming.view?.plane, Object.keys(PLANES), base.view.plane),
       animate: bool(incoming.view?.animate, base.view.animate),
-      speed: Math.max(0.05, Math.min(8, number(incoming.view?.speed, base.view.speed))),
+      speed: within(incoming.view?.speed, 0.05, 8, base.view.speed),
     },
 
     ui: {
@@ -224,6 +182,74 @@ export function migrate(incoming) {
       quickStartSeen: bool(incoming.ui?.quickStartSeen, base.ui.quickStartSeen),
       found: cleanFound(incoming.ui?.found),
     },
+  };
+}
+
+/** The tools that have a design of their own: a lone shaft, one planetary set, one gear, a ratio. */
+function otherTools(incoming, base) {
+  // Every number is held to what the controls can reach. A million planets would
+  // not be wrong, only never finished.
+  const held = (tool) => (key, low, high) => within(incoming[tool]?.[key], low, high, base[tool][key]);
+  const whole = (tool) => (key, low, high) => Math.round(held(tool)(key, low, high));
+  const pick = (tool) => (key, allowed) => oneOf(incoming[tool]?.[key], allowed, base[tool][key]);
+  const [set, setWhole, setPick] = [held('planetary'), whole('planetary'), pick('planetary')];
+  const [gear, gearWhole, gearPick] = [held('gear'), whole('gear'), pick('gear')];
+  const [ratioWhole, ratioPick] = [whole('ratio'), pick('ratio')];
+
+  return {
+    shaft: loneShaft(incoming.shaft),
+
+    planetary: {
+      m: set('m', 0.05, 1000),
+      zSun: setWhole('zSun', 3, 1000),
+      zPlanet: setWhole('zPlanet', 3, 1000),
+      planets: setWhole('planets', 1, 12),
+      fixed: setPick('fixed', ['sun', 'ring', 'carrier', 'none']),
+      input: setPick('input', ['sun', 'ring', 'carrier']),
+      inputRpm: set('inputRpm', -1e6, 1e6),
+      inputTorque: set('inputTorque', 0, 1e6),
+    },
+
+    gear: {
+      m: gear('m', 0.05, 1000),
+      z: gearWhole('z', 3, 1000),
+      alphaDeg: gear('alphaDeg', 5, 45),
+      x: gear('x', -3, 3),
+      internal: bool(incoming.gear?.internal, base.gear.internal),
+      bore: gear('bore', 0, 5000),
+      // Added after v1.2: an older save has none of these, and every one of
+      // them means "use the standard", so the defaults are the migration.
+      boreType: gearPick('boreType', Object.keys(BORE_TYPES)),
+      boreSlotWidth: gear('boreSlotWidth', 0, 5000),
+      boreSlotDepth: gear('boreSlotDepth', 0, 5000),
+      boreCount: gearWhole('boreCount', 0, 60),
+      boreMajor: gear('boreMajor', 0, 5000),
+      series: gearPick('series', ['I', 'II', 'any']),
+      width: gear('width', 0.1, 5000),
+      material: gearPick('material', Object.keys(MATERIALS)),
+      helix: gearPick('helix', Object.keys(TOOTH_CUTS)),
+      betaDeg: gear('betaDeg', 5, 45),
+      groove: gearPick('groove', Object.keys(GROOVES)),
+      grooveW: gear('grooveW', 0, 5000),
+      backlash: gear('backlash', 0, 2),
+    },
+
+    ratio: {
+      target: within(incoming.ratio?.target, 0.001, 1e6, base.ratio.target),
+      mode: ratioPick('mode', ['single', 'compound', 'planetary']),
+      minTeeth: ratioWhole('minTeeth', 6, 60),
+      maxTeeth: ratioWhole('maxTeeth', 20, 200),
+      planets: ratioWhole('planets', 1, 12),
+    },
+  };
+}
+
+/** What was set aside, or null. A lesson sets aside only the train. */
+function keptFrom(kept, base) {
+  if (!kept?.train) return null;
+  return {
+    train: migrateTrain(kept.train), selectedId: String(kept.selectedId ?? 'g1').slice(0, 40),
+    ...(['link', 'file'].includes(kept.from) ? { from: kept.from, ...otherTools(kept, base) } : {}),
   };
 }
 
@@ -255,19 +281,65 @@ function sectionFlags(incoming) {
   return out;
 }
 
-/** Load from localStorage, then let a share link override it. */
-export function load() {
+/** Everything somebody designed, as against how they like to look at it. */
+const DESIGN = ['train', 'shaft', 'gear', 'planetary', 'ratio'];
+const designOf = (from) => JSON.stringify(DESIGN.map((key) => from[key]));
+
+/**
+ * What the reader had, for when something from outside takes its place. A link
+ * is opened with one click, often without knowing what is behind it, and that
+ * must never cost anybody their own work.
+ */
+function setAside(own, next, from) {
+  const theirs = own.kept ? { ...own, ...own.kept } : own;
+  if ([designOf(next), designOf(defaults())].includes(designOf(theirs))) return null;
+  return { ...Object.fromEntries(DESIGN.map((key) => [key, theirs[key]])), selectedId: theirs.selectedId, from };
+}
+
+/** Put back what was set aside. */
+export function restoreKept(draft) {
+  const { from, ...theirs } = draft.kept;
+  Object.assign(draft, theirs, { kept: null });
+}
+
+/**
+ * The design in something that came from outside, or an Error in words a person
+ * can use. A design from a newer Gear Bench is refused, not half read.
+ */
+export function readDesign(parsed) {
+  if (parsed?.app !== undefined && parsed.app !== 'gear-bench') throw new Error('That was saved by another program, not by Gear Bench.');
+  const design = parsed?.state ?? parsed;
+  if (!Array.isArray(design?.train?.nodes)) throw new Error('There is no Gear Bench design in that.');
+  if (design.version > STATE_VERSION || design.train.version > MODEL_VERSION) throw new Error('That was made with a newer Gear Bench. Reload this page to get it, then try again.');
+  return migrate(design);
+}
+
+/**
+ * Load from localStorage, then let a share link stand in front of it. Gives back
+ * what went wrong with the link, or null.
+ */
+export function load({ link = true } = {}) {
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { stored = null; }
+  const own = migrate(stored);
+  Object.assign(state, own);
+  if (!link || typeof location === 'undefined' || location.hash.length < 2) return null;
 
-  let shared = null;
-  if (typeof location !== 'undefined' && location.hash.length > 1) {
-    try { shared = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch { shared = null; }
-  }
+  let parsed = null;
+  // Not one of ours: an ordinary #anchor, or a link cut short in a message.
+  try { parsed = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch { return 'That link is damaged, so your own bench is open instead.'; }
+  try {
+    const next = readDesign(parsed);
+    Object.assign(state, next, { kept: setAside(own, next, 'link') });
+    mine(own.ui);
+    return null;
+  } catch (error) { return error.message; }
+}
 
-  Object.assign(state, migrate(shared || stored));
-  if (shared) mine(migrate(stored).ui);
-  return state;
+/** Start again, and keep what could not be shown where it can still be fetched. */
+export function startOver() {
+  try { localStorage.setItem(`${KEY}-unreadable`, localStorage.getItem(KEY) || ''); } catch { /* no storage, nothing to keep */ }
+  Object.assign(state, defaults());
 }
 
 export function save() {
@@ -300,12 +372,24 @@ export function projectJson() {
   return JSON.stringify({ app: 'gear-bench', saved: new Date().toISOString(), state: portable(state) }, null, 2);
 }
 
-/** Read a project file back, tolerating both the wrapper and a bare state. */
-export function loadProject(text) {
-  const parsed = JSON.parse(text);
-  const { ui } = state;
-  Object.assign(state, migrate(parsed?.state ?? parsed));
-  mine(ui);
+/**
+ * Read a project file back, tolerating both the wrapper and a bare state.
+ * `show` draws it. If that fails, the bench is back as it was before.
+ */
+export function loadProject(text, show = () => {}) {
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new Error('That file could not be read. Is it a Gear Bench project?'); }
+  const before = { ...state };
+  const next = readDesign(parsed);
+  try {
+    Object.assign(state, next, { kept: setAside(migrate(before), next, 'file') });
+    mine(before.ui);
+    show();
+  } catch {
+    Object.assign(state, before);
+    show();
+    throw new Error('That project could not be drawn, so your bench is as it was.');
+  }
   return state;
 }
 

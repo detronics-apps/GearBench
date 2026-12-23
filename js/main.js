@@ -8,8 +8,8 @@
  * transform per gear per frame and touches nothing else.
  */
 
-import { load, save, saveSoon, state, reset } from './state.js';
-import { el, clear, toast, hideTooltip, iconSvg } from './ui/dom.js';
+import { load, save, saveSoon, startOver, state, reset } from './state.js';
+import { el, clear, toast, hideTooltip, icon } from './ui/dom.js';
 import { capDiagramScale, dualLabel } from './ui/patterns.js';
 import { configureSections, levelBar } from './ui/widgets.js';
 import { createStageUi } from './ui/stage-ui.js';
@@ -32,7 +32,7 @@ import { trainStrength } from './gearbox.js';
 
 /** Bumped on every release. Read it before debugging anything: a stale cache
  *  serving yesterday's build has cost more time here than any actual bug. */
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 
 /*
  * Tab order tells the story: build a train, then design a gear for it and the
@@ -94,7 +94,7 @@ function buildHeader() {
     rel: 'noopener noreferrer',
     title: 'Buy me a coffee (opens in a new tab)',
     'aria-label': 'Buy me a coffee (opens in a new tab)',
-  }, iconSvg(COFFEE_PATHS));
+  }, icon(COFFEE_PATHS));
 
   return el('header', { class: 'app-header' }, [
     el('div', { class: 'brand' }, [
@@ -502,7 +502,7 @@ document.addEventListener('visibilitychange', () => {
 /* ------------------------------------------------------------------ init -- */
 
 function init() {
-  load();
+  const trouble = load();
   applyTheme();
 
   // Which sidebar panels are open is remembered per tool, and remembered
@@ -536,7 +536,17 @@ function init() {
     buildFooter(),
   );
 
-  render();
+  // Whatever comes in is held to what can be drawn. If something gets past that
+  // all the same, a blank page would come back on every visit, so step down:
+  // the link, then the reader's own bench, then a new one.
+  const attempts = [
+    [() => {}, trouble],
+    [() => load({ link: false }), 'That link could not be drawn, so your own bench is open instead.'],
+    [startOver, 'Your saved bench could not be drawn, so this is a new one. The old one is still in this browser: write to us and we will help you get it out.'],
+  ];
+  for (const [step, message] of attempts) {
+    try { step(); render(); if (message) toast(message); break; } catch (error) { console.error(error); }
+  }
   save();
 
   // First run: tell the app's story before anything else is asked of them.

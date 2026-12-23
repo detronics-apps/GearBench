@@ -24,9 +24,9 @@ export function migrateService(raw) {
   const within = (key, low, high) => (Number.isFinite(Number(raw?.[key])) && raw[key] !== null && raw[key] !== '' ? Math.max(low, Math.min(high, Number(raw[key]))) : base[key]);
   return {
     hoursPerDay: within('hoursPerDay', 0.1, 24), daysPerWeek: within('daysPerWeek', 0.1, 7),
-    shock: SHOCK[raw?.shock] ? raw.shock : base.shock,
+    shock: Object.hasOwn(SHOCK, String(raw?.shock)) ? raw.shock : base.shock,
     temp: within('temp', -40, 200),
-    oil: OILS[raw?.oil] ? raw.oil : base.oil,
+    oil: Object.hasOwn(OILS, String(raw?.oil)) ? raw.oil : base.oil,
     firstChange: within('firstChange', 0, 100000), change: within('change', 1, 100000),
   };
 }

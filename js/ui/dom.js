@@ -5,8 +5,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
  * Create an element.
  * @param {string} tag
- * @param {object} [attrs] properties: `class`, `text`, `html`, `on` (event map),
- *                         `dataset`, plus any attribute name
+ * @param {object} [attrs] properties: `class`, `text`, `on` (event map), `dataset`, `style`
+ *                         (object), plus any attribute name. There is no `html`: markup from a
+ *                         string is how cross-site scripting gets in - build elements, or use
+ *                         `icon()` for a line icon (security baseline, references/security.md).
  * @param {Array<Node|string|null|undefined>} [children]
  */
 export function el(tag, attrs = {}, children = []) {
@@ -24,12 +26,39 @@ export function svg(tag, attrs = {}, children = []) {
   return node;
 }
 
+/**
+ * A line icon from path data on a 24x24 grid, drawn in currentColor. No markup is parsed, so
+ * nothing in it can run. For anything more than paths, compose it with `svg()`.
+ * @param {string|string[]} paths  one or more `d` strings
+ */
+export function icon(paths, { size = 18, label = '', strokeWidth = 1.8 } = {}) {
+  return svg('svg', {
+    viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+    'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }),
+  }, [].concat(paths).map((d) => svg('path', { d })));
+}
+
+/** A padlock. The open one simply leaves the shackle's return stroke off. */
+export const LOCK_CLOSED = ['M5.5 11 h13 v8.5 h-13 z', 'M8.5 11 V7.5 a3.5 3.5 0 0 1 7 0 V11'];
+export const LOCK_OPEN = ['M5.5 11 h13 v8.5 h-13 z', 'M8.5 11 V7.5 a3.5 3.5 0 0 1 7 0'];
+
+// Attributes a browser follows as a URL. A `javascript:` (or `vbscript:`) value runs code when
+// clicked, so a link built from a share link, a file or typed text must never carry one.
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+const RUNS_CODE = /^(?:javascript|vbscript):/i;
+
 function applyAttrs(node, attrs, isSvg = false) {
   for (const [key, value] of Object.entries(attrs)) {
     if (value === null || value === undefined || value === false) continue;
 
     if (key === 'text') { node.textContent = value; continue; }
-    if (key === 'html') { node.innerHTML = value; continue; }
+    if (key === 'html') {
+      throw new Error('el(): the html attribute was removed (security baseline) - build elements, or use icon().');
+    }
+    // Dropped rather than thrown: bad data must not stop the screen. Browsers ignore control
+    // characters and spaces inside a scheme, so they are ignored here too.
+    if (URL_ATTRS.has(key) && RUNS_CODE.test(String(value).replace(/[\u0000- ]/g, ''))) continue;
     if (key === 'on') {
       for (const [type, fn] of Object.entries(value)) node.addEventListener(type, fn);
       continue;
@@ -45,13 +74,18 @@ function applyAttrs(node, attrs, isSvg = false) {
     if (!isSvg && key === 'value') { node.value = value; continue; }
     node.setAttribute(key, value === true ? '' : value);
   }
+  // A new tab never gets a handle back to this page, and the site it opens is not told where
+  // the click came from.
+  if (attrs.target === '_blank' && !attrs.rel) node.setAttribute('rel', 'noopener noreferrer');
 }
 
 export function append(parent, children) {
-  const list = Array.isArray(children) ? children : [children];
+  // Nested lists are flattened and numbers become text: `[' ', link]` inside the children, or a
+  // count, once stopped a whole screen ("parameter 1 is not of type 'Node'").
+  const list = (Array.isArray(children) ? children : [children]).flat(Infinity);
   for (const child of list) {
     if (child === null || child === undefined || child === false) continue;
-    parent.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+    parent.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
   }
   return parent;
 }
@@ -62,37 +96,6 @@ export function clear(node) {
 }
 
 export const $ = (selector, root = document) => root.querySelector(selector);
-
-/**
- * A line-drawn icon in `currentColor`.
- *
- * The house rule: palette tokens or `currentColor` only, never a multicolour
- * emoji. An emoji renders in its own fixed colours and will clash with the
- * palette in one theme or both — so a padlock, a coffee cup or anything else
- * depicting an object is drawn, not typed.  See references/brand.md.
- */
-export function iconSvg(paths, { size = 18, width = 1.8 } = {}) {
-  const node = document.createElementNS(SVG_NS, 'svg');
-  node.setAttribute('viewBox', '0 0 24 24');
-  node.setAttribute('width', size);
-  node.setAttribute('height', size);
-  node.setAttribute('fill', 'none');
-  node.setAttribute('stroke', 'currentColor');
-  node.setAttribute('stroke-width', width);
-  node.setAttribute('stroke-linecap', 'round');
-  node.setAttribute('stroke-linejoin', 'round');
-  node.setAttribute('aria-hidden', 'true');
-  for (const d of paths) {
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', d);
-    node.appendChild(path);
-  }
-  return node;
-}
-
-/** A padlock. The open one simply leaves the shackle's return stroke off. */
-export const LOCK_CLOSED = ['M5.5 11 h13 v8.5 h-13 z', 'M8.5 11 V7.5 a3.5 3.5 0 0 1 7 0 V11'];
-export const LOCK_OPEN = ['M5.5 11 h13 v8.5 h-13 z', 'M8.5 11 V7.5 a3.5 3.5 0 0 1 7 0'];
 
 /*
  * Info tooltips.
