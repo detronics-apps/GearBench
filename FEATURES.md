@@ -35,7 +35,7 @@ carry a load for a living still needs ISO 6336.
 
 ### Hunting tooth            (v2.0.0, 2026-12-22)
 **What it does:** shows which teeth one bad tooth hits, for 10:40, 11:41 and your own pair, and offers the nearest better count.
-**Show it:** Gear train → Hunting pair 11:41 → How this works.
+**Show it:** Gear train → Hunting pair → How this works.
 
 ### Scale to fit            (v2.0.0, 2026-12-22)
 **What it does:** resizes every gear to the space given, with the ratios untouched.
@@ -136,6 +136,12 @@ carry a load for a living still needs ISO 6336.
 **What it does:** clicking the background of any view deselects everything, and the gearbox can be selected like a gear.
 **Why it is there:** "in any of the views, if I click on the background, it should deselect everything. So then I can make like nice screenshots."
 **For the skill:** a click on the background always means "select nothing", in every view. Buttons that float over a drawing keep clear of its labels: mark those with `data-clear`.
+
+### One marked tooth            (v2.3.0, 2026-12-23)
+**What it does:** paints one tooth red, and every tooth it touches on the other gear gets a faint mark that grows stronger with every hit.
+**Why it is there:** "make a way to add a defect to one tooth, just like a marker, and then see how that gets copied over to the other gear, so people can see the one tooth on the small gear interacts for each rotation of a different gear on the other larger gear. So it starts to faintly give markers to each tooth it touch."
+**How it was decided:** the Hunting pair example starts with it on, because that is what the example is about. The tooth that gets the mark is the one that is really pushed at that moment, worked out from the turning and not from the picture, so it is right at any speed and after a jump ahead. One hit is faint and ten are nearly solid: with 11 and 41 the whole wheel turns pale pink, with 10 and 40 four teeth turn red.
+**Show it:** Start from → Hunting pair → 10 turns on, four times. Then change the teeth to 10 and 40 and do it again.
 
 ### Holes and pins in the side of a gear            (v2.2.0, 2026-12-23)
 **What it does:** round holes that take weight off, a handle, a pin for a lever, and holes for loose pins that lock two gears on one shaft together.

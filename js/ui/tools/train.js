@@ -43,7 +43,7 @@ import {
   gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, sideFacts, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
 import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../strength.js';
-import { nearestHunting, huntingOf } from '../../hunting.js';
+import { nearestHunting, huntingOf, partnersOf, followMark } from '../../hunting.js';
 import { boreOutline, HEX_BARS, HEX_SHAFTS } from '../../bore.js';
 import { holesSection } from '../holes-panel.js';
 import { MEMBER_LABEL } from '../../planetary.js';
@@ -80,6 +80,10 @@ export function render(ctx) {
   const aboutId = selectedId ?? first;
   const pick = (id) => update((draft) => { draft.selectedId = id; });
   const pickBox = () => { pick(BOX); if (!ctx.openSheet) ctx.openSection('box'); };
+
+  // The gear with a painted tooth. Counted here, shown wherever `met` has a line for it.
+  const marked = partnersOf(model, state.view.mark).length ? state.view.mark : null;
+  const met = [];
 
   /* -- the drawing ----------------------------------------------------- */
 
@@ -158,6 +162,7 @@ export function render(ctx) {
       note: `N·m in, before ${nameOf(model, strength.weakest)} is overloaded`,
       info: 'How hard you may turn the input before a tooth is bent more than its material should be. An estimate from tooth bending alone: it is for comparing designs, not for signing one off.',
     }) : null,
+    marked ? metCard(model, marked, met) : null,
   ].filter(Boolean));
 
   /* -- what is wrong with it ------------------------------------------- */
@@ -184,6 +189,7 @@ export function render(ctx) {
     gearListSection(model, result, selectedId, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
+    markSection(model, marked, aboutId, result, met, ctx),
     selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, update) : null,
     side ? holesSection(side, {
       group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: widthOf(model, selected),
@@ -209,7 +215,14 @@ export function render(ctx) {
 
   const shift = selected ? shiftTo(model, selectedId) : null;
   return {
-    frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
+    frame: (seconds) => {
+      const phases = trainPhases(model, layout, result.speeds, seconds);
+      if (marked) {
+        wear = followMark(model, layout, phases, result.speeds, marked, wear);
+        for (const line of met) line();
+      }
+      shown.apply(marked ? { ...phases, wear } : phases);
+    },
     clear: () => { if (state.selectedId !== null) pick(null); },
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
@@ -235,6 +248,8 @@ export function render(ctx) {
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
       })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
+        .concat(marked ? [{ label: 'Take the mark off', note: 'The painted tooth, and every tooth it has met.', run: () => markTooth(update, null) }]
+          : atLeast('advanced') && partnersOf(model, aboutId).length ? [{ label: 'Mark a tooth', note: 'Paints one tooth red, and colours every tooth it meets on the other gear.', run: () => markTooth(update, aboutId) }] : [])
         .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. A pin makes a handle. Pins through it and the gear beside it lock the two together.', run: () => ctx.openSheet?.('holes') }] : [])
         .concat(selected && aboutId === selectedId && shaft?.gearIds.length > 1 && canTurnFree(model, selected) && atLeast('advanced') ? [isLoose(model, selected)
           ? { label: 'Fix it to its shaft', note: 'It turns freely now. Fixed, it turns with the shaft and everything else that is fixed to it.', run: () => update((draft) => { draft.train = updateNode(draft.train, selectedId, { loose: undefined }); }) }
@@ -247,6 +262,59 @@ export function render(ctx) {
       } : null,
     },
   };
+}
+
+/** What the marked tooth has hit so far. It outlives a redraw, so changing something else does not wipe it. */
+let wear = null;
+
+/** Paint one tooth of a gear, or none. */
+function markTooth(update, id) {
+  wear = null;
+  update((draft) => {
+    draft.view.mark = id;
+    // It is painted on the drawing of the gears, so that has to be on screen.
+    if (id) Object.assign(draft.view, showBig(draft.view, 'gears', ['gears', 'box', 'solid']));
+  });
+}
+
+const metBy = (id) => wear?.hits[id]?.filter(Boolean).length ?? 0;
+
+/** How many teeth it has met, as a number card that counts along. */
+function metCard(model, id, met) {
+  const [other] = partnersOf(model, id);
+  const { hunting, partners } = huntingOf(nodeById(model, id).z, other.z);
+  const card = stat('Marked tooth met', '', {
+    note: `teeth of ${nameOf(model, other.id)}${hunting ? '' : `, and never more than ${partners}`}`,
+    info: 'The red tooth touches one tooth of the other gear each time it comes round. That one gets a faint mark, and a stronger one every time it is hit again.',
+  });
+  const value = card.querySelector('.stat__value');
+  met.push(() => { value.textContent = `${metBy(other.id)} of ${other.z}`; });
+  return card;
+}
+
+/** One painted tooth, and every tooth it meets: why 11 and 41 wear better than 10 and 40. */
+function markSection(model, marked, aboutId, result, met, { update, skip }) {
+  if (!marked && !atLeast('advanced')) return null;
+  const id = marked ?? (partnersOf(model, aboutId).length ? aboutId : model.nodes.find((n) => partnersOf(model, n.id).length)?.id);
+  if (!id) return null;
+  const { z } = nodeById(model, id);
+  const rpm = Math.abs(result.speeds[id] ?? 0);
+  const lines = marked ? partnersOf(model, id).map((other) => {
+    const { partners, hunting } = huntingOf(z, other.z);
+    const count = el('strong');
+    met.push(() => { count.textContent = `${metBy(other.id)} of ${other.z} teeth met. `; });
+    return el('p', { class: 'muted' }, [`${nameOf(model, other.id)}: `, count, hunting
+      ? `It takes ${other.z} turns to meet every one of them, and only then does it start again.`
+      : `It never meets more than ${partners}. The same ${partners} take every hit, and wear out first.`]);
+  }) : [el('p', { class: 'muted', text: `Paints one tooth of ${nameOf(model, id)} red, as if it had a chip in it. Every tooth it meets on the other gear gets a mark, stronger with every hit.` })];
+  return section('Marked tooth', [
+    ...lines,
+    buttonRow(marked ? [
+      rpm ? button('10 turns on', () => skip(600 / rpm), { small: true, primary: true, key: 'mark-skip' }) : null,
+      button('Start again', () => markTooth(update, id), { small: true, key: 'mark-again' }),
+      button('Take the mark off', () => markTooth(update, null), { small: true, key: 'mark-off' }),
+    ].filter(Boolean) : [button('Mark a tooth', () => markTooth(update, id), { small: true, primary: true, key: 'mark-on' })]),
+  ], { key: 'mark', group: 'train', info: 'A chipped tooth damages what it touches. Whether that is a few teeth or all of them depends on the two tooth counts alone.' });
 }
 
 /** What `selectedId` holds when it is the gearbox itself. No gear is ever called this. */
@@ -574,7 +642,7 @@ function presetSection(model, update, kept) {
   return section('Start from', [
     kept ? keptRow(update) : null,
     el('div', { class: 'chipset' }, Object.entries(PRESETS).map(([id, preset]) => el('button', {
-      class: 'chip', type: 'button', title: preset.hint, text: preset.label,
+      class: 'chip', type: 'button', title: preset.short ? `${preset.label}. ${preset.hint}` : preset.hint, text: preset.short ?? preset.label,
       'data-field': `preset:${id}`,
       'aria-pressed': String(matches(preset)),
       on: {
@@ -583,6 +651,8 @@ function presetSection(model, update, kept) {
           draft.selectedId = draft.train.nodes[0].id;
           draft.gearOf = null;
           draft.shaftOf = null;
+          draft.view.mark = preset.mark ?? null;
+          wear = null;
           toast(preset.hint);
         }),
       },
@@ -1494,11 +1564,13 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
     const [low, high] = parent.z <= firstMesh.z ? [parent, firstMesh] : [firstMesh, parent];
     const better = nearestHunting(low.z, high.z);
     panels.push(huntingPanel(low.z, high.z, {
-      actions: huntingOf(low.z, high.z).hunting ? [] : [
+      actions: [
+        button('Mark a tooth and watch', () => markTooth(update, low.id), { small: true, key: 'mark-watch' }),
+        huntingOf(low.z, high.z).hunting ? null :
         button(`Change ${high.name || high.id} from ${high.z} to ${better} teeth`, () => update((draft) => {
           draft.train = updateNode(draft.train, high.id, { z: better });
         }), { small: true, key: 'make-hunting' }),
-      ],
+      ].filter(Boolean),
     }));
   }
 

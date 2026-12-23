@@ -1385,14 +1385,14 @@ export const PRESETS = {
   },
   idler: {
     label: 'Idler',
-    hint: 'The middle gear changes the direction and nothing else.',
+    hint: 'The middle gear changes the direction and nothing else. Double helical teeth, with a slot round the middle.',
     build: () => ({
       ...createTrain(),
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
         { id: 'g2', kind: 'gear', name: 'Idler', z: 30, parent: 'g1', link: 'mesh', angle: 0 },
         { id: 'g3', kind: 'gear', name: 'Output', z: 54, parent: 'g2', link: 'mesh', angle: 0 },
-      ],
+      ].map((node) => ({ ...node, helix: 'double', groove: 'square' })),
       nextId: 4,
     }),
   },
@@ -1440,7 +1440,7 @@ export const PRESETS = {
     }),
   },
   threeOut: {
-    label: 'One in, three out',
+    label: 'One in, three out', short: '1I3O',
     hint: 'One shaft in from one side, three out of the other, all at the same speed. With holes to save weight, in a box that stands flat.',
     build: () => ({
       ...createTrain(),
@@ -1488,8 +1488,8 @@ export const PRESETS = {
     }),
   },
   hunting: {
-    label: 'Hunting pair 11:41',
-    hint: 'Why real gears have odd tooth counts: every tooth takes a turn with every other.',
+    label: 'Hunting pair 11:41', short: 'Hunting pair', mark: 'g1',
+    hint: 'Why real gears have odd tooth counts: every tooth takes a turn with every other. One tooth is marked, and it marks every tooth it meets.',
     // Eleven teeth undercut on their own. Shifting the pair by equal and
     // opposite amounts cures that without moving the shafts.
     build: () => ({

@@ -145,6 +145,7 @@ js/linalg.js          Gaussian elimination with rank and nullspace
 js/train.js           the train model, its equations and the solver (DEFAULT_RPM lives here)
 js/planetary.js       Willis, assembly conditions, torque split
 js/bore.js            bores, keyways, splines and hexagons; DIN 6885 and DIN 5463
+js/hunting.js         which teeth meet which, and following one marked tooth
 js/holes.js           holes and pins in the side of a gear: what fits, what they weigh and can pass on
 js/layout.js          where every gear sits, axial planes, collisions
 js/phase.js           tooth phasing, so the animation actually meshes

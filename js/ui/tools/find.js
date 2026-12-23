@@ -88,7 +88,7 @@ function lessonBlock(lesson, ctx, update) {
   const run = lesson.go ? () => update((draft) => { draft.tool = lesson.go; })
     : lesson.example ? () => update((draft) => {
       draft.kept ??= { train: draft.train, selectedId: draft.selectedId };
-      showTrain(draft, lesson.example(), lesson.selected, lesson.view);
+      showTrain(draft, lesson.example(), lesson.selected, lesson.view, lesson.mark);
       toast('An example. Your own train is kept: Start from puts it back.');
     })
       : applied ? () => update((draft) => { showTrain(draft, applied.model, applied.selected, applied.view); toast('Done, on your own train.'); }) : null;
@@ -110,8 +110,9 @@ function lessonBlock(lesson, ctx, update) {
   ]);
 }
 
-function showTrain(draft, train, selected = null, view = null) {
+function showTrain(draft, train, selected = null, view = null, mark = null) {
   draft.train = train;
+  draft.view.mark = mark;
   if (selected) draft.selectedId = selected;
   draft.gearOf = null;
   draft.shaftOf = null;

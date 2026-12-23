@@ -50,6 +50,20 @@ export function outlineFor(geometry, steps = 10) {
   return value;
 }
 
+/** Tooth 0 by itself, down to the bottom of the gap, to be painted over the gear. */
+function toothPath(geometry, steps) {
+  const { points } = outlineFor(geometry, steps);
+  const half = Math.PI / geometry.z;
+  const deep = Math.abs(geometry.ra - geometry.rf) * 0.12;
+  const mine = points.map((p) => Math.abs(Math.atan2(p.y, p.x)) < half && Math.abs(Math.hypot(p.x, p.y) - geometry.rf) > deep);
+  // The outline may start in the middle of this tooth, so begin where it does.
+  const start = mine.findIndex((on, i) => on && !mine.at(i - 1));
+  const at = (i) => (start + i) % points.length;
+  let n = 0;
+  while (n < points.length && mine[at(n)]) n += 1;
+  return toPath(Array.from({ length: n }, (_, i) => points[at(i)]));
+}
+
 /** Hub size: big enough to look like a part, never bigger than the root. */
 export const boreRadius = (geometry) =>
   Math.max(0.8, Math.min(geometry.d * 0.11, Math.max(1, geometry.rf - 2.2 * geometry.m)));
@@ -456,6 +470,7 @@ export function buildTrainScene(model, layout, result, {
       cy: py(position.y),
       radius: (geometry.internal ? geometry.r : geometry.reach ?? geometry.ra) * scale,
       label: node.name || node.id,
+      geometry,
     });
 
     if ((node.link === 'belt' || node.link === 'chain') && node.parent) {
@@ -541,7 +556,24 @@ export function buildTrainScene(model, layout, result, {
 
   if (!small) root.appendChild(scaleBar(scale, { x: 10, y: height - 22, grid: showGrid ? gridStep(scale) : 0 }));
 
+  // The marked tooth, and a fainter one over every tooth it has met. Each hit makes that one stronger.
+  const paint = (part, k, strength) => {
+    part.painted ??= [];
+    if (part.painted[k]?.strength === strength) return;
+    const path = part.painted[k]?.path ?? svg('path', {
+      d: toothPath(part.geometry, steps), fill: 'var(--danger)', 'pointer-events': 'none', transform: `rotate(${((-360 * k) / part.geometry.z).toFixed(4)})`,
+    });
+    path.setAttribute('fill-opacity', strength.toFixed(3));
+    if (!part.painted[k]) part.holder.firstChild.appendChild(path);
+    part.painted[k] = { path, strength };
+  };
+
   const apply = (phases, solved) => {
+    for (const part of phases.wear ? parts : []) {
+      if (!part.geometry) continue;
+      if (part.nodeId === phases.wear.id) paint(part, 0, 1);
+      else phases.wear.hits[part.nodeId]?.forEach((n, k) => { if (n) paint(part, k, 1 - 0.75 * 0.85 ** (n - 1)); });
+    }
     for (const { links, key, r, pitch } of running) {
       const along = -((phases.angles?.[key] ?? 0) * r) % pitch;
       for (const link of links) link.setAttribute('stroke-dashoffset', along.toFixed(2));

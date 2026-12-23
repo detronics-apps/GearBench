@@ -44,6 +44,7 @@ export const SEARCH_ALIASES = {
   undercut: ['weak tooth', 'thin root', 'too few teeth'],
   share: ['send', 'link', 'url', 'show someone'],
   drive: ['input', 'motor', 'driven by', 'power it'],
+  'marked tooth': ['defect', 'chipped tooth', 'broken tooth', 'paint a tooth', 'which teeth meet', 'damage', 'marker'],
   hunting: ['11:41', '10:40', 'odd teeth', 'wear', 'same teeth', 'prime', 'uneven wear', 'why not 4:1'],
   gearbox: ['box', 'housing', 'enclosure', 'case', 'casing', 'shrink wrap', 'walls'],
   fit: ['too big', 'scale', 'resize', 'make it smaller', 'space', 'maximum size'],
@@ -130,7 +131,7 @@ export const HOWTOS = [
   {
     id: 'two-outputs', title: 'Give one input more than one output', category: 'Gearbox',
     steps: [
-      'Under Start from, pick One in, three out. Or select the input gear and use Add → Meshed once for every output.',
+      'Under Start from, pick 1I3O, which is one in, three out. Or select the input gear and use Add → Meshed once for every output.',
       'Click each driven shaft in the top view and set it to Output.',
       'Choose the side each one leaves by. Outputs can go out opposite the input.',
       'Click an output to read its speed and ratio in the tiles.',
@@ -202,6 +203,16 @@ export const HOWTOS = [
       'Both gears get holes in the same place. Loose pins go through them: dowel pins, a piece of rod, or a piece of 3D printer filament. They are on the parts list.',
       'It says how much the pins can pass on. More pins, thicker or further out, with less gap between the gears, can take more.',
       'For a 3D print, leave about 0.2 mm of play in the holes. Glue the pins, or press them into one of the gears, so they stay in.',
+    ],
+  },
+  {
+    id: 'mark-tooth', title: 'See which teeth meet: mark one tooth', category: 'Gear train',
+    steps: [
+      'Under Start from, pick Hunting pair. One tooth of the small gear is red, as if it had a chip in it.',
+      'Watch the big gear. Every tooth the red one touches gets a faint mark, and a stronger one each time it is hit again.',
+      'Under Marked tooth, 10 turns on jumps ahead. After 41 turns all 41 teeth have been hit once.',
+      'Now give the gears 10 and 40 teeth. The same 4 teeth take every hit, and soon they are as red as the chipped one.',
+      'It works on any two gears that mesh. At Advanced, select a gear and press Mark a tooth. Take the mark off puts everything back.',
     ],
   },
   {
@@ -504,6 +515,7 @@ export const FEATURES = [
   { name: 'What engineers know', where: 'Things to find → below the tiles', what: 'Seventeen short lessons, such as why the small gear dies first. Most have a button that shows it.' },
   { name: 'Scale to fit', where: 'Gear train → Gearbox → Fit in', what: 'Give the space you have and every gear is resized to suit, without touching a ratio.' },
   { name: 'Hunting tooth, one press', where: 'Gear train → How this works', what: 'When a pair keeps hitting the same teeth, the panel offers the nearest tooth count that shares the wear.' },
+  { name: 'Mark a tooth', where: 'Gear train → Marked tooth, at Advanced, or the Hunting pair example', what: 'Paints one tooth red and colours every tooth it meets, stronger with every hit, so you can see the wear being shared or not.' },
   { name: 'Grid on or off', where: 'Gear train → View, at Advanced', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
   { name: 'A handle to move, a padlock to stay', where: 'Gear train → select a gear', what: 'The distance is fixed by the tooth counts, so the handle only swings the angle. A locked gear stays put, and the next one swings round it.' },
   { name: 'Tensioner on a chain or belt', where: 'Gear train → Add → Tensioner', what: 'A loose wheel that slides along the run and settles where the chain is exactly tight at a length you can buy.' },

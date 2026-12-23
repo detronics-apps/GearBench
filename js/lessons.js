@@ -61,7 +61,7 @@ export const LESSONS = [
       const h = huntingOf(small.z, big.z);
       return `Yours: ${small.z} and ${big.z}, biggest shared divisor ${gcd(small.z, big.z)}\nOne tooth on ${small.name} meets ${h.partners} of the ${big.z} on ${big.name}`;
     }),
-    label: 'Show me 11 and 41', example: () => PRESETS.hunting.build(), selected: 'g2',
+    label: 'Show me 11 and 41', example: () => PRESETS.hunting.build(), selected: 'g2', mark: 'g1',
   },
   {
     id: 'split', title: 'Split a big reduction in two',

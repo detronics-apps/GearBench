@@ -17,6 +17,7 @@
 
 import { createTrain, createShaft, migrateTrain, featuresFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
+import { partnersOf } from './hunting.js';
 import { BORE_TYPES, HEX_PLAY } from './bore.js';
 import { MATERIALS } from './strength.js';
 import { cleanFound } from './finds.js';
@@ -109,6 +110,8 @@ export const defaults = () => ({
     inset: 'open',
     // Which way you look at the forces on a shaft: js/loads.js `PLANES`.
     plane: 'worst',
+    // The gear with a painted tooth, to see which teeth it meets. See `followMark` in js/hunting.js.
+    mark: null,
     animate: true,
     speed: 1,
   },
@@ -169,6 +172,7 @@ export function migrate(incoming) {
       showBox: bool(incoming.view?.showBox, base.view.showBox),
       ...viewsFrom(incoming.view, base.view),
       plane: oneOf(incoming.view?.plane, Object.keys(PLANES), base.view.plane),
+      mark: partnersOf(train, incoming.view?.mark).length ? incoming.view.mark : null,
       animate: bool(incoming.view?.animate, base.view.animate),
       speed: within(incoming.view?.speed, 0.05, 8, base.view.speed),
     },

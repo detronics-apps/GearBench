@@ -1,9 +1,19 @@
 # Changelog
 
-## 2.2.1
+## 2.3.0
+
+**Mark a tooth.** Paint one tooth red and watch: every tooth it touches on the other
+gear gets a faint mark, and a stronger one each time it is hit again. With 11 and 41
+teeth the whole wheel gets its share. With 10 and 40 the same four teeth take every
+hit. The Hunting pair example starts with it on, *10 turns on* jumps ahead, and at
+Advanced it works on any two gears that mesh.
+
+**Shorter names on the example buttons:** 1I3O for one in, three out, and Hunting pair.
 
 **One in, three out looks like something you would build.** The three output gears
 have holes to save weight, and the box is shrink-wrapped with a flat base to stand on.
+
+**The Idler example has double helical teeth** with a slot round the middle.
 
 Rounding gives the same number in every browser. Nothing on screen was wrong.
 
