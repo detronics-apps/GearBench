@@ -90,6 +90,34 @@ driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
 
 ---
 
+## A PDF report: one gear, a gear and its shaft, or the whole gearbox
+
+*Asked for on 2026-12-23: "want to be able to export a PDF. Either per gear or per
+gear and shaft. Or then the entire gearbox… a full sequence of each gear's spec, each
+shaft spec, assembly instructions, part list, all of that in a nice clean format with
+an index at the beginning. And even the calculations and explanation at the end in
+appendix."*
+
+**Where:** Export on every page, as *Report (PDF)*, with a choice of what goes in:
+this gear, this gear and its shaft, or everything.
+
+**In this order:** a front page with a picture and the main numbers · an index with
+page numbers · the gearbox: views, sizes, speeds, ratio · one page per gear: drawing,
+teeth, hole, material, strength · one page per shaft: drawing with sizes, steps, keys,
+bearings, forces · how it goes together, step by step · the parts list, split into what
+to make and what to buy · oil and upkeep · **appendix:** every calculation with its
+formula, the numbers filled in and where it comes from, and what each term means.
+
+- Almost everything exists: the drawings, the `order` of a shaft, `js/parts.js`,
+  `js/upkeep.js`, and the numbers behind each result. It is mostly layout.
+- **Try first:** a print page of its own and the browser's *Save as PDF*. No library,
+  sharp drawings, and it can be read aloud or searched. The snag is the index: browsers
+  do not all fill in page numbers. Fixed page sizes (one gear, one page) give them
+  without having to ask.
+- Text in it from somebody else's file stays text, as everywhere.
+
+---
+
 ## Planetary stages, and an output shaft on the carrier
 
 *Asked for on 2026-12-23: "for planetary gears. To be able to make stages. Where
