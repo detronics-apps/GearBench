@@ -43,8 +43,8 @@ export const defaultLayout = ({ coarse = false, minSide = Infinity } = {}) =>
  * nobody thought about is Advanced, so Simple cannot slowly become everything.
  */
 export const SIMPLE = {
-  // 'mark', 'teeth', 'swing' and 'motor' are only there at Simple while there is one, so it can be taken off again.
-  train: ['presets', 'gears', 'chain', 'mark', 'selected', 'teeth', 'swing', 'rack', 'shaft', 'motor', 'add', 'box', 'export'],
+  // 'mark', 'shape', 'teeth', 'swing' and 'motor' are only there at Simple while there is one, so it can be taken off again.
+  train: ['presets', 'gears', 'chain', 'mark', 'selected', 'shape', 'teeth', 'swing', 'rack', 'shaft', 'motor', 'add', 'box', 'export'],
   gear: ['which', 'gear', 'make', 'bore', 'missing', 'export'],
   shaft: ['which', 'on', 'shaft', 'export'],
   planetary: ['teeth', 'members', 'export'],
@@ -71,6 +71,7 @@ export const CONNECTS = {
   'train:belt': 'The pitch of the belt sets how big its pulleys are, and its width how wide, so the box and the shafts follow. The belt gets a line of its own on the parts list.',
   'train:selected': 'The teeth set the diameter, the diameter sets where the next shaft goes, and that sets the size of the box. Gears that touch share a module and a tooth cut. A gear that is the same as others takes those along.',
   'train:teeth': 'Which teeth there are decides how far the next gear goes, and when it stands still. That sets the travel of any rack behind it. The drawing, the files for cutting and printing and the parts list all leave the same teeth out.',
+  'train:shape': 'The shape decides how far apart the shafts are and how much faster and slower the next gear goes. The teeth push harder where the gear is narrow, so it can take less than a round one. Every gear it meshes with follows.',
   'train:swing': 'The teeth that are left decide how far it goes, and that sets the travel of any rack behind it. The speed decides how hard it knocks as it turns round. Everything behind it bends its teeth both ways, so those may carry less.',
   'train:rack': 'Its teeth, width and material are those of the gear that moves it. The push goes into the shaft of that gear, and the ends go out through the walls. Because the train turns back, every tooth in it may carry less.',
   'train:mark': 'Only the picture: nothing in the design or the files changes. Which teeth meet follows from the two tooth counts and from nothing else, not the module, the speed or the angle.',

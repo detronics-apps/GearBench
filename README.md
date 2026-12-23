@@ -52,6 +52,8 @@ screen.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with
   the Willis equation, including the assembly condition and planet clearance. In stages, the carrier
   of one set turns the sun of the next, and rings that match become one long ring.
+- **Gears that are not round** — off centre, oval, three-sided or square. What they mesh with gets a shape that
+  fits, and a graph shows how the speed goes up and down over a turn.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
 - **A box that opens between the shafts** — two halves with bolts beside every bearing, two pins, and a gasket
@@ -183,6 +185,7 @@ js/mount.js           screws in the lid and feet: where they go, and what the bo
 js/split.js           a box that opens between the shafts: where, and its bolts, pins and gasket
 js/box-halves.js      the two halves of such a box and its gasket, as solids
 js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
+js/oval.js            gears that are not round: their shape, their teeth, and how one turns the other
 js/servo.js           a servo on the wall: its sizes, its arm, and the gear that sits on that
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
@@ -295,6 +298,10 @@ Where the figures are indicative rather than authoritative:
   bent both ways is allowed 70% of that. Pitting is a separate check, under Oil and upkeep, against
   indicative limits for each material. The safety margin, the 70% and both shaft limits can be
   changed at Expert.
+- **Gears that are not round** follow `r = p / (1 + e·cos(n·angle))`, a shape that rolls on itself with the shafts
+  standing still. The teeth are cut by rolling a rack along it, and the tests check that two of them never run
+  into each other. The strength is for the worst place on the gear. What it takes to speed everything up and slow it
+  down again is worked out for the gears alone, each as a solid disc.
 - **Shaft diameters come from torque alone** and are then checked for bending and twisting together.
   How far a shaft sags is not worked out.
 - **Bearing life** uses the usual formula and typical catalogue ratings for each size. Look up the

@@ -16,6 +16,7 @@
 
 import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
+import { curveOf } from './oval.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
 import { ringMount } from './stages.js';
@@ -133,8 +134,11 @@ export function gearEntities(geometry, outline, {
   }
 
   if (reference) {
-    entities.push(circle(cx, cy, geometry.r, { layer: DXF_LAYERS.pitch.name }));
-    entities.push(circle(cx, cy, geometry.rb, { layer: DXF_LAYERS.reference.name }));
+    if (geometry.shape) entities.push(polyline(curveOf(geometry.shape).map(place), { layer: DXF_LAYERS.pitch.name }));
+    else {
+      entities.push(circle(cx, cy, geometry.r, { layer: DXF_LAYERS.pitch.name }));
+      entities.push(circle(cx, cy, geometry.rb, { layer: DXF_LAYERS.reference.name }));
+    }
     if (geometry.reach > geometry.ra) entities.push(circle(cx, cy, geometry.reach, { layer: DXF_LAYERS.reference.name }));
     const mark = geometry.m * 1.5;
     entities.push(line(cx - mark, cy, cx + mark, cy));

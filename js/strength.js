@@ -102,10 +102,11 @@ export function toothCapacity(spec, { width, material, rpm = 0 }) {
   const mn = spec.mn ?? spec.m;
   const d = spec.m * spec.z;
   const { sigma } = materialOf(material);
-  const Y = lewisY(spec.z / Math.cos(beta) ** 3, { alphaDeg: spec.alphaN ?? spec.alphaDeg, x: spec.xn ?? spec.x ?? 0 });
+  // The thinnest tooth of one that is not round is at its sharpest corner, and that is like one on a much smaller gear.
+  const Y = lewisY(spec.shape ? (2 * spec.shape.sharpest) / spec.m : spec.z / Math.cos(beta) ** 3, { alphaDeg: spec.alphaN ?? spec.alphaDeg, x: spec.xn ?? spec.x ?? 0 });
   const v = pitchLineVelocity(d, Number.isFinite(rpm) ? rpm : 0);
   const force = sigma * Math.max(0, width) * mn * Y * speedFactor(v);
-  return { force, torque: (force * d) / 2000, sigma, Y, v, speed: speedFactor(v), d, mn };
+  return { force, torque: (force * d) / 2000 / (spec.shape?.peak ?? 1), sigma, Y, v, speed: speedFactor(v), d, mn };
 }
 
 /**
@@ -116,7 +117,7 @@ export function toothCapacity(spec, { width, material, rpm = 0 }) {
  * cancels inside the gear and the bearings never see it.
  */
 export function meshForces(spec, torqueNm) {
-  const tangential = Math.abs(tangentialForce(torqueNm, spec.m * spec.z));
+  const tangential = Math.abs(tangentialForce(torqueNm, spec.m * spec.z)) * (spec.shape?.peak ?? 1);
   return {
     tangential,
     radial: tangential * Math.tan(spec.alphaDeg * DEG),

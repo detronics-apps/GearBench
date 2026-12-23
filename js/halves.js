@@ -26,6 +26,7 @@
 
 import {
   teethOf, nodeById, geometryOf, turnsWith, isWheel, addGear, updateNode, removeNode, setSoleDrive, shaftIdOf, solveTrain, childrenOf, missesTeeth, bringsBack,
+  settleShapes, isShaped,
 } from './train.js';
 import { flankAngle, profileRadii } from './involute.js';
 import { centreDistance } from './gearmath.js';
@@ -135,7 +136,7 @@ const nameOf = (model, id) => nodeById(model, id)?.name || id;
 const straight = (node) => !node.helix || node.helix === 'spur';
 
 /** Could teeth be left out of this one? Not of a wheel for a belt or chain, nor where a rack or an ordinary train hangs on every tooth. */
-export const canMiss = (model, node) => node?.kind === 'gear' && !isWheel(node) && node.link !== 'tension' && !racksOn(model, node.id).length;
+export const canMiss = (model, node) => node?.kind === 'gear' && !isWheel(node) && !isShaped(node) && node.link !== 'tension' && !racksOn(model, node.id).length;
 
 /** Every place where a gear with missing teeth pushes another. `back` is one the tree of the train knows nothing about. */
 function pushesOf(model) {
@@ -413,7 +414,7 @@ export const moveOn = (moves, id) => moves.find((m) => m.ids.includes(String(id 
  * its gear, the teeth and the place of the second half, no more teeth than there is room for,
  * and racks exactly as long as they are moved, by missing teeth or by a servo.
  */
-export const settleHalves = (model) => settleServo(settleTeeth(model));
+export const settleHalves = (model) => settleServo(settleTeeth(settleShapes(model)));
 
 function settleTeeth(model) {
   if (!model.nodes.some((n) => n.left || n.gone || n.also || n.from)) return model;

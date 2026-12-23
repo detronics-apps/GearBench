@@ -187,45 +187,6 @@ wheel by one tooth, so 40 teeth is 40:1 in one step.
 
 ---
 
-## Gears that are not round
-
-*Asked for on 2026-12-23, with two pictures: "different shape gears for example the type
-of gears in these images, like elliptical gears or square gears." The pictures have three
-in a row: oval ones, each a quarter turn on from the next, and square ones with a corner
-against a side.*
-
-**Where:** Gear train, a shape on a gear at Advanced: round, oval (2 bumps), three-sided,
-square (4), or off centre (1). What meshes with it gets the shape that fits.
-
-They turn at a speed that goes up and down every turn, while the shafts stay where they
-are. Used in flow meters, in machines that go slowly one way and quickly back, and to
-even out a crank.
-
-- **The shape.** Two shapes roll on each other if their radii always add up to the distance
-  between the shafts. r = p / (1 + e·cos(n·angle)) does, with itself, for every number of
-  bumps n. With n = 1 it is an ellipse that turns round one of its two focus points. A plain
-  ellipse turning round its middle does **not** fit another one, although it looks like it
-  should, so that must not be offered as if it does. For any other shape the partner can be
-  worked out step by step, and the distance is then what makes it close up after a turn.
-- **Teeth** go round it at equal steps along the curve, so the length of the curve has to be
-  a whole number of teeth. Each tooth is cut by rolling a rack along it, in numbers. Where
-  the curve is sharp the teeth get undercut, which limits how flat an oval may be.
-- **What has to change:** a speed is one number for each shaft now. It becomes one that
-  depends on the angle, in `js/phase.js` first, with the average kept for everything else.
-  Every drawing takes `gearOutline`, so the outline itself is a single place.
-- **What to show:** a graph of the speed out over one turn, with the fastest and the slowest.
-- **Three in a row, as in the pictures:** with 2 or 4 bumps and all three shafts on one line,
-  the third turns exactly along with the first and only the middle one speeds up and slows
-  down. The middle one has the same radius on both sides, so what the first pair does the
-  second undoes. Swing the third one round and that is no longer so. Worth an example.
-- **Warn** that at high speed it shakes, because it speeds everything up and slows it down
-  again every turn.
-
-Missing teeth come first: both need a train in which one gear does not simply follow
-another at a fixed ratio.
-
----
-
 ## Smaller, already noted
 
 - **Red only at the moment itself.** What runs into something is red all the time (2.13.0). A pin or a gear with

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.15.0
+
+**Gears that are not round.** Pick a gear, open *Shape* at Advanced and make it off centre, oval,
+three-sided or square. Every gear it meshes with gets a shape that fits, and the shafts move to
+where they have to be. Slide *How far from round* and see what it does.
+
+**The speed goes up and down.** A new number at the top says how slow and how fast, and a graph
+under *How this works* shows it over one turn. On average it is what the numbers of teeth say, so
+everything else you know about ratios still holds.
+
+**It says what does not work.** Corners that are too sharp, a shape that pushes more sideways than
+round, a speed at which it will shake, and a ring, a rack, a belt or a chain on a gear that is not
+round. The strength is for the worst place on the gear. The DXF, the 3D files, the parts list and
+the report all have the real shape.
+
+There is an example, *Oval gears*: three in a row. The first and the last turn exactly alike, and
+only the middle one goes faster and slower.
+
+**Also right now:** the force drawing of a shaft was cut off on the left when a gear sits beyond the
+end of the shaft, as on a servo. It fits again.
+
 ## 2.14.0
 
 **Servos.** A micro servo (9 g) and a standard one are now in the list of motors. A servo turns to

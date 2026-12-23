@@ -30,8 +30,10 @@ export function buildForceView(shaft, beam, { width = 860, height = 516, small =
   const { design } = shaft;
   const W = width;
   const pad = small ? 26 : 48;
-  const scale = (W - pad * 2) / design.length;
-  const px = (z) => pad + (z - design.z0) * scale;
+  // A gear on the arm of a servo, or a ring on the end like a cup, is pushed beyond the end of its shaft.
+  const [from, to] = beam ? [beam.z0, beam.z1] : [design.z0, design.z1];
+  const scale = (W - pad * 2) / (to - from);
+  const px = (z) => pad + (z - from) * scale;
   const half = small ? 11 : clamp(height * 0.04, 8, 20);
   const longest = small ? 30 : clamp(height * 0.09, 26, 46);
   const stand = small ? 9 : 14;
@@ -166,7 +168,7 @@ export function buildForceView(shaft, beam, { width = 860, height = 516, small =
     const ctm = root.getScreenCTM();
     if (!ctm) return;
     const { x } = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
-    const z = clamp((x - pad) / scale + design.z0, beam.z0, beam.z1);
+    const z = clamp((x - pad) / scale + from, beam.z0, beam.z1);
     cursor.setAttribute('visibility', 'visible');
     cursor.setAttribute('x1', px(z).toFixed(1));
     cursor.setAttribute('x2', px(z).toFixed(1));

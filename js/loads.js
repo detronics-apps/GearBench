@@ -63,7 +63,7 @@ export function shaftLoads(model, box, result) {
     const away = Math.hypot(follower.x - driver.x, follower.y - driver.y) || 1;
     const ux = (follower.x - driver.x) / away;
     const uy = (follower.y - driver.y) / away;
-    const push = (gear, fx, fy, fz, side, turn = (gear.geometry.r * side * (ux * fy - uy * fx)) / 1000) => loads[shaftFor(gear.id).id].push({
+    const push = (gear, fx, fy, fz, side, turn = (gear.geometry.r * side * (ux * fy - uy * fx)) / 1000 / (gear.geometry.shape?.peak ?? 1)) => loads[shaftFor(gear.id).id].push({
       gearId: gear.id, z: gear.rows[rowOf(model, node, gear.id)], fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn: twists(gear.id) ? turn : 0,
     });
 

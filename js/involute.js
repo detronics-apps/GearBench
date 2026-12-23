@@ -16,6 +16,8 @@ import { sprocketOutline } from './sprocket.js';
 import { pulleyOutline } from './pulley.js';
 import { involute, involuteInverse } from './gearmath.js';
 
+import { ovalOutline } from './oval.js';
+
 const TAU = Math.PI * 2;
 
 const polar = (radius, angle) => ({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
@@ -217,6 +219,7 @@ export function filletArc(geometry, rho, { steps = 6 } = {}) {
  * @param {number|null} [options.filletCoef] fillet radius in modules; null for none
  */
 export function gearOutline(geometry, options = {}) {
+  if (geometry.shape) return ovalOutline(geometry, options);
   if (geometry.sprocket) return sprocketOutline(geometry, options);
   if (geometry.smooth) return Array.from({ length: 120 }, (_, i) => ({ x: geometry.r * Math.cos((i * TAU) / 120), y: geometry.r * Math.sin((i * TAU) / 120) }));
   if (geometry.pulley) return pulleyOutline(geometry, options);

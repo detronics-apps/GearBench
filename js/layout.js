@@ -13,13 +13,12 @@
  * Coordinates are millimetres, maths convention: x right, y up.
  */
 
-import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
 import { racksOf, placeRack } from './rack.js';
 import { ringMount } from './stages.js';
 import { closingOf } from './halves.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
+import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -49,7 +48,7 @@ export function linkDistance(model, node) {
     const beside = node.belt ? model.nodes.filter((n) => n.kind === 'gear' && shaftIdOf(model, n.id) === shaftIdOf(model, parent.id)).map((n) => outerRadius(model, n)) : [];
     return Math.max(minimum, defaultBeltDistance(parentGeometry, childGeometry), ...beside.map((r) => r + most(node, childGeometry) + 2 * m));
   }
-  return centreDistance({ m, z1: parent.z, z2: node.z, internal: node.link === 'internal' });
+  return meshApart(model, parent, node);
 }
 
 /** The radius the node takes up on the drawing, teeth and rim included. */

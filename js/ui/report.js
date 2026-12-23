@@ -13,6 +13,7 @@ import { el, field } from './dom.js';
 import { button, chipField, selectField, toggleField } from './widgets.js';
 import { buildTrainScene, renderSingleGear, renderRack } from './gear-svg.js';
 import { rackPanels } from './rack-panel.js';
+import { shapePanels } from './shape-panel.js';
 import { buildTopView } from './top-view.js';
 import { buildShaftView } from './shaft-view.js';
 import { buildForceView } from './force-view.js';
@@ -284,7 +285,8 @@ function explained(work, report, scope) {
   for (const { sheet, title } of report.chapters.filter((c) => c.sheet)) {
     const { geometry: g, ids } = sheet;
     if (scope !== 'all' && strength.gears[ids[0]]) put(null, [toothPanel(model, strength, ids[0])]);
-    if (!g.sprocket && !g.pulley && !g.disc) put(title, gearPanels(g, { name: title, load: strength.gears[ids[0]]?.load ?? 0 }));
+    if (g.shape) put(null, shapePanels(model, layout, result, ids[0]));
+    else if (!g.sprocket && !g.pulley && !g.disc) put(title, gearPanels(g, { name: title, load: strength.gears[ids[0]]?.load ?? 0 }));
   }
   for (const { rack } of report.chapters.filter((c) => c.rack)) put(null, rackPanels(model, box, result, rack));
   for (const { shaft, title } of report.chapters.filter((c) => c.shaft)) {

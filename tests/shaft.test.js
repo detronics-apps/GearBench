@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plainCompound } from './fixtures.js';
-import { PRESETS, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain, bringsBack } from '../js/train.js';
+import { PRESETS, geometryOf, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain, bringsBack } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
 import { gearboxOf } from '../js/gearbox.js';
 import { shaftOutline, keyFor, keyTorque, hexTorque, partLabel, collarFor, snapRingFor, COLLARS, SNAP_RINGS } from '../js/shaft.js';
@@ -155,7 +155,10 @@ test('teeth push each gear the way it turns, with the torque it carries', () => 
       const [l] = loads.filter((x) => x.gearId === node.id);
       const body = result.bodies.find((b) => b.id === node.id);
       const torque = (l.r * (l.ux * l.fy - l.uy * l.fx)) / 1000;
-      near(Math.abs(torque), Math.abs(body.torque), 1e-6);
+      // One that is not round is pushed at its hardest, which is more than what the torque comes to on average.
+      const { peak = 1 } = geometryOf(model, node).shape ?? {};
+      near(Math.abs(torque), Math.abs(body.torque) * peak, 1e-6);
+      if (l.turn) near(Math.abs(l.turn), Math.abs(body.torque), 1e-6);
       assert.equal(Math.sign(torque), Math.sign(body.rpm), `${name} ${node.id}`);
     }
     // Every push has an equal one back. Gears with missing teeth take turns, and only the first of those counts for what they push.

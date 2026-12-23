@@ -15,6 +15,7 @@
  */
 
 import { gearGeometry, centreDistance, meshProblems, grooveOf, DEG } from './gearmath.js';
+import { shapeOf, fits, shaftsApart, mostHeight, MOST_BUMPS } from './oval.js';
 import { BORE_TYPES } from './bore.js';
 import { MAX_FEATURES, MAX_COUNT, PIN_STOCK, pinSize } from './holes.js';
 import { createService, migrateService } from './service.js';
@@ -196,10 +197,11 @@ export function gearSpec(model, node) {
   if (node.belt) return pulleyGeometry(node.belt, node.z, { flange: node.flange, smooth: isSmooth(node) });
   const mn = node.m ?? model.defaults.m;
   const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
-  const xn = node.x ?? 0;
-  const helix = TOOTH_CUTS[node.helix] ? node.helix : 'spur';
+  const shape = isShaped(node) ? shapeOf(node.shape, mn) : null;
+  const xn = shape ? 0 : node.x ?? 0;
+  const helix = TOOTH_CUTS[node.helix] && !shape ? node.helix : 'spur';
   const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix, play: model.defaults.backlash || 0 };
-  if (helix === 'spur') return { ...base, m: mn, alphaDeg: alphaN, x: xn, betaDeg: 0 };
+  if (helix === 'spur') return { ...base, m: mn, alphaDeg: alphaN, x: xn, betaDeg: 0, ...(shape ? { shape } : {}) };
 
   const betaDeg = node.betaDeg ?? DEFAULT_HELIX_DEG;
   const cos = Math.cos(betaDeg * DEG);
@@ -216,9 +218,18 @@ export function gearSpec(model, node) {
   };
 }
 
+/** Is it a gear that is not round? Then what it meshes with is not either: `settleShapes` sees to that. */
+export const isShaped = (node) => !!node?.shape && node.kind === 'gear' && !isWheel(node) && !['internal', 'tension'].includes(node.link);
+
 export function geometryOf(model, node) {
   const spec = gearSpec(model, node);
   if (spec.sprocket || spec.pulley) return spec;
+  if (spec.shape) {
+    // As much room as it takes while it goes round, and as thin as it is in the narrowest place.
+    const round = gearGeometry(spec);
+    const [ra, rf] = [spec.shape.most + round.addendum, spec.shape.least - round.dedendum];
+    return { ...round, mn: spec.mn, alphaN: spec.alphaN, xn: 0, helix: 'spur', betaDeg: 0, shape: spec.shape, ra, da: 2 * ra, rf, df: 2 * rf, undercut: false, pointed: false };
+  }
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
   const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
   if (missesTeeth(node)) {
@@ -235,7 +246,7 @@ export function geometryOf(model, node) {
  * the middle of tooth 0 at `from` degrees. Or `left` is how many there still are, in one run
  * with its middle at `from`, and js/halves.js sees to it that two such gears take turns.
  */
-export const missesTeeth = (node) => (node?.gone?.length > 0 || (node?.left > 0 && node.left < node.z)) && node.kind === 'gear' && !isWheel(node) && node.link !== 'tension';
+export const missesTeeth = (node) => !isShaped(node) && (node?.gone?.length > 0 || (node?.left > 0 && node.left < node.z)) && node.kind === 'gear' && !isWheel(node) && node.link !== 'tension';
 /** The teeth it still has. There is always one, or it would be no gear. */
 export const teethOf = (node) => {
   if (!missesTeeth(node)) return Array.from({ length: node.z }, (_, k) => k);
@@ -309,8 +320,16 @@ export function shaftIdOf(model, id) {
  * hangs off the one it meshes with, and `over` names the shaft it sits on.
  */
 
+/** How far apart two gears are that mesh, or a gear and the ring round it. */
+export function meshApart(model, a, b, z = b.z) {
+  const [first, second] = [a, b].map((n) => (isShaped(n) ? gearSpec(model, n).shape : null));
+  if (fits(first, second)) return shaftsApart(first, second);
+  return centreDistance({ m: gearSpec(model, a).m, z1: a.z, z2: z, internal: b.link === 'internal' });
+}
+
 const meshDistance = (model, node, z = node.z) => {
   const parent = nodeById(model, node.parent);
+  if (z === node.z) return meshApart(model, parent, node);
   return centreDistance({ m: gearSpec(model, parent).m, z1: parent.z, z2: z, internal: node.link === 'internal' });
 };
 
@@ -625,6 +644,105 @@ const parentCut = (model, id) => {
   const { helix, betaDeg, groove, grooveW } = nodeById(model, id) || {};
   return helix ? { helix, ...(betaDeg ? { betaDeg } : {}), ...(groove ? { groove } : {}), ...(grooveW ? { grooveW } : {}) } : {};
 };
+
+/* ------------------------------------------------- gears that are not round -- */
+
+/** Everything that has to be the same kind of shape as this gear, because their teeth run into each other. */
+const shapeGroup = (model, id) => [...meshGroup(model, id, ['mesh'])].map((n) => nodeById(model, n)).filter((n) => n?.kind === 'gear');
+
+function roundFor(model, n) {
+  const on = model.nodes.filter((o) => o.parent === n.id).map((o) => o.link);
+  if (isWheel(n) || [n.link, ...on].some((link) => ['tension', 'belt', 'chain'].includes(link))) return 'A chain or a belt needs a round wheel.';
+  if ([n.link, ...on].includes('internal')) return 'A gear in a ring has to be round.';
+  if ((model.racks ?? []).some((r) => r.parent === n.id)) return 'A gear that moves a rack has to be round.';
+  if (n.also || model.nodes.some((o) => o.also === n.id)) return 'It takes turns with a gear that has missing teeth, so it has to be round.';
+  return null;
+}
+/** Why this gear has to be round, or null if it may be something else. The ones it meshes with count too. */
+export const mustBeRound = (model, id) => shapeGroup(model, id).reduce((why, n) => why ?? roundFor(model, n), null);
+
+const bumpsFor = (z, per) => Math.max(1, Math.min(MOST_BUMPS, Math.floor(TEETH[1] / per), Math.round(z / per)));
+/** The fewest teeth on a bump, so that even an oval still has some. */
+const LEAST_PER = 3;
+
+/** Make a gear, and all that meshes with it, another shape. `n` is the number of bumps, or 0 for round. */
+export function setShape(model, id, { n, flat }) {
+  const next = copy(model);
+  const group = shapeGroup(next, id);
+  const node = nodeById(next, id);
+  if (n === 0) { for (const g of group) delete g.shape; return next; }
+  const bumps = n ?? node.shape?.n ?? 2;
+  const per = Math.max(LEAST_PER, Math.min(Math.floor(TEETH[1] / bumps), node.shape?.n === bumps ? node.shape.per : Math.round(node.z / bumps)));
+  const by = flat ?? node.shape?.flat ?? 0.8;
+  // Those that were alike stay alike, and the rest get as many bumps as suit the teeth they have.
+  for (const g of group) { const k = g === node || g.z === node.z ? bumps : bumpsFor(g.z, per); Object.assign(g, { z: k * per, shape: { n: k, per, flat: by, by: 0 } }); }
+  return settleShapes(next);
+}
+
+/**
+ * Gears that are not round only fit each other when all have as many teeth on a bump and are just as far from
+ * round. So after every edit the rest follows: another number of teeth is another number of bumps, except on the
+ * gear the others hang on, which keeps its bumps and gets more teeth on each.
+ */
+export function settleShapes(model) {
+  if (!model.nodes.some((n) => n.shape)) return model;
+  const next = copy(model);
+  const seen = new Set();
+  for (const { id } of next.nodes) {
+    if (seen.has(id)) continue;
+    const group = shapeGroup(next, id);
+    for (const g of group) seen.add(g.id);
+    for (const g of group) if (g.shape && !isShaped(g)) delete g.shape;
+    const lead = group.find((g) => g.shape);
+    if (!lead) continue;
+    const [first] = next.nodes.filter((n) => group.includes(n));
+    let { per } = lead.shape;
+    if (first.shape && first.z !== first.shape.n * first.shape.per) {
+      // One tooth more or fewer is a whole step: there is nothing in between.
+      const want = Math.round(first.z / first.shape.n);
+      per = Math.max(LEAST_PER, Math.min(Math.floor(TEETH[1] / first.shape.n), want === per ? per + Math.sign(first.z - first.shape.n * per) : want));
+    }
+    const members = group.filter((g) => !isWheel(g) && !['internal', 'tension'].includes(g.link));
+    for (const g of members) {
+      const n = g === first && g.shape ? g.shape.n : g.shape && g.z === g.shape.n * g.shape.per && g.shape.n * per <= TEETH[1] ? g.shape.n : bumpsFor(g.z, per);
+      g.shape = { n, per, flat: lead.shape.flat, by: 0 };
+      g.z = n * per;
+      for (const key of ['x', 'helix', 'betaDeg', 'groove', 'grooveW', 'left', 'gone', 'from', 'skip']) delete g[key];
+    }
+    // As far from round as the one with the most bumps can be, and then as much of that as was asked for.
+    const by = Math.min(...members.map((g) => mostHeight(g.shape.n, per))) * lead.shape.flat;
+    for (const g of members) g.shape.by = by;
+  }
+  return JSON.stringify(next) === JSON.stringify(model) ? model : next;
+}
+
+/** By how many teeth a gear that is not round can change, and whether the others in its group follow from it. */
+export function shapeStep(model, id) {
+  const { shape } = nodeById(model, id);
+  const group = shapeGroup(model, id);
+  const first = model.nodes.find((n) => group.includes(n))?.id === id;
+  return { first, step: first ? shape.n : shape.per };
+}
+
+/** What is wrong with a gear that is not round, or with what it is next to. */
+export function shapeProblems(model, node) {
+  const name = node.name || node.id;
+  const parent = node.parent && nodeById(model, node.parent);
+  const problems = [];
+  if (node.shape || parent?.shape) {
+    const why = isShaped(node) ? roundFor(model, node) : null;
+    if (why) problems.push({ level: 'error', nodeId: node.id, text: `${name} is not round. ${why}`, hits: [node.id] });
+    else if (parent && node.link === 'mesh' && !fits(isShaped(node) ? node.shape : null, isShaped(parent) ? parent.shape : null)) {
+      problems.push({ level: 'error', nodeId: node.id, text: `${name} does not fit ${parent.name || parent.id}: gears that are not round need as many teeth on every bump, and have to be just as far from round.`, hits: [node.id, parent.id] });
+    }
+  }
+  if (!isShaped(node)) return problems;
+  const { shape, m, zMin } = geometryOf(model, node);
+  const like = Math.round((2 * shape.sharpest) / m);
+  if (like < zMin * 0.82) problems.push({ level: 'warn', nodeId: node.id, text: `${name} is so sharp at its corners that the teeth there are cut away at the bottom, as on a gear with only ${like} teeth. Give it more teeth, or make it rounder.` });
+  if (shape.lean > 0.55) problems.push({ level: 'warn', nodeId: node.id, text: `${name} is so far from round that at some moments its teeth push more sideways than round. It turns heavily then, and with dry or rough teeth it can jam. Make it rounder.` });
+  return problems;
+}
 
 /** After a gear is hung on another by its teeth, give it that gear's teeth. */
 function matchParent(model, id) {
@@ -1049,6 +1167,7 @@ export function trainProblems(model, solution, standing = []) {
         text: `${node.name || node.id} has ${node.z} teeth. Below about 6 there is no usable tooth left after undercut.`,
       });
     }
+    problems.push(...shapeProblems(model, node));
     if (!node.parent || ['shaft', 'belt', 'chain', 'tension'].includes(node.link)) continue;
 
     const parent = nodeById(model, node.parent);
@@ -1317,6 +1436,9 @@ const inTable = (table, word) => typeof word === 'string' && Object.hasOwn(table
 /** The bench names its own gears, so no other name is one: `__proto__` is not a gear. */
 const ownId = (id) => typeof id === 'string' && /^[a-z]{1,8}\d{1,9}$/i.test(id);
 /** The teeth that are taken out, from outside. */
+/** What a file says about a shape that is not round. The rest of it follows from the gears round it. */
+const shapeFrom = (raw) => (raw && typeof raw === 'object' && within(raw.n, 1, MOST_BUMPS, null) !== null && within(raw.per, 1, TEETH[1], null) !== null
+  ? { n: Math.round(within(raw.n, 1, MOST_BUMPS, 2)), per: Math.max(LEAST_PER, Math.round(within(raw.per, 1, TEETH[1], 12))), flat: within(raw.flat, 0, 1, 0.8), by: within(raw.by, 0, 1000, 0) } : null);
 export const goneFrom = (list) => [...new Set((Array.isArray(list) ? list : []).slice(0, TEETH[1]).filter((k) => Number.isInteger(k) && k >= 0 && k < TEETH[1]))].sort((a, b) => a - b);
 /** What is on the side of a gear, from outside: the entries js/holes.js describes. */
 export const featuresFrom = (list) => (Array.isArray(list) ? list : [])
@@ -1445,6 +1567,7 @@ export function migrateTrain(incoming) {
       ...(within(raw.from, -1e9, 1e9, 0) % 360 ? { from: within(raw.from, -1e9, 1e9, 0) % 360 } : {}),
       ...(ownId(raw.also) ? { also: raw.also } : {}),
       ...(raw.skip === 1 ? { skip: 1 } : {}),
+      ...(shapeFrom(raw.shape) ? { shape: shapeFrom(raw.shape) } : {}),
       ...(raw.way === 1 ? { way: 1 } : {}),
       ...(raw.loose === true ? { loose: true } : {}),
       ...(ownId(raw.same) ? { same: raw.same, ...(raw.around === true ? { around: true } : {}) } : {}),
@@ -1681,6 +1804,18 @@ export const PRESETS = {
       shafts: { g1: { exit: 'bottom', motor: { type: 'servo40' } } },
       nextId: 3,
       racks: [{ id: 'r2', name: 'Slide', parent: 'g1', angle: 270, travel: 65.973 }],
+    }),
+  },
+  oval: {
+    label: 'Oval gears',
+    hint: 'The first and the last one turn exactly alike, and the middle one goes faster and slower twice in every turn. Pick a gear to see the shape of it, and try Square.',
+    build: () => settleShapes({
+      ...createTrain(),
+      box: { mode: 'none', clearance: 6, wall: 6, base: null },
+      nodes: [['g1', 'First', null], ['g2', 'Middle', 'g1'], ['g3', 'Last', 'g2']].map(([id, name, parent]) => ({
+        id, kind: 'gear', name, z: 36, parent, link: parent ? 'mesh' : null, angle: 0, shape: { n: 2, per: 18, flat: 0.8, by: 0 },
+      })),
+      nextId: 4,
     }),
   },
   halfRing: {

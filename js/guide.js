@@ -32,6 +32,7 @@ export const SEARCH_ALIASES = {
   feet: ['flange', 'mounting holes', 'mount', 'bolt it down', 'fix to a table', 'bracket', 'mounting plate'],
   rack: ['straight gear', 'linear', 'slide', 'back and forth', 'rack and pinion', 'stroke', 'travel', 'gripper', 'steering', 'reciprocating'],
   'missing teeth': ['take teeth out', 'delete teeth', 'remove a tooth', 'hide teeth', 'half gear', 'mutilated gear', 'intermittent', 'index', 'step by step', 'sector gear', 'gap in the teeth'],
+  shape: ['oval', 'elliptical', 'ellipse', 'square gear', 'triangular', 'non-circular', 'noncircular', 'eccentric', 'off centre', 'cam', 'quick return', 'variable speed', 'flow meter', 'not round'],
   servo: ['rc servo', 'hobby servo', 'sg90', 'mg996r', 'mg90s', 'servo horn', 'servo arm', 'servo motor', '180 degrees'],
   'back and forth': ['reverse without a motor that reverses', 'oscillate', 'alternate', 'there and back', 'left and right', 'one-way motor', 'mangle', 'reciprocating'],
   tensioner: ['jockey wheel', 'idler', 'slack', 'too loose', 'tighten', 'sagging', 'spring'],
@@ -148,6 +149,17 @@ export const HOWTOS = [
       'Choose what goes between the halves. The app takes its thickness off the two halves, so the holes for the bearings are round once it is in.',
       'Under Export, Gasket (DXF) is its shape with every hole in it. The 3D files have both halves, lying down to be printed.',
       'Start from the Idler example to see one. Its double helical gears cannot slide into each other from the end, so a box like this is the usual way to build them.',
+    ],
+  },
+  {
+    id: 'shape', title: 'Make an oval or a square gear', category: 'Gear train',
+    steps: [
+      'Start from Oval gears to see three in a row. The first and the last one turn exactly alike, and the one in the middle goes faster and slower twice in every turn.',
+      'In a train of your own, pick a gear and open Shape at Advanced. Every gear it meshes with gets a shape that fits, and the shafts move to where they have to be.',
+      'How far from round sets how uneven it turns. The graph under How this works shows the speed over one turn.',
+      'More teeth on the first gear makes all sides longer. More teeth on another one gives it more sides, so an oval gear can turn a square one at half the speed.',
+      'Swing the last gear of the three round, and it is not in step with the first one any more. That is a second way to change how the speed goes.',
+      'They come out in the DXF, the 3D files and the report like any other gear. A ring, a rack, a belt and a chain need a round gear.',
     ],
   },
   {
@@ -654,6 +666,7 @@ export const FEATURES = [
   { name: 'Screws and feet', where: 'Gear train → Screws and feet, at Advanced', what: 'Screw holes all round the lid, and feet with holes to bolt the box to something. Both follow the box when it changes, and the screws are on the parts list.' },
   { name: 'A box that opens between the shafts', where: 'Gear train → Screws and feet → It opens, at Advanced', what: 'Two halves with bolts, pins and a gasket, so a finished shaft can be laid in with its bearings on. The Idler example has one.' },
   { name: 'Gears with teeth missing', where: 'Gear train → Missing teeth, at Advanced', what: 'Click any tooth away. The gear next to it then goes in steps, or there and back if two of them take turns, while the motor only turns one way. Half ring and Ring and gear show two ways to do that.' },
+  { name: 'Gears that are not round', where: 'Gear train → Shape, at Advanced, or Start from → Oval gears', what: 'Off centre, oval, three-sided or square. What it meshes with gets a shape that fits, the shafts stay where they are, and a graph shows how the speed goes up and down.' },
   { name: 'A rack, for going back and forth', where: 'Gear train → Add → Rack, or Start from → Rack gripper', what: 'Turns turning into sliding. Give the travel and the length follows. The whole train turns back at each end, and the box gets an opening for it.' },
   { name: 'A report as a PDF', where: 'Export → Report (PDF)', what: 'One gear, a gear and its shaft, or the whole gearbox on A4: an index, a page for every gear and shaft, how to put it together, the parts list, and every sum at the back.' },
   { name: 'Parts list', where: 'Gear train → Parts list, at Advanced', what: 'Everything there is to make or buy, counted, as a spreadsheet file or a printed sheet.' },

@@ -5,7 +5,7 @@
  * from the same place.
  */
 
-import { solveTrain, nodeById, isWheel } from './train.js';
+import { solveTrain, nodeById, isWheel, isShaped, geometryOf, widthOf, materialIdOf } from './train.js';
 import { layoutTrain } from './layout.js';
 import { gearboxOf, trainStrength } from './gearbox.js';
 import { chainReport, beltReport, chainProblems, beltProblems } from './chain.js';
@@ -16,6 +16,8 @@ import { partName } from './stages.js';
 import { rackProblems } from './rack.js';
 import { halvesProblems } from './halves.js';
 import { bandProblems, redOf } from './clash.js';
+import { speedsOver } from './phase.js';
+import { gramsOf } from './holes.js';
 import { fmtNum } from './format.js';
 
 export function workOut(model) {
@@ -34,7 +36,7 @@ export function workOut(model) {
   }));
   const problems = [
     ...result.problems, ...clashes, ...box.problems, ...bandProblems(model, box), ...rackProblems(model, layout, box, result), ...halvesProblems(model, layout, result), ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts),
-    ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box),
+    ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box), ...shakeProblems(model, layout, result),
   ];
   return { model, layout, result, box, strength, chains, belts, upkeep, parts, problems, red: redOf(problems) };
 }
@@ -45,6 +47,37 @@ function loadProblems(model, strength) {
   return [{
     level: 'warn',
     text: `Turned with ${fmtNum(model.inputTorque, 3)} N·m, ${over === 1 ? 'one gear is' : `${over} gears are`} overloaded. This train can take about ${fmtNum(strength.maxInputTorque, 3)} N·m, and ${partName(model, strength.weakest)} gives up first. Make the gears wider, use a stronger material, or turn it less hard.`,
+  }];
+}
+
+/**
+ * What it takes to speed gears up and slow them down again on every turn, if some are not round.
+ * It grows with the square of the speed. At the input it is `J · α · ω / ω_in` of all of them together.
+ *
+ * ponytail: the gears only, each as a solid disc. Whatever hangs on the output is not in the train.
+ */
+export function shakeTorque(model, layout, result) {
+  const drive = Object.keys(model.drives ?? {}).find((id) => Math.abs(result.speeds[id] ?? 0) > 1e-9);
+  const all = drive && model.nodes.some(isShaped) ? speedsOver(model, layout, result.speeds) : null;
+  if (!all) return 0;
+  const PER = Math.PI / 30;
+  const turn = 60 / Math.abs(result.speeds[drive]);
+  const sums = all[drive].curve.map(() => 0);
+  for (const node of model.nodes.filter((n) => n.kind === 'gear' && all[n.id])) {
+    const geometry = geometryOf(model, node);
+    const inertia = (gramsOf(geometry, { width: widthOf(model, node), material: materialIdOf(model, node) }) / 1000) * (geometry.r / 1000) ** 2 / 2;
+    const { curve } = all[node.id];
+    for (let i = 1; i < curve.length - 1; i += 1) sums[i] += inertia * (((curve[i + 1] - curve[i - 1]) * PER * (curve.length - 1)) / (2 * turn)) * curve[i] * PER;
+  }
+  return Math.max(...sums.map(Math.abs)) / Math.abs(result.speeds[drive] * PER);
+}
+
+function shakeProblems(model, layout, result) {
+  const torque = shakeTorque(model, layout, result);
+  if (!(torque > 0.25 * model.inputTorque) || !(model.inputTorque > 0)) return [];
+  return [{
+    level: 'warn', nodeId: model.nodes.find(isShaped).id,
+    text: `It will shake. At this speed it takes up to ${fmtNum(torque, 2)} N·m to speed the gears up and slow them down again on every turn, next to the ${fmtNum(model.inputTorque, 3)} N·m that turns them. Turn it slower, or make the gears lighter: half the speed takes a quarter of it.`,
   }];
 }
 

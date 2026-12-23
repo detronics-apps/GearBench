@@ -39,8 +39,8 @@ test('every part of every preset builds, keeps to its box and has a key of its o
 
 test('slanted teeth still fit each other at every height', () => {
   let tried = 0;
-  // Teeth can only be left out of straight gears.
-  for (const helix of ['helical', 'double']) for (const [id, model] of Object.entries(all).filter(([, m]) => !m.nodes.some((n) => n.left))) {
+  // Teeth can only be left out of straight gears, and those that are not round are always straight.
+  for (const helix of ['helical', 'double']) for (const [id, model] of Object.entries(all).filter(([, m]) => !m.nodes.some((n) => n.left || n.shape))) {
     const cut = { ...model, nodes: model.nodes.map((n) => (n.kind === 'gear' && !n.chain ? { ...n, helix, betaDeg: 20 } : n)) };
     const { layout, result, box } = laid(cut);
     const { angles } = trainPhases(cut, layout, result.speeds, 0.9);

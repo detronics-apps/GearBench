@@ -15,6 +15,21 @@
 /** Every dimension of a gear with where it comes from, in mm. `m` is the module of the cutter. */
 export function dimensionRows(geometry, m) {
   const slanted = !!geometry.betaDeg;
+  const { shape } = geometry;
+  // One that is not round has no circles. What it has instead is a narrowest and a widest place.
+  if (shape) return [
+    ['Module', 'm', m],
+    ['Narrowest, from the middle', 'p / (1 + e)', shape.least],
+    ['Widest, from the middle', 'p / (1 − e)', shape.most],
+    ['Tips, at the widest', 'that + m', geometry.ra],
+    ['Roots, at the narrowest', 'that − 1.25m', geometry.rf],
+    ['Sharpest corner, radius', 'p / (1 + e·(n² − 1))', shape.sharpest],
+    ['Addendum', 'h_a = m', geometry.addendum],
+    ['Dedendum', 'h_f = 1.25m', geometry.dedendum],
+    ['Whole depth', 'h = h_a + h_f', geometry.wholeDepth],
+    ['Pitch, along the edge', 'p = π·m', geometry.circularPitch],
+    ['Tooth thickness', 's, along the edge', geometry.toothThickness],
+  ].map(([name, from, value]) => ({ name, from, value }));
   return [
     ['Module', slanted ? 'of the cutter, m' : 'm', m],
     ['Pitch diameter', slanted ? 'd = m·z / cos β' : 'd = m·z', geometry.d],

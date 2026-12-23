@@ -10,7 +10,7 @@
  */
 
 import { gcd } from './format.js';
-import { nodeById, stepsFromInput, missesTeeth } from './train.js';
+import { nodeById, stepsFromInput, missesTeeth, isShaped } from './train.js';
 
 const TAU = Math.PI * 2;
 
@@ -37,7 +37,7 @@ export function partnersOf(model, id) {
   const node = nodeById(model, id);
   const meshes = (n) => n.link === 'mesh' || n.link === 'internal';
   // Teeth that are not there meet nothing.
-  if (node?.kind !== 'gear' || missesTeeth(node)) return [];
+  if (node?.kind !== 'gear' || missesTeeth(node) || isShaped(node)) return [];
   return model.nodes.filter((n) => n.kind === 'gear' && !missesTeeth(n) && ((n.parent === id && meshes(n)) || (node.parent === n.id && meshes(node))))
     .map((n) => ({ id: n.id, z: n.z, ring: (n.parent === id ? n : node).link === 'internal' ? (n.parent === id ? n.id : id) : null }));
 }

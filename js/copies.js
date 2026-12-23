@@ -12,16 +12,15 @@
  */
 
 import {
-  nodeById, childrenOf, subtree, shaftIdOf, removeNode, setGroup, setBelt, setChain, settleChains, isWheel, geometryOf, gearSpec, SHARED,
+  nodeById, childrenOf, subtree, shaftIdOf, removeNode, setGroup, setBelt, setChain, settleChains, isWheel, geometryOf, meshApart, SHARED,
 } from './train.js';
-import { centreDistance } from './gearmath.js';
 import { MEMBERS } from './stages.js';
 import { MAX_FEATURES } from './holes.js';
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
 /** What is the same in all of them, besides the teeth that whatever meshes with them has too. */
-const PART = ['z', 'x', 'left', 'gone', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside', 'ringHoles'];
+const PART = ['z', 'shape', 'x', 'left', 'gone', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside', 'ringHoles'];
 /** What of the shaft decides the hole in the gear. */
 const HOLE = ['d', 'hex'];
 
@@ -212,7 +211,7 @@ export const canRepeat = (model, id) => {
 export function roomAround(model, id) {
   const node = nodeById(model, id);
   const parent = nodeById(model, node.parent);
-  const far = centreDistance({ m: gearSpec(model, parent).m, z1: parent.z, z2: node.z });
+  const far = meshApart(model, parent, node);
   const wide = Math.max(...subtree(model, id).filter((n) => n.kind === 'gear' && shaftIdOf(model, n.id) === shaftIdOf(model, id)).map((n) => { const g = geometryOf(model, n); return g.reach ?? g.ra; }));
   return wide >= far ? 1 : Math.max(1, Math.floor(Math.PI / Math.asin(wide / far) + 1e-9));
 }

@@ -224,7 +224,8 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, features = [
   const hole = bore && farthest(bore) < root * 0.98 ? tidy(bore) : null;
   // The hollow for the arm of a servo goes in from one side, and stops.
   const pocket = hole && bore.pocket && bore.pocket.depth < width - 0.2 && farthest(bore.pocket.loop) < root * 0.98 && nearest(bore.pocket.loop) > farthest(hole) + 0.05 ? { ...bore.pocket, loop: tidy(bore.pocket.loop) } : null;
-  if (features.length || pocket) return sided(skin, { ends, under, root, hole, pocket, width, features, fine }, geometry);
+  // The side of a tooth can lean over so far on a shape that is not round that it hides a bit of the foot from the middle.
+  if (features.length || pocket || geometry.shape) return sided(skin, { ends, under, root, hole, pocket, width, features, fine }, geometry);
   const middle = hole ? (root + farthest(hole)) / 2 : root * 0.6;
   for (const [layer, up] of ends) {
     const round = under(layer, middle);
@@ -254,12 +255,14 @@ function sided(skin, { ends, under, root, hole, pocket = null, width, features, 
   const rounds = good.map((f) => ({ ...f, loops: spotsOf(f).map((p) => circleLoop(f.d / 2, sides, p.x, p.y)) }));
   for (const [layer, up] of ends) {
     const z = layer[0][2];
-    const round = under(layer, root * 0.995);
-    skin.strip(layer, round, up);
-    skin.zip(round, lift(rim, z), up);
+    if (!geometry.shape) {
+      const round = under(layer, root * 0.995);
+      skin.strip(layer, round, up);
+      skin.zip(round, lift(rim, z), up);
+    }
     const here = rounds.filter((f) => f.kind === 'hole' || (f.side === 'bottom') === up);
     const middle = pocket && (pocket.side === 'bottom') === up ? pocket.loop : hole;
-    skin.face(lift(rim, z), [...(middle ? [middle] : []), ...here.flatMap((f) => f.loops)].map((loop) => lift(loop, z)), up);
+    skin.face(geometry.shape ? layer : lift(rim, z), [...(middle ? [middle] : []), ...here.flatMap((f) => f.loops)].map((loop) => lift(loop, z)), up);
     if (pocket && middle === pocket.loop) {
       const floor = up ? z - pocket.depth : z + pocket.depth;
       skin.wall(lift(pocket.loop, Math.min(z, floor)), lift(pocket.loop, Math.max(z, floor)), true);

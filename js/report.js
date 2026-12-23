@@ -11,7 +11,7 @@
  *   { kind: 'draw', what, id }        gears, box, solid, gear, shaft or forces
  */
 
-import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, TOOTH_CUTS } from './train.js';
+import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, isShaped, TOOTH_CUTS } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { partById, partName, outputBody } from './stages.js';
 import { gearPart, rackPart, shaftPart } from './assembly.js';
@@ -21,6 +21,7 @@ import { resolveBore } from './bore.js';
 import { labelOf, gramsOf, stockOf } from './holes.js';
 import { materialOf, factorsOf } from './strength.js';
 import { dimensionRows, grooveOf } from './gearmath.js';
+import { SHAPES } from './oval.js';
 import { stepRows } from './shaft.js';
 import { barOf } from './parts.js';
 import { howOften } from './upkeep.js';
@@ -155,6 +156,7 @@ function gearBlocks(work, sheet) {
     ['Teeth', `${g.z}${g.rows ? `, in ${g.rows.length} rows` : ''}`], ['For belt', BELTS[node.belt]?.label], ['Pitch diameter', `${mm(g.d)} mm`], ['Over the teeth', `${mm(g.da)} mm`], ['Width, with flanges', `${mm(width)} mm`],
   ] : [
     ['Teeth', `${g.z}${g.internal ? ', on the inside' : ''}${g.cut ? `, of which only ${g.cut.left} ${g.cut.left > 1 ? 'are' : 'is'} there${node?.gone ? `: ${teethText(g.cut.teeth)}, counted anticlockwise` : g.cut.left > 1 ? ', side by side' : ''}` : ''}`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
+    g.shape ? ['Shape', `${SHAPES[g.shape.n].toLowerCase()}, ${mm(g.shape.least)} mm from its middle at the narrowest and ${mm(g.shape.most)} mm at the widest`] : null,
     ['Teeth are', g.betaDeg ? `${cut}, ${fmtNum(g.betaDeg, 4)}°${g.helix === 'helical' ? `, ${hand > 0 ? 'right' : 'left'}-hand` : ''}` : 'straight'],
     g.xn ? ['Profile shift', fmtNum(g.xn, 3)] : null,
     groove ? ['Groove between the halves', `${mm(groove.width)} mm, ${groove.shape === 'vee' ? 'V-shaped' : 'square'}`] : null,
@@ -186,6 +188,7 @@ function gearBlocks(work, sheet) {
     ]),
     model.nodes.length > 1 || member ? head('In the gearbox') : null,
     model.nodes.length > 1 || member ? grid([['name', 'Gear'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ...(rows.some((r) => r.use !== '—') ? [['push', 'Push on the teeth, N', 1], ['use', 'Of what it takes', 1]] : [])], rows) : null,
+    g.shape && model.nodes.length > 1 ? text('What turns with a gear that is not round goes faster and slower on every turn. The speeds and torques here are the average, and the push on the teeth is the hardest there is in a turn.') : null,
     near.length ? grid([['name', `${partName(model, sheet.ids[0])} turns with`], ['z', 'Teeth', 1], ['a', 'Shafts apart, mm', 1]], near) : null,
     wheel || g.disc ? null : head('Every dimension, in mm'),
     wheel || g.disc ? null : { ...facts(dimensionRows(g, g.mn).map((row) => [row.name, fmtNum(row.value, 5), row.from])), small: true },
@@ -391,6 +394,7 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
     above.length ? `Slide ${list(above.map((r) => r.name))} into the ${up}, teeth to where the gear will be. ${above.length > 1 ? 'They go' : 'It goes'} on together with it.` : null,
     box.racks.length > above.length ? `${later.length ? `Slide ${list(later.map((r) => r.name))} in${through}, teeth to the gear, and turn` : 'Turn'} the input until ${box.racks.length > 1 ? 'all the racks are' : `${box.racks[0].name} is`} half-way.${box.racks.length > 1 ? ' If one is further along than the others, take it out of the teeth and put it back one tooth over.' : ''}${servo ? ' The servo has to be in the middle of its travel then.' : stroke ? ' Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.' : ''}` : null,
     way ? lineUp(model, way) : null,
+    model.nodes.some(isShaped) ? 'Put the gears that are not round together so that the widest place of one is against the narrowest place of the next, as in the first drawing. One tooth off and they jam.' : null,
     slots.length ? `Slide ${list(slots.map((s) => s.name))} along until the chain or belt gives a little when you press on it, and no more. Then do up the nuts.` : null,
     oil?.fill && !pours ? `It needs oil once it is shut and standing up: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep. Drill a hole with a plug at the top to pour it in. This design has none.` : oil?.fill ? `Pour in the oil: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep.` : oil ? `Put ${oil.viscosity ? 'oil' : 'grease'} on all the teeth.` : null,
     onLid.length && !flipped ? `The ${it} goes on the lid, with ${list(onLid.map((s) => s.name))} on its ${on}. Turn one of the other shafts a little while you lower the lid, until the teeth drop in between each other.` : null,

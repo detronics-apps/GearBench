@@ -20,6 +20,7 @@
 
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
+import { curveOf } from '../oval.js';
 import { geometryOf, planetarySpec, chainEnds, nodeById } from '../train.js';
 import { partById, ringMount } from '../stages.js';
 import { gearGeometry } from '../gearmath.js';
@@ -44,7 +45,7 @@ const wayAt = (phases, body) => phases.ways?.[String(body ?? '').split('.')[0]] 
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, geometry.shape?.n, geometry.shape?.by, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -56,6 +57,9 @@ export function outlineFor(geometry, steps = 10) {
   }
   return value;
 }
+
+/** The line it rolls along: a circle, unless it has another shape. */
+const rolling = ({ shape, r }, look) => (shape ? svg('path', { d: toPath(curveOf(shape)), ...look }) : svg('circle', { r, ...look }));
 
 /** Tooth 0 by itself, down to the bottom of the gap, to be painted over the gear. */
 function toothPath(geometry, steps) {
@@ -173,8 +177,8 @@ export function gearGroup(geometry, {
   }
 
   if (showPitch) {
-    group.appendChild(svg('circle', {
-      r: geometry.r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': strokeWidth * 0.9,
+    group.appendChild(rolling(geometry, {
+      fill: 'none', stroke: 'var(--accent)', 'stroke-width': strokeWidth * 0.9,
       'stroke-dasharray': `${(geometry.m * 1.6).toFixed(2)} ${(geometry.m * 1.1).toFixed(2)}`,
     }));
   }
@@ -182,7 +186,8 @@ export function gearGroup(geometry, {
   // One tooth marked. Without it a spinning 60-tooth gear looks entirely still.
   if (showMark) {
     const from = Math.min(geometry.rf, geometry.ra);
-    const to = Math.max(geometry.rf, geometry.ra);
+    // Of a shape that is not round this is the narrowest place.
+    const to = geometry.shape ? geometry.shape.least : Math.max(geometry.rf, geometry.ra);
     group.appendChild(svg('path', {
       d: `M ${from.toFixed(3)} 0 L ${to.toFixed(3)} 0`,
       stroke: 'var(--accent-strong)', 'stroke-width': strokeWidth * 1.8, 'stroke-linecap': 'round',
@@ -360,12 +365,12 @@ export function renderSingleGear(geometry, {
   }));
 
   if (showCircles) {
-    const ring = (r, colour, dashed) => svg('circle', {
-      r, fill: 'none', stroke: colour, 'stroke-width': 1 / scale,
+    const ring = (r, colour, dashed) => rolling({ ...geometry, r }, {
+      fill: 'none', stroke: colour, 'stroke-width': 1 / scale,
       'stroke-dasharray': dashed ? `${(4 / scale).toFixed(3)} ${(3 / scale).toFixed(3)}` : null,
     });
     scene.appendChild(ring(geometry.r, 'var(--accent-strong)', true));
-    scene.appendChild(ring(geometry.rb, 'var(--warn)', true));
+    if (!geometry.shape) scene.appendChild(ring(geometry.rb, 'var(--warn)', true));
   }
   root.appendChild(scene);
 

@@ -51,6 +51,12 @@ export const FINDS = [
     earn: ({ model }) => touching(model).some((n) => gcd(n.z, nodeById(model, n.parent).z) === 1),
   },
   {
+    id: 'uneven', name: 'Left the circle behind', group: 'What gears really do',
+    what: 'The shafts stay where they are, because the wide place of one always meets the narrow place of the other. What it turns goes faster and slower on every turn, and that is just what a pump for oil or a machine with a quick way back needs.',
+    hint: 'Who says that a gear has to be round?',
+    earn: ({ model }) => model.nodes.some((n) => n.shape),
+  },
+  {
     id: 'undercut', name: 'Went below seventeen', group: 'What gears really do',
     what: 'With this few teeth the cutter digs into the foot of each one, right where it bends. Profile shift pulls the cutter back out, and then even eleven teeth will do.',
     hint: 'How few teeth can a gear have before something goes wrong?',

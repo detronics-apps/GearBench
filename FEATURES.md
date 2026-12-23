@@ -128,6 +128,13 @@ carry a load for a living still needs ISO 6336.
 **Show it:** Planetary set → Planets fitted → 8.
 **For the skill:** a message about something on the screen should say where that is, and take you there.
 
+### Gears that are not round            (v2.15.0, 2026-12-23)
+**What it does:** off centre, oval, three-sided or square gears, and what they mesh with gets a shape that fits. The next gear goes faster and slower on every turn while the shafts stay where they are.
+**Why it is there:** "different shape gears for example the type of gears in these images, like elliptical gears or square gears."
+**How it was decided:** one family of curves does all of it: r = p / (1 + e·cos(n·angle)). It fits itself for any number of sides, and any other number of sides with as many teeth on each. So there is one choice, the shape, and one slider, and everything that meshes follows. Teeth stay whole: on the first gear a tooth more is a tooth more on every side, on the others it is a side more. An ellipse round its middle is not offered, because it fits nothing.
+**What it says out loud:** corners that are too sharp, teeth that push mostly sideways, a speed at which it shakes, and what cannot go with it (ring, rack, belt, chain).
+**Show it:** Start from → Oval gears. Then Advanced → pick the middle one → Shape → Square.
+
 ### Servos            (v2.14.0, 2026-12-23)
 **What it does:** a servo on the wall instead of a motor, with its arm in a hollow in the first gear. Everything behind it goes there and back.
 **Why it is there:** "add different servos. As motors, of the servo head mounting to a gear. As this can also do the back and forth movement that we want for a rack gear."

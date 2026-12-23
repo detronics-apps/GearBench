@@ -17,9 +17,10 @@
  * profile generator.
  */
 
-import { nodeById, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf, bringsBack } from './train.js';
+import { nodeById, geometryOf, isShaped, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf, bringsBack } from './train.js';
 import { movesOf, standing } from './halves.js';
 import { racksOf, strokeOf, shuttle, rackShift } from './rack.js';
+import { fits, ovalAngle } from './oval.js';
 
 const TAU = Math.PI * 2;
 
@@ -122,8 +123,28 @@ export function trainPhases(model, layout, speeds, seconds = 0) {
   return phases;
 }
 
-/** Every angle at time `t`, as if no gear missed any teeth. */
+/**
+ * Every angle at time `t`, as if no gear missed any teeth.
+ *
+ * With a gear that is not round only one shaft can turn evenly, and that is the one something
+ * drives. Everything follows from the first gear, so if it is another one this looks for how
+ * far the first gear is when the driven one is where it should be by now.
+ */
 export function anglesAt(model, layout, speeds, t) {
+  const drive = Object.keys(model.drives ?? {}).find((id) => Math.abs(speeds?.[id] ?? 0) > 1e-9);
+  if (!drive || !model.nodes.some(isShaped)) return followed(model, layout, speeds, t);
+  const rate = rpmToRadPerSecond(speeds[drive]);
+  const behind = (at) => followed(model, layout, speeds, at).angles[drive];
+  const target = behind(0) + rate * t;
+  // One whole turn either way is more than enough: they are never further than one bump apart.
+  let [low, high] = [t - TAU / Math.abs(rate), t + TAU / Math.abs(rate)];
+  if (Math.abs(behind(t) - target) < 1e-9) return followed(model, layout, speeds, t);
+  for (let i = 0; i < 36; i += 1) { const at = (low + high) / 2; if ((behind(at) - target) * rate < 0) low = at; else high = at; }
+  return followed(model, layout, speeds, (low + high) / 2);
+}
+
+/** The same with the first gear turning evenly. */
+function followed(model, layout, speeds, t) {
   const angles = {};
   const planets = {};
   const orbits = {};
@@ -196,12 +217,32 @@ export function anglesAt(model, layout, speeds, t) {
       const [front, rear] = chainEnds(model, node);
       angles[node.id] = beltAngle(front.z, rear.z, parentAngle);
     } else {
-      angles[node.id] = meshAngle(parent.z, node.z, theta, parentAngle);
+      const [a, b] = [parent, node].map((n) => (isShaped(n) ? geometryOf(model, n).shape : null));
+      angles[node.id] = fits(a, b) ? ovalAngle(a, b, theta, parentAngle) : meshAngle(parent.z, node.z, theta, parentAngle);
     }
   }
   for (const node of pending) angles[node.id] = angles[node.id] ?? 0;
 
   return { angles, planets, orbits };
+}
+
+/**
+ * How the speed of every part goes up and down while the input turns once, or null if everything is round.
+ *
+ * ponytail: one turn of the input, in steps. With two sets of shapes one behind the other the pattern can take
+ * longer than that to come back, and then the most and the least may be a little off.
+ *
+ * @returns {null|Record<string, {low:number, high:number, curve:number[]}>} rpm
+ */
+export function speedsOver(model, layout, speeds, steps = 180) {
+  const drive = Object.keys(model.drives ?? {}).find((id) => Math.abs(speeds?.[id] ?? 0) > 1e-9);
+  if (!drive || !model.nodes.some(isShaped)) return null;
+  const turn = 60 / Math.abs(speeds[drive]);
+  const poses = Array.from({ length: steps + 2 }, (_, i) => anglesAt(model, layout, speeds, ((i - 0.5) * turn) / steps).angles);
+  return Object.fromEntries(Object.keys(poses[0]).map((id) => {
+    const curve = poses.slice(1).map((pose, i) => ((pose[id] - poses[i][id]) / TAU) * steps / turn * 60);
+    return [id, { low: Math.min(...curve.map(Math.abs)), high: Math.max(...curve.map(Math.abs)), curve }];
+  }));
 }
 
 const memberOf = (node) =>

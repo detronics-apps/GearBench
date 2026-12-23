@@ -19,7 +19,7 @@
 
 import {
   nodeById, geometryOf, gearSpec, planetarySpec, widthOf, rowsOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, MODEL_VERSION,
 } from './train.js';
 import { MEMBERS, ringMount, partById, partName, sidesOf, throughOf, torquesOf, buildOf, discGeometry, carrierProblems, sideProblems as setProblems, setStrength, setFix } from './stages.js';
 import { layoutTrain } from './layout.js';
@@ -1157,7 +1157,7 @@ export function gearSettings(model, nodeId, result = null) {
     features: node.features ?? [],
     width: widthOf(model, node), material: materialIdOf(model, node),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
-    ...(missesTeeth(node) ? { left: node.left, gone: node.gone, from: node.from } : {}),
+    ...(missesTeeth(node) ? { left: node.left, gone: node.gone, from: node.from } : {}), ...(isShaped(node) ? { shape: node.shape } : {}),
   };
 }
 
@@ -1197,7 +1197,7 @@ export function soloTrain(g) {
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
       fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor, play: g.borePlay },
-      features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}),
+      features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}), ...(g.shape ? { shape: g.shape } : {}),
     }],
     drives: {}, grounds: [], inputTorque: 0,
     shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none', ...(g.boreCut ? { hex: 'cut' } : {}) } },
