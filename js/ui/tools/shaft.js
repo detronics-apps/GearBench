@@ -18,13 +18,14 @@ import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
-import { FILE, shaftSizeFields } from './train.js';
+import { FILE, shaftSizeFields, runsInFields } from './train.js';
 import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
 import { partLabel, partKey, partNote, PART_NAME } from '../../shaft.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
+import { bushProblems, BUSH } from '../../loads.js';
 import { showBig, pickViews } from '../../views.js';
 import { factorsOf } from '../../strength.js';
 import { BORE_TYPES } from '../../bore.js';
@@ -36,7 +37,7 @@ export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft',
 
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 const STEP_NAME = {
-  end: 'End that sticks out', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat',
+  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat',
 };
 
 export function render(ctx) {
@@ -122,7 +123,11 @@ export function render(ctx) {
       note: `of what steel takes, at the ${STEP_NAME[duty.worst.step.kind].toLowerCase()}`,
       info: `Bending and twisting together, against ${fmtNum(limit, 4)} MPa. That is low for steel on purpose: a shaft bends the other way every half turn, and a key slot is where a crack starts.`,
     }),
-    stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
+    duty.rub ? stat('Bushes work at', `${Math.round(duty.rub.use * 100)}%`, {
+      level: 'advanced',
+      note: 'of what oily bronze takes',
+      info: `Whichever is worst: how hard the shaft presses (up to ${BUSH.p} MPa), how fast it rubs (up to ${BUSH.v} m/s), or the two together (${BUSH.pv}), which is what makes it hot. A bush has no date it fails on. It slowly wears oval.`,
+    }) : stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
       level: 'advanced',
       note: duty.hours === Infinity ? 'nothing is loading them yet' : 'nine out of ten reach this',
       info: 'How long until the first pits in the balls or rings, from the load and the speed alone. Dirt and dry grease end most bearings long before that.',
@@ -135,6 +140,7 @@ export function render(ctx) {
     ...design.problems,
     ...box.problems.filter((p) => !design.problems.includes(p) && p.text.includes(shaft.name)),
   ];
+  problems.push(...bushProblems(shaft, duty));
   if (use > 1) {
     problems.push({
       level: 'warn',
@@ -178,10 +184,10 @@ export function render(ctx) {
     { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
     { value: 'none', label: 'Nothing' },
   ], shaft.settings.hold || design.parts.find((p) => ['collar', 'ring'].includes(p.kind))?.kind || 'none', (hold) => patch({ hold }));
-  const fixedField = () => (shaft.bearings.length > 1 ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
+  const fixedField = () => (shaft.bearings.length > 1 && !shaft.still ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
     info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
   }) : null);
-  const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: fixedField }[picked?.kind];
+  const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: () => [...runsInFields(shaft, patch), fixedField()], nut: () => runsInFields(shaft, patch) }[picked?.kind];
   const loose = ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
     label: `Take off the ${PART_NAME[picked.kind].toLowerCase()}`,
     run: () => { patch(picked.kind === 'stop' ? { stop: 'none' } : { hold: 'none' }); },
@@ -219,7 +225,7 @@ export function render(ctx) {
           push && atLeast('advanced') ? [picked.kind === 'bearing' ? `Pushes back (F${push.n})` : 'Pushes the shaft', `${fmtNum(Math.hypot(push.f, push.across ?? 0), 3)} N`] : null,
         ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
       ]) : el('p', { class: 'muted', text: 'Click a number in the drawing, or a row here, to see what it is.' }),
-      atLeast('advanced') && ownField ? ownField() : null,
+      ...(atLeast('advanced') && ownField ? [ownField()].flat() : []),
       loose ? buttonRow([button(loose.label, loose.run, { small: true, key: 'on-loose' })]) : null,
       table([{ key: 'n', label: '#', num: true }, { key: 'what', label: 'From the top of the box down' }],
         design.parts.map((part) => ({ n: part.n, what: partLabel(part), key: partKey(part) })), {
@@ -245,12 +251,12 @@ export function render(ctx) {
         min: 0, max: 100000, step: 10, unit: 'rpm', key: 'own-rpm',
       }) : null,
       ...shaftSizeFields(shaft, patch),
-      chipField('Comes out at the', [
+      shaft.still ? null : chipField('Comes out at the', [
         { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, { value: 'none', label: 'Neither' },
       ], shaft.exit, (exit) => patch({ exit })),
-      held.length ? chipField('Gears are held by', Object.values(BORE_TYPES).map((t) => ({ value: t.id, label: t.label, title: t.hint })),
+      held.length && !shaft.still ? chipField('Gears are held by', Object.values(BORE_TYPES).map((t) => ({ value: t.id, label: t.label, title: t.hint })),
         fixing, fixAll, { info: 'What makes the gears turn with the shaft. All the gears on one shaft should be fixed the same way, because they slide on over each other’s seats.' }) : null,
-      held.length ? el('p', { class: 'field__hint', text: fixing ? BORE_TYPES[fixing].hint : 'These gears are fixed in different ways.' }) : null,
+      held.length && !shaft.still ? el('p', { class: 'field__hint', text: fixing ? BORE_TYPES[fixing].hint : 'These gears are fixed in different ways.' }) : null,
     ], { key: 'shaft', group: 'shaft' }),
 
     section('Stops, collars and ends', [
@@ -301,7 +307,7 @@ export function render(ctx) {
       duty.bearings.length ? table([
         { key: 'side', label: 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
-        side: `${b.side === 'top' ? 'Top' : 'Bottom'}, ${b.fixed ? 'held' : 'free to slide'}`, load: fmtNum(b.radial, 3), life: b.hours === Infinity ? '—' : fmtHours(b.hours),
+        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${shaft.bearing.kind === 'slot' ? ', clamped' : b.fixed ? ', held' : ', free to slide'}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
       }))) : el('p', { class: 'field__hint', text: 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
@@ -360,7 +366,7 @@ export function render(ctx) {
           { label: 'Collar', note: 'Slides on, held by a grub screw.', run: () => patch({ hold: 'collar' }) },
         ]),
         ...(design.stop === 'none' ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
-        ...(fixed || !held.length ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
+        ...(fixed || !held.length || shaft.still ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
       ],
       remove: !picked || shown.main === 'box' ? null : loose || (!picked.id ? null : removable ? { label: removeLabel, run: removeOne }
         : fixed && fixing ? { label: `Remove the ${BORE_TYPES[fixing].label.toLowerCase()}`, run: () => fixAll('plain') } : null),
@@ -421,7 +427,28 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
       formula: 'bearing seat < gear seat < end stop\n\nlength = all the steps added up',
       worked: [...chain, `${''.padEnd(29)}${mm(design.length).padStart(6)} mm`].join('\n'),
     },
+    shaft.still ? {
+      level: 'simple',
+      title: 'Why this shaft stands still',
+      plain: [
+        'A chain or belt has to be tightened when it goes on, and again when it has stretched. So the holes for this shaft are slots, and a nut on each end clamps it where you want it.',
+        'A clamped shaft cannot turn. That is why the wheel turns on the shaft instead, on a brass bush pressed into its middle.',
+      ],
+      formula: 'slot = how far it can move + thickness of the thread',
+      worked: `This one moves ${mm(shaft.slot.travel)} mm, so the slot is ${mm(shaft.slot.travel + shaft.slot.width)} × ${mm(shaft.slot.width)} mm in each wall.`,
+    } : null,
     {
+      level: 'advanced',
+      title: 'Ball bearing or brass bush',
+      plain: [
+        'Balls roll, so they hardly resist and hardly wear, and they hold a push along the shaft as well. They need a big round hole, a clean box, and they cost more.',
+        'A bush is a plain ring that the shaft slides round in, on a film of oil. It is small, quiet, cheap, and does not mind knocks or dirt much. But sliding makes heat, so a bush is for slow or light work, and for things that only move now and then.',
+      ],
+      formula: 'squeeze p = load / (shaft Ø × length of the bush)\nrubbing speed v = π × Ø × rpm / 60 000\nheat goes with p × v',
+      worked: duty.rub ? `Here: p = ${fmtNum(duty.rub.p, 3)} MPa (up to ${BUSH.p})\nv = ${fmtNum(duty.rub.v, 3)} m/s (up to ${BUSH.v})\np × v = ${fmtNum(duty.rub.pv, 3)} (up to ${BUSH.pv})\n\nIt works at ${Math.round(duty.rub.use * 100)}% of what it can take.`
+        : 'This shaft runs in ball bearings. Choose Brass bushes under Runs in, and the sum for them appears here.',
+    },
+    shaft.still ? null : {
       level: 'simple',
       title: 'Why one bearing is held and the other is left free',
       plain: [
@@ -452,7 +479,8 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
       ],
       formula: 'σ = 32·√(M² + ¾·T²) / (π·d³)\n\nL₁₀ = (C / P)³ million turns',
       worked: [
-        ...duty.bearings.map((b) => `${b.side.padEnd(7)} ${fmtNum(b.radial, 4)} N, rated ${fmtNum(shaft.bearing.C, 4)} N → ${b.hours === Infinity ? 'no load' : fmtHours(b.hours)}`),
+        ...duty.bearings.map((b) => `${b.side.padEnd(7)} ${fmtNum(b.radial, 4)} N${b.hours === null ? '' : `, rated ${fmtNum(shaft.bearing.C, 4)} N → ${b.hours === Infinity ? 'no load' : fmtHours(b.hours)}`}`),
+        ...(duty.rub ? [`Bush: ${fmtNum(duty.rub.p, 3)} MPa of ${BUSH.p}, ${fmtNum(duty.rub.v, 3)} m/s of ${BUSH.v}, together ${fmtNum(duty.rub.pv, 3)} of ${BUSH.pv}`] : []),
         '',
         `Worst place: ${STEP_NAME[worst.step.kind].toLowerCase()}, Ø${mm(worst.d)}`,
         `M = ${fmtNum(statics.momentAt(worst.z), 3)} N·m, T = ${fmtNum(shaft.torque ?? 0, 3)} N·m → σ = ${fmtNum(worst.stress, 3)} MPa of ${fmtNum(limit, 4)}`,

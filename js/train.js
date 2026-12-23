@@ -889,7 +889,7 @@ export function scaleTrain(model, factor) {
     scale(node, ['m', 'width', 'distance', 'push']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
   }
-  for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW']);
+  for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW', 'travel']);
   return next;
 }
 
@@ -934,7 +934,8 @@ export function toggleGround(model, bodyId) {
 
 /** Which sides of the box a shaft can come out of, and how heavy its bearings are. */
 export const SHAFT_EXITS = ['none', 'top', 'bottom', 'both'];
-export const BEARING_SERIES = ['light', 'standard', 'heavy', 'none'];
+/** What a shaft runs in: a ball bearing by weight, a plain bush, a slotted hole (tensioners only), or nothing. */
+export const BEARING_SERIES = ['light', 'standard', 'heavy', 'bush', 'slot', 'none'];
 /** How a shaft is made and what holds things on it. Left out, js/shaft.js decides. */
 const SHAFT_CHOICES = {
   ends: ['straight'],                  // no step down for the bearings
@@ -1057,7 +1058,7 @@ export function migrateTrain(incoming) {
       ...(SHAFT_EXITS.includes(raw.exit) ? { exit: raw.exit } : {}),
       ...(BEARING_SERIES.includes(raw.bearing) ? { bearing: raw.bearing } : {}),
       ...Object.fromEntries(Object.entries(SHAFT_CHOICES).filter(([key, allowed]) => allowed.includes(raw[key])).map(([key]) => [key, raw[key]])),
-      ...Object.fromEntries(['tail', 'stopD', 'stopW'].filter((key) => positive(raw[key])).map((key) => [key, positive(raw[key])])),
+      ...Object.fromEntries(['tail', 'stopD', 'stopW', 'travel'].filter((key) => positive(raw[key])).map((key) => [key, positive(raw[key])])),
     };
   }
 

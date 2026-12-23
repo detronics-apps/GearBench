@@ -41,6 +41,7 @@
   --solid-shaft: #c4cad0;
   --solid-bearing: #8f9ba7;
   --solid-dark: #56616d;
+  --solid-bush: #c9a45c;
   --solid-box: #7fabc7;
 
   --shadow-sm: 0 1px 2px rgb(31 45 61 / 8%);
@@ -95,6 +96,7 @@
     --solid-shaft: #b3bcc6;
     --solid-bearing: #8393a3;
     --solid-dark: #62717f;
+    --solid-bush: #b8954f;
     --solid-box: #9cc4dc;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
@@ -132,6 +134,7 @@
   --solid-shaft: #b3bcc6;
   --solid-bearing: #8393a3;
   --solid-dark: #62717f;
+  --solid-bush: #b8954f;
   --solid-box: #9cc4dc;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);

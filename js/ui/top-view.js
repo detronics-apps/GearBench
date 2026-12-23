@@ -15,20 +15,26 @@ import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
 import { handOf, chainEnds } from '../train.js';
 import { DEG, grooveOf } from '../gearmath.js';
+import { nutOutline } from '../shaft.js';
 
-const STUB = 24;          // how far a shaft is drawn sticking out, px
+const MARK = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
+
+const nutsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === 'nut');
 
 export function buildTopView(model, layout, box, {
   selectedShaft = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
 } = {}) {
   // A bearing can be wider than the box is long. That is a problem, and it is
   // reported; the drawing still has to show it.
-  const reach = box.shafts.map((s) => (s.bearing && !bare ? s.bearing.D / 2 : 0));
+  const reach = box.shafts.map((s) => (s.bearing && !bare ? (nutsOn(s)[0]?.D ?? s.bearing.D) / 2 : 0));
   const x0 = Math.min(box.outer.x0, ...box.shafts.map((s, i) => s.x - reach[i]));
   const x1 = Math.max(box.outer.x1, ...box.shafts.map((s, i) => s.x + reach[i]));
-  const inside = { w: width - EDGE * 2, h: height - (STUB + EDGE) * 2 };
-  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, 9);
+  const inside = { w: width - EDGE * 2, h: height - (MARK + EDGE) * 2 };
+  // A nut is drawn at its real size, and may need more room than the stub of a shaft.
+  const proud = Math.max(0, ...box.shafts.flatMap(nutsOn).map((p) => p.z1 - p.z0));
+  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, proud ? (height - EDGE * 2) / (box.size.width + proud * 2) : Infinity, 9);
+  const STUB = Math.max(MARK, proud * scale);
   const W = (x1 - x0) * scale + EDGE * 2;
   const bar = small ? 0 : 26;
   const H = box.size.width * scale + (STUB + EDGE) * 2 + bar;
@@ -52,15 +58,24 @@ export function buildTopView(model, layout, box, {
     const out = (side) => shaft.exit === side || shaft.exit === 'both';
     const half = Math.max(1.5, (shaft.d * scale) / 2);
     const x = px(shaft.x);
-    const y0 = pz(shaft.z0) - (out('top') ? STUB : 0);
-    const y1 = pz(shaft.z1) + (out('bottom') ? STUB : 0);
+    const y0 = shaft.still ? pz(shaft.design.z0) : pz(shaft.z0) - (out('top') ? MARK : 0);
+    const y1 = shaft.still ? pz(shaft.design.z1) : pz(shaft.z1) + (out('bottom') ? MARK : 0);
 
     holder.appendChild(svg('rect', {
       x: x - half, y: y0, width: half * 2, height: Math.max(1, y1 - y0), rx: Math.min(2, half),
       fill: selected ? 'var(--accent-soft)' : 'var(--panel-2)',
       stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': selected ? 1.6 : 1,
     }));
-    for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
+    if (!shaft.still) for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
+    for (const part of nutsOn(shaft)) {
+      const [from, way] = part.side === 'top' ? [part.z1, -1] : [part.z0, 1];
+      for (const shape of nutOutline(part.nut)) {
+        holder.appendChild(svg('path', {
+          d: `${shape.map(({ a, r }, i) => `${i ? 'L' : 'M'}${px(shaft.x + r).toFixed(1)} ${pz(from + way * a).toFixed(1)}`).join('')}Z`,
+          fill: 'var(--border-strong)', stroke: selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': 0.8, 'stroke-linejoin': 'round',
+        }));
+      }
+    }
 
     for (const id of shaft.gearIds) {
       const gear = box.gears.find((g) => g.id === id);
@@ -166,7 +181,7 @@ function toothLines(gear, hand, angle, px, pz, cut = null) {
   return d;
 }
 
-/** A ball bearing in section: a crossed box either side of the shaft. */
+/** A ball bearing in section: a crossed box either side of the shaft. A bush is plain brass. */
 function bearingMarks(shaft, bearing, px, pz) {
   const { D, d } = shaft.bearing;
   const y0 = pz(bearing.z0);
@@ -176,8 +191,8 @@ function bearingMarks(shaft, bearing, px, pz) {
     const x1 = px(shaft.x + to);
     return svg('path', {
       class: 'bearing',
-      d: `M ${x0} ${y0} H ${x1} V ${y1} H ${x0} Z M ${x0} ${y0} L ${x1} ${y1} M ${x1} ${y0} L ${x0} ${y1}`,
-      fill: 'var(--panel)', stroke: 'var(--text-dim)', 'stroke-width': 0.8,
+      d: `M ${x0} ${y0} H ${x1} V ${y1} H ${x0} Z${shaft.bearing.kind ? '' : ` M ${x0} ${y0} L ${x1} ${y1} M ${x1} ${y0} L ${x0} ${y1}`}`,
+      fill: shaft.bearing.kind ? 'var(--solid-bush)' : 'var(--panel)', stroke: 'var(--text-dim)', 'stroke-width': 0.8,
     });
   });
 }

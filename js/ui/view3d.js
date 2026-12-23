@@ -72,7 +72,7 @@ function meshOf(part) {
 }
 
 const COLOURS = {
-  gear: '--solid-gear', shaft: '--solid-shaft', bearing: '--solid-bearing', cage: '--solid-dark', collar: '--solid-dark',
+  gear: '--solid-gear', shaft: '--solid-shaft', bearing: '--solid-bearing', cage: '--solid-dark', bush: '--solid-bush', collar: '--solid-dark',
   key: '--accent', ghost: '--solid-gear', chain: '--solid-dark', belt: '--solid-dark', box: '--solid-box',
 };
 /** Seen through, and never in the way of picking what is behind. */

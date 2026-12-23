@@ -61,6 +61,23 @@ const RATINGS = {
   100: [42.3, 63.7, 127],
 };
 
+/**
+ * Plain bushes: hole, then outside × length. Common sizes of oil-soaked bronze
+ * bush; the longer ones carry more. Indicative, like the bearings above.
+ */
+const BUSHES = Object.freeze({
+  3: [6, 4], 4: [8, 4], 5: [9, 5], 6: [10, 6], 8: [12, 8], 10: [16, 8], 12: [18, 10], 15: [21, 12], 17: [23, 14],
+  20: [26, 16], 25: [32, 20], 30: [38, 24], 35: [45, 28], 40: [50, 30], 45: [55, 35], 50: [60, 40], 55: [65, 45],
+  60: [75, 50], 65: [80, 50], 70: [85, 55], 75: [90, 60], 80: [95, 60], 85: [100, 65], 90: [110, 70], 95: [115, 75], 100: [120, 80],
+});
+/** The outside of a bush that turns on a shaft of any size: as thick as the stocked one nearest above it. */
+export function bushOn(d) {
+  const bore = Object.keys(BUSHES).map(Number).find((b) => b >= d - 1e-9) ?? 100;
+  return d + BUSHES[bore][0] - bore;
+}
+/** Threads a nut can be bought for. */
+const THREADS = [2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30, 36, 42, 48, 56, 64, 72, 80, 90, 100];
+
 export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Heavy', none: 'None' };
 
 /**
@@ -69,7 +86,17 @@ export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Hea
  */
 export function bearingFor(shaftD, series = 'standard', step = false) {
   if (series === 'none') return null;
-  const row = [...BEARINGS].reverse().find(([bore]) => bore <= shaftD + (step ? -1e-9 : 1e-9)) || BEARINGS[0];
+  const fits = (size) => size <= shaftD + (step ? -1e-9 : 1e-9);
+  if (series === 'slot') {
+    // The end of the shaft is a bolt: through the wall, with a nut outside it.
+    const d = [...THREADS].reverse().find(fits) ?? THREADS[0];
+    return { series, kind: 'slot', d, D: d + 0.5, B: 0, C: null, exact: d === shaftD };
+  }
+  const row = [...BEARINGS].reverse().find(([bore]) => fits(bore)) || BEARINGS[0];
+  if (series === 'bush') {
+    const [D, B] = BUSHES[row[0]];
+    return { series, kind: 'bush', d: row[0], D, B, C: null, exact: Math.abs(row[0] - shaftD) < 1e-9 };
+  }
   const weight = Math.max(0, BEARING_SERIES.indexOf(series));
   const [D, B] = row[1 + weight];
   return { series, d: row[0], D, B, C: RATINGS[row[0]][weight] * 1000, exact: Math.abs(row[0] - shaftD) < 1e-9 };
@@ -104,8 +131,12 @@ export function shaftsOf(model, result = null) {
   return [...groups].map(([id, gears]) => {
     const setting = model.shafts?.[id] || {};
     const isInput = driven.has(id);
+    // Only a tensioner has any use for a slot, and it is what makes it adjustable.
+    const slots = gears.length === 1 && gears[0].link === 'tension';
+    const series = setting.bearing === 'slot' && !slots ? 'standard' : setting.bearing || (slots ? 'slot' : 'standard');
+    const still = series === 'slot';
     const auto = isInput ? 'bottom' : feeds.has(id) || gears.some((g) => g.link === 'tension') ? 'none' : 'top';
-    const exit = SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
+    const exit = still ? 'none' : SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
     const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
     const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
     const step = setting.ends !== 'straight';
@@ -123,8 +154,11 @@ export function shaftsOf(model, result = null) {
       d,
       suggested,
       dAuto: !setting.d,
-      bearing: bearingFor(d, setting.bearing || 'standard', step),
-      bearingSeries: setting.bearing || 'standard',
+      bearing: bearingFor(d, series, step),
+      bearingSeries: series,
+      slots,
+      // Clamped in its slot, so it stands still and the wheel turns on it.
+      still,
       settings: setting,
     };
   });
@@ -151,6 +185,7 @@ export const shaftOf = (shafts, nodeId) => shafts.find((s) => s.gearIds.includes
  * gear's own.
  */
 export function boreSpecOf(node, shaft) {
+  if (shaft?.still) return { type: 'plain', diameter: bushOn(shaft.d), slotWidth: 0, slotDepth: 0, count: 0, majorDiameter: 0 };
   const fix = node?.fix || {};
   return {
     type: fix.type || 'plain',
@@ -284,7 +319,23 @@ export function gearboxOf(model, layout, result = null) {
     sets.push([gear, ...mates.flat()]);
   }
   const wrapped = box.mode === 'wrap';
-  const hollow = sets.map((set) => grown(spanning(set), clearance));
+  for (const shaft of shafts.filter((s) => s.still)) {
+    const [id] = shaft.gearIds;
+    const loop = Object.values(layout.loops ?? {}).find((l) => l.tensioners[id]);
+    const dir = loop?.tensioners[id].dir ?? { x: 0, y: 1 };
+    shaft.bearing = { ...shaft.bearing, B: wall };
+    // Two teeth of slack is more than a chain or belt stretches before it is worn out.
+    shaft.slot = { dx: dir.x, dy: dir.y, width: shaft.bearing.D, travel: shaft.settings.travel || Math.max(4, Math.round(2 * (loop?.pitch ?? 5))) };
+  }
+  /** A wheel in a slot needs room at both ends of it. */
+  const placesOf = (set) => set.flatMap((g) => {
+    const slot = shaftOf(shafts, g.id)?.slot;
+    return [g, ...(slot ? [-0.5, 0.5] : []).map((k) => {
+      const [dx, dy] = [slot.dx * slot.travel * k, slot.dy * slot.travel * k];
+      return { ...g, x: g.x + dx, y: g.y + dy, x0: g.x0 + dx, x1: g.x1 + dx, y0: g.y0 + dy, y1: g.y1 + dy };
+    })];
+  });
+  const hollow = sets.map((set) => grown(spanning(placesOf(set)), clearance));
   // Where a shaft counts as passing through a room, whatever shape its wall is.
   const spans = wrapped ? hollow : [spanning(hollow)];
   for (const shaft of shafts) {
@@ -292,7 +343,7 @@ export function gearboxOf(model, layout, result = null) {
     Object.assign(shaft, { x, y, spans: spans.filter((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) });
   }
 
-  const circles = sets.map((set, k) => [...set.map(({ x, y, r }) => ({ x, y, r })), ...bridges(model, set), ...bosses(set, hollow[k])]);
+  const circles = sets.map((set, k) => [...placesOf(set).map(({ x, y, r }) => ({ x, y, r })), ...bridges(model, set), ...bosses(set, hollow[k])]);
   const rooms = !wrapped ? spans : hollow.map((room, k) => ({
     ...room, ...grown({ ...spanning(circles[k].map(squareRound)), z0: 0, z1: 0 }, clearance), z0: room.z0, z1: room.z1,
   }));
@@ -451,7 +502,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
   if (deepest && deepest.bearing.B > wall + clearance) {
     problems.push({
       level: 'warn',
-      text: `The bearings on ${deepest.name} are ${mm(deepest.bearing.B)} wide, more than the wall and the gap beside it together, so they would rub on the gear. Use a lighter bearing, a thinner shaft or a thicker wall.`,
+      text: `The bearings on ${deepest.name} are ${mm(deepest.bearing.B)} wide, more than the wall and the gap beside it together, so they would rub on the gear. Use ${deepest.bearing.kind ? '' : 'a lighter bearing, '}a thinner shaft or a thicker wall.`,
     });
   }
 

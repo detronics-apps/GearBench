@@ -58,11 +58,13 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     for (const part of design.parts) {
       if (['gear', 'stop'].includes(part.kind)) continue;
       const label = partLabel(part);
-      const [name, size] = part.kind === 'bearing' ? ['Ball bearing', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.B)} mm`]
+      const [name, size] = part.kind === 'nut' ? [part.nut.wing ? 'Wing nut' : 'Nut', `M${mm(part.d)}, with a washer`]
+        : part.bush || part.kind === 'bush' ? ['Brass bush', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.z1 - part.z0)} mm`]
+        : part.kind === 'bearing' ? ['Ball bearing', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.B)} mm`]
         : part.kind === 'ring' ? [HOLD_LABEL.ring, `for a ${mm(part.d)} mm shaft`]
           : part.kind === 'screw' ? [label, `for a ${mm(design.steps[0].d)} mm end`]
             : [label.split(' ')[0], `${label.split(' ').slice(1).join(' ')} mm`];
-      add(part.kind, name, size, 'Steel', part.kind === 'spacer');
+      add(part.bush ? 'bush' : part.kind, name, size, part.bush || part.kind === 'bush' ? 'Brass or bronze' : 'Steel', part.kind === 'spacer');
     }
     for (const key of design.keys) add('key', 'Key', `${mm(key.width)} × ${mm(key.height)} × ${mm(key.length)} mm`, 'Steel', false, key.count);
   }
@@ -77,7 +79,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
   else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
 
-  const order = ['gear', 'carrier', 'shaft', 'bearing', 'key', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
+  const order = ['gear', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
   return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
     .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
 }

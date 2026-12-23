@@ -26,6 +26,7 @@ import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
 import { boreSpecOf, shaftOf } from '../gearbox.js';
 import { boreOutline } from '../bore.js';
+import { slotOutline } from '../shaft.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -409,6 +410,17 @@ export function buildTrainScene(model, layout, result, {
         ? boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 24 }) : null,
     }));
     stack.appendChild(holder);
+    const shaft = box && shaftOf(box.shafts, node.id);
+    if (shaft?.slot) {
+      // The slot in the wall, and the shaft that is clamped in it. Neither turns.
+      const { dx, dy, travel, width: wide } = shaft.slot;
+      const outline = slotOutline({ z0: -(travel + wide) / 2, z1: (travel + wide) / 2, width: wide })
+        .map(({ x, y }, i) => `${i ? 'L' : 'M'}${px(position.x + x * dx - y * dy).toFixed(2)} ${py(position.y + x * dy + y * dx).toFixed(2)}`);
+      stack.append(
+        svg('path', { d: `${outline.join('')}Z`, fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1.2, 'stroke-dasharray': '4 2', 'pointer-events': 'none' }),
+        svg('circle', { cx: px(position.x), cy: py(position.y), r: (shaft.bearing.d / 2) * scale, fill: 'var(--border-strong)', stroke: 'var(--text-dim)', 'stroke-width': 1, 'pointer-events': 'none' }),
+      );
+    }
 
     parts.push({
       nodeId: node.id,

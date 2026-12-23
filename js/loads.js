@@ -191,7 +191,7 @@ export function beamOf(shaft, loads, plane = 'worst') {
   }
   const fixed = shaft.bearings.length === 1 ? shaft.bearings[0].side : shaft.design.fixed;
   const pushes = [
-    ...statics.bearings.map((b, i) => ({ kind: 'bearing', n: i + 1, side: b.side, held: b.side === fixed, z: b.z, fx: b.fx, fy: b.fy, along: b.side === fixed ? -statics.push || 0 : 0 })),
+    ...statics.bearings.map((b, i) => ({ kind: 'bearing', in: shaft.bearing.kind ?? 'bearing', n: i + 1, side: b.side, held: b.side === fixed, z: b.z, fx: b.fx, fy: b.fy, along: b.side === fixed ? -statics.push || 0 : 0 })),
     ...loads.map((l) => ({ kind: 'gear', id: l.gearId, z: l.z, fx: l.fx, fy: l.fy, along: l.fz || 0 })),
   ].map(({ fx, fy, ...p }) => ({ ...p, f: fx * ux + fy * uy, across: Math.abs(fx * uy - fy * ux) })).sort((a, b) => a.z - b.z);
 
@@ -228,6 +228,40 @@ export function worstStep(design, statics, torque) {
   return all.sort((a, b) => b.stress - a.stress)[0];
 }
 
+/**
+ * What a bush of oil-soaked bronze can take: the squeeze in MPa, the rubbing
+ * speed in m/s, and the two multiplied, which is what makes it hot. Makers'
+ * figures for the usual sort, SAE 841 (2000 psi, 1200 ft/min, PV 50 000).
+ */
+export const BUSH = Object.freeze({ p: 14, v: 6, pv: 1.75 });
+
+/** How hard a bush works: `use` is the worst of the three, as a fraction, and `by` says which. */
+export function bushWork(load, rpm, d, length) {
+  const p = load / (d * length);
+  const v = (Math.PI * d * Math.abs(rpm || 0)) / 60000;
+  const at = { p, v, pv: p * v };
+  const by = Object.keys(BUSH).sort((a, b) => at[b] / BUSH[b] - at[a] / BUSH[a])[0];
+  return { ...at, by, use: at[by] / BUSH[by] };
+}
+
+/** What is wrong with running this shaft in bushes, if anything. */
+export function bushProblems(shaft, { rub, statics }) {
+  if (!rub) return [];
+  const out = [];
+  if (rub.use > 1) {
+    const why = {
+      p: `is squeezed with ${Number(rub.p.toPrecision(3))} MPa and takes ${BUSH.p}`,
+      v: `rubs at ${Number(rub.v.toPrecision(3))} m/s and takes ${BUSH.v}`,
+      pv: 'is pressed too hard for this speed, and would run hot',
+    }[rub.by];
+    out.push({ level: 'warn', text: `The bush on ${shaft.name} ${why}. Use ${shaft.still ? 'a wider wheel' : 'ball bearings'}${rub.by === 'v' ? '' : ' or a thicker shaft'}.` });
+  }
+  if (!shaft.still && statics.axial > 0.05 * Math.max(...statics.bearings.map((b) => b.radial))) {
+    out.push({ level: 'warn', text: `The slanted teeth on ${shaft.name} push it along with ${Number(statics.axial.toPrecision(3))} N, and a plain bush does not hold that. Use ball bearings, or double helical teeth.` });
+  }
+  return out;
+}
+
 /** Everything about one shaft at work: its loads, its bearings' lives, its worst spot. */
 export function shaftDuty(shaft, loads) {
   const statics = shaftStatics(shaft, loads);
@@ -235,11 +269,17 @@ export function shaftDuty(shaft, loads) {
   const bearings = (statics?.bearings ?? []).map((b) => ({
     ...b, fixed: b.side === fixed,
     // Only the one that is held can take a push along the shaft.
-    hours: bearingHours(shaft.bearing.C, b.radial, b.side === fixed ? statics.axial : 0, shaft.rpm ?? 0),
+    // A bush has no such date. It wears a little at a time, and `rub` says how hard.
+    hours: shaft.bearing.C ? bearingHours(shaft.bearing.C, b.radial, b.side === fixed ? statics.axial : 0, shaft.rpm ?? 0) : null,
   }));
+  const wheel = shaft.design.parts.find((p) => p.kind === 'bush');
+  const push = (key) => loads.reduce((sum, l) => sum + l[key], 0);
+  const rub = !statics || shaft.bearing.C ? null
+    : wheel ? bushWork(Math.hypot(push('fx'), push('fy')), shaft.rpm, wheel.d, wheel.z1 - wheel.z0)
+      : bushWork(Math.max(...bearings.map((b) => b.radial)), shaft.rpm, shaft.bearing.d, shaft.bearing.B);
   return {
-    statics, bearings, worst: worstStep(shaft.design, statics, shaft.torque),
-    hours: Math.min(Infinity, ...bearings.map((b) => b.hours)),
+    statics, bearings, rub, worst: worstStep(shaft.design, statics, shaft.torque),
+    hours: Math.min(Infinity, ...bearings.map((b) => b.hours ?? Infinity)),
   };
 }
 

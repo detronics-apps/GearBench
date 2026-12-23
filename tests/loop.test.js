@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRESETS, solveTrain, updateNode, migrateTrain, removeNode, setChain, outputOf, geometryOf, scaleTrain, nodeById } from '../js/train.js';
+import { PRESETS, solveTrain, updateNode, migrateTrain, removeNode, setChain, outputOf, geometryOf, scaleTrain, nodeById, updateShaft, setGroup } from '../js/train.js';
 import { layoutTrain, moveOf, setLock } from '../js/layout.js';
-import { gearboxOf } from '../js/gearbox.js';
-import { shaftLoads } from '../js/loads.js';
+import { gearboxOf, bearingFor } from '../js/gearbox.js';
+import { shaftLoads, shaftDuty, bushProblems } from '../js/loads.js';
+import { upkeepOf } from '../js/upkeep.js';
+import { closed } from './closed.js';
 import { trainPhases } from '../js/phase.js';
 import { partsList } from '../js/parts.js';
 import { assemblyOf } from '../js/assembly.js';
@@ -149,4 +151,57 @@ test('its handle slides it, and locking it holds nothing but itself', () => {
   assert.equal(moveOf(locked, id).why, 'locked');
   assert.equal(moveOf(locked, 'g2').why, null);
   assert.equal(moveOf(locked, 'g2').pivot, 'g1');
+});
+
+test('a tensioner is clamped in a slot, and its wheel turns on a bush', () => {
+  const { model, id } = put(PRESETS.chain.build());
+  const run = (m) => { const layout = layoutTrain(m); const result = solveTrain(m); const box = gearboxOf(m, layout, result); return { layout, result, box, shaft: box.shafts.find((s) => s.id === id) }; };
+  const { layout, result, box, shaft } = run(model);
+  assert.ok(shaft.still && shaft.bearing.kind === 'slot' && shaft.exit === 'none');
+  // The slot points the way it pushes, and there is room for the wheel at both ends of it.
+  const spot = layout.loops.g2.tensioners[id];
+  near(shaft.slot.dx, spot.dir.x); near(shaft.slot.dy, spot.dir.y);
+  const wheel = box.gears.find((g) => g.id === id);
+  assert.ok(wheel.y0 - (shaft.slot.travel / 2) * Math.abs(shaft.slot.dy) - box.clearance >= box.rooms[0].y0 - 1e-6);
+  // A nut outside each wall, a thread as long as the nut, and a bush the hole in the wheel fits round.
+  const nuts = shaft.design.parts.filter((p) => p.kind === 'nut');
+  assert.deepEqual(nuts.map((p) => p.side), ['top', 'bottom']);
+  near(nuts[0].z1, shaft.z0); near(nuts[1].z0, shaft.z1);
+  near(shaft.design.z0, nuts[0].z0); near(shaft.design.z1, nuts[1].z1);
+  const bush = shaft.design.parts.find((p) => p.kind === 'bush');
+  assert.ok(bush.D > bush.d && bush.d === shaft.d);
+  const rows = partsList(model, box, {});
+  assert.equal(rows.find((r) => r.name === 'Wing nut').count, 2);
+  assert.equal(rows.find((r) => r.name === 'Brass bush').count, 1);
+  const duty = shaftDuty(shaft, shaftLoads(model, box, result)[id]);
+  assert.ok(duty.rub.use > 0 && duty.rub.use < 1 && duty.hours === Infinity);
+  // The shaft and its nuts stand still while the wheel turns.
+  const solids = assemblyOf(model, layout, box);
+  assert.ok(solids.filter((p) => p.shaftId === id).every((p) => p.angleKey === null));
+  for (const p of solids) closed(p.build(), p.name);
+  // Fixed holes when asked for, and never a slot for a wheel that drives.
+  assert.equal(run(updateShaft(model, id, { bearing: 'standard' })).shaft.still, false);
+  assert.equal(run(updateShaft(model, 'g2', { bearing: 'slot' })).box.shafts[1].bearing.series, 'standard');
+  const kept = updateShaft(model, id, { bearing: 'slot', travel: 31 });
+  assert.deepEqual(migrateTrain(JSON.parse(JSON.stringify(kept))), kept);
+  assert.equal(run(kept).shaft.slot.travel, 31);
+});
+
+test('a shaft can run in bushes instead of balls, and the bench says when it should not', () => {
+  const model = updateShaft(PRESETS.simple.build(), 'g1', { bearing: 'bush' });
+  const run = (m) => { const layout = layoutTrain(m); const result = solveTrain(m); const box = gearboxOf(m, layout, result); return { box, shaft: box.shafts[0], duty: shaftDuty(box.shafts[0], shaftLoads(m, box, result).g1), solids: assemblyOf(m, layout, box), plan: upkeepOf(m, box, result) }; };
+  const { shaft, duty, solids, box, plan } = run(model);
+  assert.equal(shaft.bearing.kind, 'bush');
+  assert.ok(shaft.bearing.D < bearingFor(shaft.d, 'standard', true).D, 'smaller than balls');
+  // p = F / (d·L), v = π·d·n / 60000.
+  const load = Math.max(...duty.bearings.map((b) => b.radial));
+  near(duty.rub.p, load / (shaft.bearing.d * shaft.bearing.B)); near(duty.rub.v, (Math.PI * shaft.bearing.d * 10) / 60000);
+  assert.deepEqual(bushProblems(shaft, duty), []);
+  assert.equal(partsList(model, box, {}).find((r) => r.name === 'Brass bush').count, 2);
+  assert.ok(plan.rows.some((r) => r.what.startsWith('Feel the bushes')) && plan.bearings.length === 1);
+  for (const p of solids) closed(p.build(), p.name);
+  // Far too fast, and pushed sideways by slanted teeth.
+  assert.match(bushProblems(shaft, run({ ...model, drives: { g1: 30000 } }).duty)[0].text, /rubs at|too hard/);
+  const slanted = run(setGroup(model, 'g1', { helix: 'helical', betaDeg: 30 }));
+  assert.match(bushProblems(slanted.shaft, slanted.duty).map((p) => p.text).join(), /push it along/);
 });

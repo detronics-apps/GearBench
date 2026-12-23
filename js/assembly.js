@@ -14,7 +14,7 @@ import { rimRadius } from './involute.js';
 import { CHAINS } from './sprocket.js';
 import { partLabel, partKey } from './shaft.js';
 import { pointsOn } from './loop.js';
-import { gearSolid, shaftSolid, tube, keySolid, bandSolid, housingSolids } from './solid.js';
+import { gearSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
 
 const HOLE = { steps: 48 };
 const mm = (v) => Math.round(v * 1e4) / 1e4;
@@ -44,7 +44,23 @@ export function fittings(shaft) {
   for (const p of shaft.design.parts) {
     const name = partLabel(p);
     on = partKey(p);
-    if (p.kind === 'bearing') {
+    if (p.bush || p.kind === 'bush') ring('bush', name, p.z0, p.z1, p.D, p.d);
+    else if (p.kind === 'nut') {
+      const { t, h, washer, boss, span, wing } = p.nut;
+      // Measured out from the wall, whichever end it is on.
+      const at = (a, b) => (p.side === 'top' ? [p.z1 - b, p.z1 - a] : [p.z0 + a, p.z0 + b]);
+      ring('bearing', name, ...at(0, t), washer, p.d);
+      ring('collar', name, ...at(t, t + h * (wing ? 0.5 : 1)), boss, p.d);
+      const [z0, z1] = at(t + h * 0.2, t + h);
+      const thick = p.d * 0.18;
+      for (const s of wing ? [1, -1] : []) {
+        const [x0, x1] = [Math.min(s * boss * 0.4, (s * span) / 2), Math.max(s * boss * 0.4, (s * span) / 2)];
+        out.push({
+          kind: 'collar', name, print: false, shaftId: shaft.id, part: on, z: z0, key: `wing ${[mm(z1 - z0), x0, x1, thick]}`,
+          build: () => block([{ x: x0, y: -thick }, { x: x1, y: -thick }, { x: x1, y: thick }, { x: x0, y: thick }], 0, z1 - z0),
+        });
+      }
+    } else if (p.kind === 'bearing') {
       // Two rings with a cage sunk between them, which is what a bearing looks like.
       const h = (p.D - p.d) * 0.14;
       const sink = (p.z1 - p.z0) * 0.12;
@@ -85,7 +101,7 @@ export function assemblyOf(model, layout, box) {
     }
   }
   for (const shaft of box.shafts) {
-    const at = { x: shaft.x, y: shaft.y, angleKey: shaft.gearIds[0] };
+    const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.gearIds[0] };
     for (const part of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, z: part.z ?? 0 });
   }
   for (const node of model.nodes.filter((n) => n.link === 'belt' || n.link === 'chain')) {
@@ -104,7 +120,7 @@ export function assemblyOf(model, layout, box) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
     const make = () => { made ??= housingSolids(box); return made; };
-    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.d, s.bearing?.D, s.reach])]);
+    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.d, s.bearing?.D, s.reach, s.slot])]);
     for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
       parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
     }

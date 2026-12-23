@@ -7,7 +7,7 @@
  */
 
 import { nodeById, geometryOf, faceOf, materialIdOf } from './train.js';
-import { shaftLoads, shaftDuty } from './loads.js';
+import { shaftLoads, shaftDuty, bushProblems } from './loads.js';
 import { materialOf } from './strength.js';
 import { pitchLineVelocity, DEG } from './gearmath.js';
 import { SHOCK, OILS, OIL_TEMP, migrateService } from './service.js';
@@ -109,7 +109,8 @@ export function upkeepOf(model, box, result, chains = []) {
   const wear = toothWear(model, result, factor);
   const loads = shaftLoads(model, box, result);
   // Life goes with the cube of the load, so knocks cost bearings dearly.
-  const bearings = box.shafts.filter((s) => s.bearing).map((shaft) => ({ shaft, hours: shaftDuty(shaft, loads[shaft.id]).hours / factor ** 3 }));
+  const duties = box.shafts.filter((s) => s.bearing).map((shaft) => ({ shaft, duty: shaftDuty(shaft, loads[shaft.id]) }));
+  const bearings = duties.filter(({ shaft }) => !shaft.bearing.kind).map(({ shaft, duty }) => ({ shaft, hours: duty.hours / factor ** 3 }));
 
   const toothed = model.nodes.some((n) => !n.chain && n.link !== 'belt' && (n.link === 'mesh' || n.link === 'internal' || n.kind === 'planetary'));
   const slow = wear.length ? Math.min(...wear.map((w) => w.speed)) : null;
@@ -132,6 +133,10 @@ export function upkeepOf(model, box, result, chains = []) {
   if (oil) job(service.oil === 'grease' ? 'Wipe out the old grease and put in new' : 'Change the oil', oil.hours, oil.byAge ? 'Oil gets old standing still too, so the calendar wins here.' : service.temp > OIL_TEMP ? `At ${service.temp} °C it goes off quicker: every 10 °C above ${OIL_TEMP} halves its life.` : 'Used oil is thin and full of fine metal.');
   if (model.nodes.some((n) => n.link === 'belt')) job('Check the belt', null, 'Replace it when a tooth is cracked or the edge is frayed. Press on it: it should give a little, and no more.', 'Every year');
   if (!box.open || toothed) job('Open it up and look at the teeth', null, 'Check the keys for play and the grub screws in the collars too.', 'Every year');
+  for (const { shaft } of duties) {
+    if (shaft.bearing.kind === 'bush') job(`Feel the bushes on ${shaft.name}`, null, 'Rock the shaft from side to side. A bush does not fail all at once, it wears oval. Replace it when you can feel the shaft move.', 'Every year');
+    if (shaft.still) job(`Take up the slack with ${shaft.name}`, null, 'Loosen both nuts, slide it until the chain or belt gives a little and no more, and do them up again. When it is at the end of its slot, the chain or belt is worn out.', 'Every month');
+  }
   for (const { shaft, hours } of bearings) {
     if (hours === Infinity) continue;
     job(`Replace the bearings on ${shaft.name}`, hours, hours / year > 20 ? 'They will probably outlast the machine. Dirt gets to them long before this does.' : 'One in ten will not make it this far, so do not wait for the noise.');
@@ -147,6 +152,7 @@ export function upkeepOf(model, box, result, chains = []) {
   for (const { shaft, hours } of bearings) {
     if (hours / year < 1) problems.push({ level: 'warn', text: `The bearings on ${shaft.name} last less than a year at this load. Use heavier ones, or a thicker shaft.` });
   }
+  for (const { shaft, duty } of duties) problems.push(...bushProblems(shaft, duty));
   return { service, year, oil, bearings, wear: wear.map((w) => ({ ...w, text: VERDICT[w.verdict] })), rows, problems };
 }
 

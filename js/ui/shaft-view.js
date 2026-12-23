@@ -12,7 +12,7 @@
 
 import { svg } from './dom.js';
 import { gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { shaftOutline, slotOutline, partLabel, partKey } from '../shaft.js';
+import { shaftOutline, slotOutline, nutOutline, partLabel, partKey } from '../shaft.js';
 import { spread } from './force-view.js';
 import { fmtNum } from '../format.js';
 
@@ -101,7 +101,14 @@ export function buildShaftView(shaft, {
     const chosen = partKey(part) === picked;
     const edge = { stroke: chosen ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': chosen ? 1.8 : 1 };
     const [x0, x1] = [px(part.z0), px(part.z1)];
-    if (part.kind === 'bearing') {
+    if (part.bush || part.kind === 'bush') {
+      holder.append(...ring(part.z0, part.z1, part.d / 2, part.D / 2, { fill: 'var(--solid-bush)', ...edge }));
+    } else if (part.kind === 'nut') {
+      const [from, way] = part.side === 'top' ? [part.z1, -1] : [part.z0, 1];
+      for (const shape of nutOutline(part.nut)) {
+        holder.appendChild(svg('path', { d: path(shape.map(({ a, r }) => ({ x: from + way * a, y: r }))), fill: chosen ? 'var(--accent)' : 'var(--border-strong, var(--border))', 'stroke-linejoin': 'round', ...edge }));
+      }
+    } else if (part.kind === 'bearing') {
       holder.append(...ring(part.z0, part.z1, part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent-soft)' : 'var(--panel)', ...edge }));
       for (const s of [1, -1]) {
         const [y0, y1] = [py((s * part.d) / 2), py((s * part.D) / 2)];

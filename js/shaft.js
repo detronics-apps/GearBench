@@ -59,6 +59,30 @@ export function snapRingFor(d) {
 
 const half = (value) => Math.round(value * 2) / 2;
 
+/** Wing nuts, DIN 315, and the washer under one: thread, across the wings, height, washer outside, washer thickness. */
+const WING_NUTS = Object.freeze([
+  [3, 16, 8, 7, 0.5], [4, 20, 10.5, 9, 0.8], [5, 26, 13, 10, 1], [6, 33, 17, 12, 1.6], [8, 39, 20, 16, 1.6],
+  [10, 51, 25, 20, 2], [12, 65, 33.5, 24, 2.5], [16, 73, 37.5, 30, 3],
+]);
+/** The nut for a thread. Past 16 mm no hand is strong enough, so it is a plain one for a spanner. */
+export function nutFor(d) {
+  if (d > 16) return { wing: false, span: half(d * 1.75), h: half(d * 0.8), boss: half(d * 1.75), washer: half(d * 1.85), t: half(d * 0.15) };
+  const row = WING_NUTS.find(([size]) => size >= d) ?? WING_NUTS[0];
+  const k = d / row[0];
+  return { wing: true, span: row[1] * k, h: row[2] * k, boss: d * 2, washer: row[3] * k, t: row[4] * k };
+}
+
+/** A nut and its washer as flat shapes: `a` out from the wall, `r` across the shaft. */
+export function nutOutline({ washer, t, boss, span, h, wing }) {
+  const mirror = (half) => [...half, ...half.map(({ a, r }) => ({ a, r: -r })).reverse()];
+  const top = t + h;
+  return [
+    mirror([{ a: 0, r: washer / 2 }, { a: t, r: washer / 2 }]),
+    mirror(wing ? [{ a: t, r: boss / 2 }, { a: t + h * 0.25, r: boss / 2 }, { a: t + h * 0.62, r: span / 2 }, { a: top, r: span / 2 }, { a: top, r: span * 0.36 }, { a: t + h * 0.5, r: boss * 0.42 }]
+      : [{ a: t, r: boss / 2 }, { a: top, r: boss / 2 }]),
+  ];
+}
+
 /**
  * The key for one gear: the longest stocked one that stays inside the hub.
  * `depth` is how far the slot goes into the shaft, which is the deeper of the two.
@@ -97,6 +121,8 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const d = shaft.d;
   const seat = shaft.bearing?.d ?? d;
   const inWall = shaft.bearing?.B ?? wall;
+  // A shaft clamped in a slot has a nut on each end of it, outside the wall.
+  const nut = shaft.still ? nutFor(seat) : null;
 
   const bores = Object.fromEntries(own.filter((g) => g.held).map((g) => [g.id, resolveBore(g.bore)]));
   const splines = Object.values(bores).filter((b) => b.type === 'spline');
@@ -155,11 +181,13 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const out = (side) => shaft.exit === side || shaft.exit === 'both';
   const tail = set.tail || Math.max(8, Math.round(seat * 2.5));
   const steps = [];
+  const inside = nut ? 'slot' : 'bearing';
   const step = (kind, z0, z1, D, extra = {}) => { if (z1 - z0 > 1e-6) steps.push({ kind, z0, z1, d: D, ...extra }); };
 
   if (shaft.reach.top) {
-    if (out('top')) step('end', shaft.z0 - tail, shaft.z0, seat, { side: 'top' });
-    step('bearing', shaft.z0, edge.top, seat, { side: 'top' });
+    if (nut) step('thread', shaft.z0 - nut.t - nut.h, shaft.z0, seat, { side: 'top' });
+    else if (out('top')) step('end', shaft.z0 - tail, shaft.z0, seat, { side: 'top' });
+    step(inside, shaft.z0, edge.top, seat, { side: 'top' });
   }
   const from = Math.min(edge.top, flange?.side === 'top' ? flange.z0 : Infinity);
   const to = Math.max(edge.bottom, flange?.side === 'bottom' ? flange.z1 : -Infinity);
@@ -174,8 +202,9 @@ export function layShaft(shaft, gears, { wall, twist }) {
     step('gap', flange.z1, to, d);
   } else seats(from, to);
   if (shaft.reach.bottom) {
-    step('bearing', edge.bottom, shaft.z1, seat, { side: 'bottom' });
-    if (out('bottom')) step('end', shaft.z1, shaft.z1 + tail, seat, { side: 'bottom' });
+    step(inside, edge.bottom, shaft.z1, seat, { side: 'bottom' });
+    if (nut) step('thread', shaft.z1, shaft.z1 + nut.t + nut.h, seat, { side: 'bottom' });
+    else if (out('bottom')) step('end', shaft.z1, shaft.z1 + tail, seat, { side: 'bottom' });
   }
 
   /* -- what is cut into it ------------------------------------------------- */
@@ -202,9 +231,13 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
   /* -- what goes on it, from the top of the box down ----------------------- */
 
-  for (const b of shaft.bearings) parts.push({ kind: 'bearing', side: b.side, z0: b.z0, z1: b.z1, d: seat, D: shaft.bearing.D, B: shaft.bearing.B });
+  for (const b of shaft.bearings) {
+    if (!nut) parts.push({ kind: 'bearing', bush: shaft.bearing.kind === 'bush', side: b.side, z0: b.z0, z1: b.z1, d: seat, D: shaft.bearing.D, B: shaft.bearing.B });
+    else parts.push({ kind: 'nut', side: b.side, ...(b.side === 'top' ? { z0: b.z0 - nut.t - nut.h, z1: b.z0 } : { z0: b.z1, z1: b.z1 + nut.t + nut.h }), d: seat, D: nut.span, nut });
+  }
   own.forEach((gear, i) => {
-    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null });
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null });
+    if (nut) parts.push({ kind: 'bush', z0: gear.z0, z1: gear.z1, d: body, D: gear.bore.diameter });
     const next = own[i + 1];
     if (next && next.z0 - gear.z1 > 0.5) {
       parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: body, D: half(body * 1.3 + 1) });
@@ -252,7 +285,9 @@ const mm = (value) => `${Number(value.toFixed(1))} mm`;
 export function partLabel(part) {
   const size = (v) => Number(v.toFixed(1));
   switch (part.kind) {
-    case 'bearing': return `Bearing ${size(part.d)} × ${size(part.D)} × ${size(part.B)}`;
+    case 'nut': return `${part.nut.wing ? 'Wing nut' : 'Nut'} M${size(part.d)} and washer`;
+    case 'bush': return `Brass bush ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
+    case 'bearing': return `${part.bush ? 'Brass bush' : 'Bearing'} ${size(part.d)} × ${size(part.D)} × ${size(part.B)}`;
     case 'gear': return part.name;
     case 'spacer': return `Spacer ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
     case 'collar': return `Collar ${size(part.d)} × ${size(part.D)} × ${size(part.z1 - part.z0)}`;
@@ -265,11 +300,14 @@ export function partLabel(part) {
 
 /** A name for one thing on a shaft that survives a change to the others. */
 export const partKey = (part) => part.id ?? `${part.kind}:${part.side ?? part.n}`;
-export const PART_NAME = { bearing: 'Bearing', spacer: 'Spacer', collar: 'Collar', ring: 'Snap ring', screw: 'End screw', stop: 'End stop' };
+export const PART_NAME = { bearing: 'Bearing', bush: 'Bush', nut: 'Nut', spacer: 'Spacer', collar: 'Collar', ring: 'Snap ring', screw: 'End screw', stop: 'End stop' };
 
 /** What a part is for, for somebody pointing at it and asking. */
 export function partNote(part, { fixed = null, alone = false } = {}) {
+  if (part.bush) return 'A plain ring of brass or bronze, pressed into the wall. The shaft slides round inside it on a film of oil. Cheaper, quieter and smaller than balls, but it does not hold a push along the shaft.';
   switch (part.kind) {
+    case 'nut': return 'It clamps the shaft in its slot. Loosen both, slide the shaft until the chain or belt is tight, and do them up again.';
+    case 'bush': return 'Pressed into the wheel. The shaft is clamped and stands still, so the wheel turns on this.';
     case 'bearing': return alone ? 'Lets the shaft turn in the wall. It is the only one, so it holds the shaft by itself.'
       : part.side === fixed ? 'Lets the shaft turn in the wall. This one is held on both sides, so it decides where the shaft sits and takes any push along it.'
         : 'Lets the shaft turn in the wall. This one may slide a little in its hole, so the shaft can grow as it warms up.';
@@ -285,9 +323,11 @@ export function partNote(part, { fixed = null, alone = false } = {}) {
 
 /** The order it goes together in, as instructions. */
 function assembly({ shaft, parts, cuts, stop, length, thickest }) {
+  const nut = parts.find((p) => p.kind === 'nut');
   const free = stop === 'top' ? 'bottom' : 'top';
   const out = [`Turn the shaft from ${Math.ceil(thickest)} mm bar, ${Number(length.toFixed(1))} mm long.`];
-  const row = parts.filter((p) => !['bearing', 'stop'].includes(p.kind));
+  if (nut) out.push(`Cut an M${nut.d} thread on both ends, up to the wall.`, 'Press the bush into the wheel, and put a drop of oil in it.');
+  const row = parts.filter((p) => !['bearing', 'stop', 'bush', 'nut'].includes(p.kind));
   // Nearest the stop goes on first.
   if (stop === 'bottom') row.reverse();
   row.forEach((part, i) => {
@@ -301,7 +341,9 @@ function assembly({ shaft, parts, cuts, stop, length, thickest }) {
     else if (part.kind === 'screw') out.push('Screw the washer onto the end.');
   });
   const bearings = parts.filter((p) => p.kind === 'bearing').length;
-  if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
+  if (nut) out.push('Put both ends through their slots, with a washer and a nut on each, finger tight.', 'Slide the shaft along until the chain or belt gives a little when you press on it, and no more. Then do up both nuts.');
+  else if (bearings && parts.some((p) => p.bush)) out.push(`Press ${bearings > 1 ? 'a bush into each wall' : 'the bush into the wall'}, oil ${bearings > 1 ? 'them' : 'it'}, and slide the shaft in up to the step.`);
+  else if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
   if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');
   return out;
 }

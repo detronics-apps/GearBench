@@ -178,7 +178,7 @@ export function render(ctx) {
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
-    selected ? selectedSection(model, selected, layout, result, update) : null,
+    selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, update) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
@@ -215,7 +215,7 @@ export function render(ctx) {
         shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
         { label: 'Shaft', sheet: 'shaft' },
         // Whichever of the two you are looking at is the one to take away and work on.
-        shown.main === 'box' && shaft ? { label: 'Design', run: () => designShaft(update, shaft.id) }
+        shown.main === 'box' && shaft && !shaft.still ? { label: 'Design', run: () => designShaft(update, shaft.id) }
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
             : selected.kind === 'gear' && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
@@ -778,7 +778,7 @@ function tensionerFields(model, node, layout, result, patch, more) {
   ];
 }
 
-function selectedSection(model, node, layout, result, update) {
+function selectedSection(model, node, layout, shaft, result, update) {
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
@@ -814,7 +814,7 @@ function selectedSection(model, node, layout, result, update) {
         : null,
     );
   } else if (node.link === 'tension') {
-    fields.push(...tensionerFields(model, node, layout, result, patch, more));
+    fields.push(...tensionerFields(model, node, layout, result, patch, more), ...(more ? runsInFields(shaft, (values) => update((draft) => { draft.train = updateShaft(draft.train, shaft.id, values); })) : []));
   } else {
     fields.push(
       numberField('Teeth', node.z, (z) => patch({ z }), {
@@ -955,7 +955,7 @@ function shaftSection(model, shaft, strength, update) {
   const push = Math.abs(strength.thrust[shaft.id] || 0);
 
   return section(`Shaft — ${shaft.name}`, [
-    isSet ? null : chipField('It is the', [
+    isSet || shaft.still ? null : chipField('It is the', [
       { value: 'input', label: 'Input', title: 'The motor or handle turns this one' },
       { value: 'idler', label: 'Idler', title: 'Passes the drive on and stays inside the box' },
       { value: 'output', label: 'Output', title: 'Comes out of the box and does the work' },
@@ -969,7 +969,7 @@ function shaftSection(model, shaft, strength, update) {
       }
     }), { info: 'A gearbox can have one input and as many outputs as you like. An idler only carries the drive from one gear to the next, so its shaft never leaves the box.' }),
 
-    shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
+    shaft.still ? el('p', { class: 'field__hint', text: 'It is clamped and stands still. The wheel turns on it.' }) : shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
       : chipField('Comes out at the', [
         { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' },
       ], shaft.exit, (exit) => patch({ exit }), {
@@ -993,9 +993,40 @@ function shaftSection(model, shaft, strength, update) {
   });
 }
 
+/** What a shaft runs in: balls, brass, or a slot with a nut on each end. Asked wherever the shaft or its wheel is. */
+export function runsInFields(shaft, patch) {
+  const b = shaft.bearing;
+  const size = b && `${b.d} × ${b.D} × ${b.B} mm`;
+  const kind = b ? b.kind ?? 'ball' : 'none';
+  const count = shaft.bearings.length === 1 ? 'One' : 'Two';
+  const steps = !b || b.exact ? '' : ` The shaft steps ${b.d < shaft.d ? 'down' : 'up'} to ${b.d} mm at its ends to fit.`;
+  return [
+    chipField('Runs in', [
+      { value: 'standard', label: 'Ball bearings', title: 'Turn easily, last long, and hold a push along the shaft' },
+      { value: 'bush', label: 'Brass bushes', title: 'A plain ring the shaft slides round in. Cheap, small and quiet' },
+      shaft.slots ? { value: 'slot', label: 'Slotted holes', title: 'The shaft is clamped with a nut at each end, and can be moved' } : null,
+      { value: 'none', label: 'Plain holes', title: 'The shaft turns straight in the wall' },
+    ].filter(Boolean), kind === 'ball' ? 'standard' : kind, (bearing) => patch({ bearing }), {
+      info: 'Balls for speed, long life and slanted teeth. A bush for slow, light or cheap. It is usually sold as bronze soaked in oil, which looks like brass and lasts longer.',
+    }),
+    kind === 'ball' ? chipField('How heavy', ['light', 'standard', 'heavy'].map((id) => ({ value: id, label: BEARING_LABEL[id] })), shaft.bearingSeries, (bearing) => patch({ bearing }), {
+      info: 'For the same shaft a heavier bearing is fatter and wider, and carries more. These are common sizes, not part numbers: choose the exact one from a catalogue.',
+    }) : null,
+    kind === 'slot' ? numberField('Length of the slot', shaft.slot.travel, (travel) => patch({ travel }), {
+      min: 1, max: 300, step: 1, unit: 'mm', key: 'slot-travel', hint: 'How far the shaft can move, end to end. The box makes room for the wheel at both ends of it.',
+    }) : null,
+    el('p', { class: 'field__hint', text: {
+      ball: `${count} of ${size} (hole × outside × width).${steps}`,
+      bush: `${count} of ${size} (hole × outside × length).${steps}`,
+      slot: `An M${b?.d} thread and a ${b?.d > 16 ? 'nut' : 'wing nut'} at each end clamp the shaft, so it stands still. The wheel turns on a brass bush inside it.`,
+      none: 'The shaft runs straight in the wall. Fine for something turned by hand.',
+    }[kind] }),
+    shaft.slots && kind !== 'slot' ? el('p', { class: 'field__hint', text: 'These holes are fixed, so it cannot be tightened later. Slotted holes can.' }) : null,
+  ];
+}
+
 /** How thick a shaft is and what it runs in. The Shafts page asks the same two things. */
 export function shaftSizeFields(shaft, patch) {
-  const b = shaft.bearing;
   return [
     numberField('Shaft diameter', shaft.d, (d) => patch({ d }), {
       min: 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
@@ -1005,12 +1036,7 @@ export function shaftSizeFields(shaft, patch) {
     }),
     shaft.dAuto ? null : buttonRow([button('Size it for me', () => patch({ d: undefined }), { small: true, key: 'shaft-auto' })]),
 
-    chipField('Bearings', ['light', 'standard', 'heavy', 'none'].map((id) => ({ value: id, label: BEARING_LABEL[id] })),
-      shaft.bearingSeries, (bearing) => patch({ bearing }), {
-        info: 'Ball bearings, by weight. For the same shaft a heavier one is fatter and wider, and carries more. These are common sizes, not part numbers: choose the exact one from a catalogue.',
-      }),
-    b ? el('p', { class: 'field__hint', text: `${shaft.bearings.length === 1 ? 'One bearing' : 'Two bearings'}, ${b.d} × ${b.D} × ${b.B} mm (hole × outside × width).${b.exact ? '' : ` The shaft steps ${b.d < shaft.d ? 'down' : 'up'} to ${b.d} mm at its ends to fit them.`}` })
-      : el('p', { class: 'field__hint', text: 'The shaft runs straight in the wall.' }),
+    ...runsInFields(shaft, patch),
   ];
 }
 
