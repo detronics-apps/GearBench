@@ -97,7 +97,7 @@ export function render(ctx) {
   };
   const drawBox = (room) => buildTopView(model, layout, box, {
     selectedShaft: room === FILE ? null : shaft?.id, boxPicked: boxPicked && room !== FILE, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
-    onPick: room.small ? null : (id) => { pick(id); ctx.openSheet?.('shaft'); },
+    onPick: room.small ? null : pick,
     onBox: pickBox,
   });
   const parts = () => assemblyOf(model, layout, box);
@@ -113,9 +113,7 @@ export function render(ctx) {
         room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!selectedId && p.nodeId === selectedId),
         onPick: (p) => {
           if (p?.kind === 'box') { pickBox(); return; }
-          const id = p?.nodeId || p?.shaftId || null;
-          pick(id);
-          if (id && !p.nodeId) ctx.openSheet?.('shaft');
+          pick(p?.nodeId || p?.shaftId || null);
         },
       }),
     },

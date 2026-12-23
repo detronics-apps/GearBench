@@ -95,6 +95,9 @@ test('a belt hung on a gear that meshes gets a pulley beside it', () => {
   const pulley = nodeById(model, nodeById(model, id).parent);
   assert.deepEqual([pulley.link, pulley.parent, pulley.belt, nodeById(model, id).belt], ['shaft', 'g2', 'gt2', 'gt2']);
   assert.equal(beltStopper(model, id), null);
+  // And it starts far enough away that its shaft misses the big gear beside that pulley.
+  const sized = addGear(PRESETS.simple.build(), 'g2', 'belt', { belt: beltFor(2) });
+  assert.deepEqual(work(sized.model).box.problems, []);
   // Teeth like a gear’s are still allowed, and then it says which gear stands in the way.
   const old = addGear(PRESETS.simple.build(), 'g2', 'belt', {});
   assert.equal(nodeById(old.model, old.id).belt, undefined);

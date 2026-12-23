@@ -16,7 +16,7 @@
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById, sprocketsBeside, subtree, updateNode } from './train.js';
+import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, sprocketsBeside, subtree, updateNode } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -41,9 +41,10 @@ export function linkDistance(model, node) {
     // A chain has to clear every sprocket on both shafts, whichever pair it is on.
     const most = (n, own) => Math.max(own.reach ?? own.ra, ...(n.chain ? sprocketsBeside(model, n.id).map((s) => geometryOf(model, s).ra) : []));
     const minimum = most(parent, parentGeometry) + most(node, childGeometry) + 2 * m;
-    return Number.isFinite(wanted) && wanted > 0
-      ? Math.max(minimum, wanted)
-      : Math.max(minimum, defaultBeltDistance(parentGeometry, childGeometry));
+    if (Number.isFinite(wanted) && wanted > 0) return Math.max(minimum, wanted);
+    // Until somebody says how far, a pulley starts clear of every gear beside the one it hangs on, or its shaft would run through them.
+    const beside = node.belt ? model.nodes.filter((n) => n.kind === 'gear' && shaftIdOf(model, n.id) === shaftIdOf(model, parent.id)).map((n) => outerRadius(model, n)) : [];
+    return Math.max(minimum, defaultBeltDistance(parentGeometry, childGeometry), ...beside.map((r) => r + most(node, childGeometry) + 2 * m));
   }
   return centreDistance({ m, z1: parent.z, z2: node.z, internal: node.link === 'internal' });
 }

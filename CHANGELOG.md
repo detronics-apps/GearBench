@@ -35,7 +35,8 @@ the drawing, the 3D, the STL and the strength sums.
 
 **Select anything.** The numbered balloons on a shaft say what each part is and
 let you change it. The gearbox itself can be selected in every view, with its own
-Design button. Clicking the empty background lets go of everything, for a clean
+Design button. A click only selects: the sheet opens when you press one of the buttons
+beside it. Clicking the empty background lets go of everything, for a clean
 screenshot. In Interactive the buttons keep clear of the balloons.
 
 **Two more lessons:** leave a gap in the middle, and push on the loose side.
