@@ -71,6 +71,7 @@ export function gearGroup(geometry, {
   showMark = true,
   halo = false,
   boreProfile = null,
+  shaftD = 0,
   features = [],
 } = {}) {
   const group = svg('g', { class: 'gear' });
@@ -117,6 +118,11 @@ export function gearGroup(geometry, {
         : svg('circle', {
           r: boreRadius(geometry), fill: 'var(--panel)', stroke, 'stroke-width': strokeWidth * 0.8,
         }));
+    }
+    // It turns freely: the ring between the gear and its shaft is the bush.
+    if (shaftD) {
+      group.lastChild.setAttribute('fill', 'var(--solid-bush)');
+      group.appendChild(svg('circle', { r: shaftD / 2, fill: 'var(--panel)', stroke, 'stroke-width': strokeWidth * 0.8 }));
     }
     // A pin on the far side is dashed, as anything hidden is on a drawing.
     for (const f of features) for (const { x, y } of spotsOf(f)) {
@@ -426,6 +432,7 @@ export function buildTrainScene(model, layout, result, {
       boreProfile: box && !geometry.internal
         ? boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 24 }) : null,
       features: box?.gears.find((g) => g.id === node.id)?.features,
+      shaftD: box && shaftOf(box.shafts, node.id)?.loose.includes(node.id) ? shaftOf(box.shafts, node.id).thick : 0,
     }));
     stack.appendChild(holder);
     const shaft = box && shaftOf(box.shafts, node.id);

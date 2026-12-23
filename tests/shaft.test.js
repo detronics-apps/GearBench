@@ -38,8 +38,9 @@ test('the steps join end to end, and only get thinner away from the end stop', (
 test('nothing on a shaft is inside anything else on it', () => {
   for (const [name, model] of variants) {
     for (const { design } of boxOf(model).shafts) {
-      const { parts } = design;
-      assert.deepEqual(parts.map((p) => p.n), parts.map((_, i) => i + 1));
+      assert.deepEqual(design.parts.map((p) => p.n), design.parts.map((_, i) => i + 1));
+      // The bush of a gear that turns freely is meant to be inside it.
+      const parts = design.parts.filter((p) => !(p.kind === 'bush' && p.loose));
       for (let i = 1; i < parts.length; i += 1) {
         const over = parts[i - 1].z1 - parts[i].z0;
         assert.ok(over < 1e-6 || design.problems.length, `${name}: ${partLabel(parts[i - 1])} and ${partLabel(parts[i])} by ${over}`);

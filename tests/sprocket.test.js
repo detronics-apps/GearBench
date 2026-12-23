@@ -8,6 +8,7 @@ import {
   nodeById, scaleTrain, geometryOf, canSprocket,
 } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
+import { chainDrive } from './drives.js';
 import { gearboxOf } from '../js/gearbox.js';
 import { trainPhases } from '../js/phase.js';
 import { shaftLoads } from '../js/loads.js';
@@ -103,7 +104,7 @@ test('gears and sprockets are never left engaged with each other', () => {
     return !['mesh', 'internal', 'belt'].includes(n.link) || (!n.chain && !p.chain);
   });
   // Meshing onto a sprocket hangs it on by chain; chaining to a busy gear makes it a belt.
-  const meshed = addGear(PRESETS.chain.build(), 'g2', 'mesh', { z: 20 });
+  const meshed = addGear(chainDrive(), 'g2', 'mesh', { z: 20 });
   assert.equal(nodeById(meshed.model, meshed.id).link, 'chain');
   const asked = updateNode(PRESETS.idler.build(), 'g3', { link: 'chain' });
   assert.equal(nodeById(asked, 'g3').link, 'belt');
@@ -123,7 +124,7 @@ test('one chain size for every sprocket the chain can reach', () => {
 });
 
 test('sprockets come in chain sizes, so scaling a train leaves them alone', () => {
-  const model = PRESETS.chain.build();
+  const model = chainDrive();
   near(geometryOf(scaleTrain(model, 0.5), model.nodes[0]).d, geometryOf(model, model.nodes[0]).d);
 });
 

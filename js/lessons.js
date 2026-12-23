@@ -37,8 +37,18 @@ export function firstPair(model) {
 }
 const NO_PAIR = 'Your train has no two gears that touch, so there is nothing to work out here.';
 const onPair = (fn) => (ctx) => { const pair = firstPair(ctx.model); return pair ? fn(pair, ctx) : NO_PAIR; };
+/** A small sprocket pulls a big one: the plainest chain there is, for the lessons about chains. */
+export const chainDrive = () => ({
+  ...createTrain(),
+  nodes: [
+    { id: 'g1', kind: 'gear', name: 'Motor', z: 17, parent: null, link: null, angle: 0, chain: '08B' },
+    { id: 'g2', kind: 'gear', name: 'Wheel', z: 45, parent: 'g1', link: 'chain', angle: 0, distance: 300, chain: '08B' },
+  ],
+  inputTorque: 10,
+  nextId: 3,
+});
 /** A starting point with a loose wheel on its slack run, and the push on it there and on the other run. */
-const tensioned = () => { const model = PRESETS.chain.build(); return addTensioner(model, 'g2', solveTrain(model).speeds); };
+const tensioned = () => { const model = chainDrive(); return addTensioner(model, 'g2', solveTrain(model).speeds); };
 const slantAll = (model, helix) => ({ ...model, nodes: model.nodes.map((n) => (n.kind === 'gear' && !n.chain ? { ...n, helix, betaDeg: 20 } : n)) });
 
 export const LESSONS = [
@@ -226,7 +236,7 @@ export const LESSONS = [
       const z = chains[0] ? Math.min(chains[0].front.z, chains[0].rear.z) : 17;
       return `${chains[0] ? 'Yours' : 'For example'}: ${links} links on ${z} teeth, biggest shared divisor ${gcd(links, z)}\nEach link comes back to the same tooth after ${z / gcd(links, z)} rounds of the chain.${z % 2 ? '' : `\nWith ${z + 1} teeth that would be ${(z + 1) / gcd(links, z + 1)}.`}`;
     },
-    label: 'Show me a chain drive', example: () => PRESETS.chain.build(), selected: 'g1',
+    label: 'Show me a chain drive', example: chainDrive, selected: 'g1',
   },
   {
     id: 'loose-side', title: 'Push on the loose side',

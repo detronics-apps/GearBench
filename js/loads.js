@@ -26,6 +26,8 @@ export function shaftLoads(model, box, result) {
   const loads = Object.fromEntries(box.shafts.map((s) => [s.id, []]));
   const gearAt = (id) => box.gears.find((g) => g.id === id);
   const shaftFor = (id) => box.shafts.find((s) => s.gearIds.includes(id));
+  // A gear that turns freely leans on the shaft but does not twist it.
+  const twists = (id) => shaftFor(id).turning.includes(id);
   const body = (id) => result?.bodies.find((b) => b.id === id);
 
   // A tensioner feels the chain on both sides of it, so the more the chain bends
@@ -58,7 +60,7 @@ export function shaftLoads(model, box, result) {
     const ux = (follower.x - driver.x) / away;
     const uy = (follower.y - driver.y) / away;
     const push = (gear, fx, fy, fz, side, turn = (gear.geometry.r * side * (ux * fy - uy * fx)) / 1000) => loads[shaftFor(gear.id).id].push({
-      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn,
+      gearId: gear.id, z: (gear.z0 + gear.z1) / 2, fx, fy, fz, ux: ux * side, uy: uy * side, r: gear.geometry.r, turn: twists(gear.id) ? turn : 0,
     });
 
     if (PULL[node.link]) {
@@ -100,13 +102,14 @@ export function assumedLoads(model, box, shaft) {
   const torque = shaft.torque || 0;
   const gears = shaft.gearIds.map((id) => box.gears.find((g) => g.id === id)).filter((g) => g.geometry && torque).sort((a, b) => a.z0 - b.z0);
   // The torque goes in at the end that sticks out and is carried to the far gear.
-  const last = gears.length - 1;
-  const turn = (i) => (shaft.exit === 'none' ? (last > 0 ? { 0: torque, [last]: -torque }[i] : 0) : i === (shaft.exit === 'bottom' ? 0 : last) ? torque : 0) || 0;
-  return gears.map((gear, i) => {
+  const held = gears.filter((g) => shaft.turning.includes(g.id));
+  const last = held.length - 1;
+  const turn = (i) => i >= 0 && (shaft.exit === 'none' ? (last > 0 ? { 0: torque, [last]: -torque }[i] : 0) : i === (shaft.exit === 'bottom' ? 0 : last) ? torque : 0) || 0;
+  return gears.map((gear) => {
     const { tangential, radial, axial } = meshForces(gear.geometry, torque);
     return {
       gearId: gear.id, z: (gear.z0 + gear.z1) / 2, r: gear.geometry.r, ux: 1, uy: 0,
-      fx: -radial, fy: tangential, fz: axial * handOf(model, gear.node), turn: turn(i),
+      fx: -radial, fy: tangential, fz: axial * handOf(model, gear.node), turn: turn(held.indexOf(gear)) || 0,
     };
   });
 }
@@ -246,16 +249,18 @@ export function bushWork(load, rpm, d, length) {
 }
 
 /** What is wrong with running this shaft in bushes, if anything. */
-export function bushProblems(shaft, { rub, statics }) {
-  if (!rub) return [];
-  const out = [];
+export function bushProblems(shaft, { rub, statics, loose = [] }) {
+  const why = (work) => ({
+    p: `is squeezed with ${Number(work.p.toPrecision(3))} MPa and takes ${BUSH.p}`,
+    v: `rubs at ${Number(work.v.toPrecision(3))} m/s and takes ${BUSH.v}`,
+    pv: 'is pressed too hard for this speed, and would run hot',
+  }[work.by]);
+  const out = loose.filter((work) => work.use > 1).map((work) => ({
+    level: 'warn', text: `The bush in ${work.name}, which turns freely on its shaft, ${why(work)}. Use ${work.by === 'v' ? 'a thinner shaft' : 'a wider gear'}.`,
+  }));
+  if (!rub) return out;
   if (rub.use > 1) {
-    const why = {
-      p: `is squeezed with ${Number(rub.p.toPrecision(3))} MPa and takes ${BUSH.p}`,
-      v: `rubs at ${Number(rub.v.toPrecision(3))} m/s and takes ${BUSH.v}`,
-      pv: 'is pressed too hard for this speed, and would run hot',
-    }[rub.by];
-    out.push({ level: 'warn', text: `The bush on ${shaft.name} ${why}. Use ${shaft.still ? 'a wider wheel' : 'ball bearings'}${rub.by === 'v' ? '' : ' or a thicker shaft'}.` });
+    out.push({ level: 'warn', text: `The bush on ${shaft.name} ${why(rub)}. Use ${shaft.still ? 'a wider wheel' : 'ball bearings'}${rub.by === 'v' ? '' : ' or a thicker shaft'}.` });
   }
   if (!shaft.still && statics.axial > 0.05 * Math.max(...statics.bearings.map((b) => b.radial))) {
     out.push({ level: 'warn', text: `The slanted teeth on ${shaft.name} push it along with ${Number(statics.axial.toPrecision(3))} N, and a plain bush does not hold that. Use ball bearings, or double helical teeth.` });
@@ -273,13 +278,19 @@ export function shaftDuty(shaft, loads) {
     // A bush has no such date. It wears a little at a time, and `rub` says how hard.
     hours: shaft.bearing.C ? bearingHours(shaft.bearing.C, b.radial, b.side === fixed ? statics.axial : 0, shaft.rpm ?? 0) : null,
   }));
-  const wheel = shaft.design.parts.find((p) => p.kind === 'bush');
+  const wheel = shaft.design.parts.find((p) => p.kind === 'bush' && !p.loose);
+  // Each gear that turns freely has a bush that carries what pushes on that gear.
+  const loose = shaft.design.parts.filter((p) => p.loose && p.kind === 'bush').map((p) => {
+    const own = loads.filter((l) => l.gearId === p.for);
+    return { id: p.for, name: p.name, ...bushWork(Math.hypot(...['fx', 'fy'].map((k) => own.reduce((sum, l) => sum + l[k], 0))), p.slip, p.d, p.z1 - p.z0) };
+  });
   const push = (key) => loads.reduce((sum, l) => sum + l[key], 0);
-  const rub = !statics || shaft.bearing.C ? null
+  // Nothing rubs where a shaft is fixed in the wall.
+  const rub = !statics || shaft.bearing.C || ['press', 'bolt'].includes(shaft.bearing.kind) ? null
     : wheel ? bushWork(Math.hypot(push('fx'), push('fy')), shaft.rpm, wheel.d, wheel.z1 - wheel.z0)
       : bushWork(Math.max(...bearings.map((b) => b.radial)), shaft.rpm, shaft.bearing.d, shaft.bearing.B);
   return {
-    statics, bearings, rub, worst: worstStep(shaft.design, statics, shaft.torque),
+    statics, bearings, rub, loose, worst: worstStep(shaft.design, statics, shaft.torque),
     hours: Math.min(Infinity, ...bearings.map((b) => b.hours ?? Infinity)),
   };
 }

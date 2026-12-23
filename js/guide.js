@@ -33,6 +33,8 @@ export const SEARCH_ALIASES = {
   'things to find': ['achievements', 'hidden', 'explore', 'secrets', 'badges'],
   bore: ['hole', 'shaft hole', 'centre hole', 'mount'],
   keyway: ['key', 'slot', 'grub screw', 'fix to shaft', 'stop it slipping'],
+  'free to turn': ['loose', 'idle', 'spins on the shaft', 'not driven', 'different speeds', 'coaxial', 'freewheel', 'clock', 'change gear', 'two speeds on one shaft'],
+  'stands still': ['stationary shaft', 'fixed shaft', 'axle', 'no bearings', 'press fit', 'bolted shaft'],
   spline: ['splined', 'many keys', 'sliding gear'],
   hexagon: ['hex', 'hexagonal', 'six sided', 'hex bar', 'hex shaft', 'allen'],
   holes: ['cutout', 'cut out', 'lighter', 'weight', 'lightening', 'spokes', 'save material', 'drill'],
@@ -126,9 +128,9 @@ export const HOWTOS = [
     ],
   },
   {
-    id: 'two-outputs', title: 'Give one input two outputs', category: 'Gearbox',
+    id: 'two-outputs', title: 'Give one input more than one output', category: 'Gearbox',
     steps: [
-      'Under Start from, pick One in, two out. Or select the input gear and use Add → Meshed twice.',
+      'Under Start from, pick One in, three out. Or select the input gear and use Add → Meshed once for every output.',
       'Click each driven shaft in the top view and set it to Output.',
       'Choose the side each one leaves by. Outputs can go out opposite the input.',
       'Click an output to read its speed and ratio in the tiles.',
@@ -200,6 +202,24 @@ export const HOWTOS = [
       'Both gears get holes in the same place. Loose pins go through them: dowel pins, a piece of rod, or a piece of 3D printer filament. They are on the parts list.',
       'It says how much the pins can pass on. More pins, thicker or further out, with less gap between the gears, can take more.',
       'For a 3D print, leave about 0.2 mm of play in the holes. Glue the pins, or press them into one of the gears, so they stay in.',
+    ],
+  },
+  {
+    id: 'free-gear', title: 'Let a gear turn freely on its shaft', category: 'Gear train',
+    steps: [
+      'At Advanced, select a gear. Under On its shaft it is, choose Free to turn. The gear that is driven has no choice: it is fixed.',
+      'It now runs on a brass bush, and the shaft only holds it up. If nothing else turns it, it stands still, and so does what hangs on it.',
+      'To see two speeds on one shaft, pick Clock hands under Start from. The hour gear is turned by the counter shaft, 12 times slower than the shaft it sits on.',
+      'To bring a gear of your own back to a shaft, select it and choose that shaft under Sits on. The bench gives it the number of teeth that reaches.',
+      'If two fixed gears want to turn one shaft at two speeds, the bench says so. Let one of them turn freely.',
+    ],
+  },
+  {
+    id: 'still-shaft', title: 'Use a shaft that stands still, without bearings', category: 'Gearbox',
+    steps: [
+      'At Advanced, set every gear on the shaft to Free to turn. An idler is a good one to try.',
+      'Nothing turns the shaft now, so it is pressed into the walls and the bearings are gone from the parts list.',
+      'Under Held in the wall by, choose A nut at each end if it has to come out again, or Ball bearings if you want them anyway.',
     ],
   },
   {
@@ -498,6 +518,7 @@ export const FEATURES = [
   { name: 'Set the pitch diameter directly', where: 'Single gear → Pitch diameter, at Advanced', what: 'Type the diameter you need and the module follows from the tooth count. That is how you hit a centre distance you have been given.' },
   { name: 'Keyways and splines', where: 'Single gear → Bore and fixing', what: 'DIN 6885 keys and DIN 5463 splines, defaulting from the bore size. They are real geometry: they turn with the teeth and go out in the DXF and the STL.' },
   { name: 'Holes and pins', where: 'Single gear → Holes and pins, at Advanced', what: 'Take weight off, add a handle, or lock a gear to the one beside it with dowel pins, rod or filament. Both gears get the same holes.' },
+  { name: 'Two speeds on one shaft', where: 'Gear train → Selected → On its shaft it is, at Advanced', what: 'A gear can turn freely on a shaft instead of with it, like the hands of a clock. If none is fixed to it, the shaft stands still and needs no bearings.' },
   { name: 'Hex bar for a shaft', where: 'Shafts and bearings → Gears are held by → Hexagon', what: 'No key to make. The hole, the shaft and the parts list all use the size across the flats, as the bar is sold.' },
   { name: 'The ratio solver loads into the designer', where: 'Ratio solver → Candidates', what: 'Click any candidate row and it becomes a real train you can keep building on.' },
   { name: 'Every tool explains itself', where: 'under the drawing, "How this works"', what: 'The concept in plain language, the formula, and that formula worked through with the numbers currently on screen.' },

@@ -16,7 +16,7 @@
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
-import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, sprocketsBeside, subtree, updateNode } from './train.js';
+import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -121,12 +121,16 @@ export function layoutTrain(model) {
     const node = pending.shift();
     if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); taken.add(spot(node)); continue; }
     const anchor = positions[node.parent];
-    if (!anchor) { pending.push(node); continue; }
+    const host = hostOf(model, node);
+    if (!anchor || (host && !positions[host.id])) { pending.push(node); continue; }
 
     planes[node.id] = planeOf(model, node, planes);
     const distance = linkDistance(model, node);
     const angle = (Number(node.angle) || 0) * DEG;
-    place(node, anchor.x + distance * Math.cos(angle), anchor.y + distance * Math.sin(angle));
+    // Back on a shaft that is already there, its place is not a choice any more.
+    if (host) place(node, positions[host.id].x, positions[host.id].y);
+    else place(node, anchor.x + distance * Math.cos(angle), anchor.y + distance * Math.sin(angle));
+    if (host) taken.add(spot(node));
     // A third gear on the same shaft goes past the second, not through it.
     if (node.link === 'shaft') {
       while (taken.has(spot(node))) planes[node.id] += node.side === 'below' ? -1 : 1;
@@ -213,7 +217,8 @@ export function collisionsIn(model, positions, radii, planes = {}) {
       if (!pa || !pb) continue;
 
       const gap = Math.hypot(pa.x - pb.x, pa.y - pb.y);
-      if (gap < 1e-6) continue;                       // same shaft, on purpose
+      // One shaft, and one layer: only a gear that came back to a shaft can end up there.
+      if (gap < 1e-6 && !hostOf(model, a) && !hostOf(model, b)) continue;
       const reach = (radii[a.id] || 0) + (radii[b.id] || 0);
       if (gap < reach - 1e-6) out.push({ a: a.id, b: b.id, overlap: reach - gap, gap });
     }
@@ -249,8 +254,9 @@ export function centreGroup(model, id) {
   for (let grew = true; grew;) {
     grew = false;
     for (const node of model.nodes) {
-      if (!coaxial(model, node) || group.has(node.id) === group.has(node.parent)) continue;
-      group.add(node.id).add(node.parent);
+      const beside = coaxial(model, node) ? node.parent : hostOf(model, node)?.id;
+      if (!beside || group.has(node.id) === group.has(beside)) continue;
+      group.add(node.id).add(beside);
       grew = true;
     }
   }
@@ -280,11 +286,11 @@ export function moveOf(model, id) {
   const node = nodeById(model, id);
   if (node?.link === 'tension') return { group: new Set([id]), away: null, why: node.locked ? 'locked' : null, edge: id, pivot: null, slide: true };
   const group = centreGroup(model, id);
-  const edges = model.nodes.filter((n) => n.parent && n.link !== 'tension' && group.has(n.id) !== group.has(n.parent));
+  const edges = model.nodes.filter((n) => n.parent && n.link !== 'tension' && !hostOf(model, n) && group.has(n.id) !== group.has(n.parent));
   const across = (edge) => (group.has(edge.id) ? edge.parent : edge.id);
   const lockedBeyond = (edge) => {
     const below = new Set(subtree(model, edge.id).map((n) => n.id));
-    return model.nodes.some((n) => n.locked && n.link !== 'tension' && below.has(n.id) !== group.has(edge.id));
+    return model.nodes.some((n) => n.locked && n.link !== 'tension' && below.has(hostOf(model, n)?.id ?? n.id) !== group.has(edge.id));
   };
   const usual = edges.find((edge) => group.has(edge.id)) ?? edges[0];
   const away = usual ? across(usual) : null;

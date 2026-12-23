@@ -20,8 +20,22 @@ STL, the DXF and the parts list. In the DXF, pins are on a layer of their own.
 **Lock two gears together with pins.** For gears next to each other on one shaft.
 Both get holes in the same place, and loose pins go through them: dowel pins, plain
 rod of 2 to 12 mm cut to length, or a piece of 3D printer filament. The bench offers
-the sizes that fit and puts the pins on the parts list. They are never part of a gear. It says how much they can pass on, and warns
-when they have to do it alone and cannot.
+the sizes that fit and puts the pins on the parts list. They are never part of a gear.
+It says how much they can pass on, and warns when they have to do it alone and cannot.
+
+**Gears on one shaft can turn at their own speeds.** Set a gear to Free to turn, at
+Advanced, and it runs on a brass bush: the shaft holds it up and does not turn it. A
+gear can also come back to a shaft the train has been on before. The new example
+Clock hands shows both: two gears on one shaft, one 12 times slower. The bench says
+when a loose gear is turned by nothing, and when two fixed gears would jam the shaft.
+
+**A shaft that stands still.** If no gear is fixed to a shaft, it has no need to
+turn. It is then pressed into the walls, or bolted with a nut at each end, and needs
+no bearings.
+
+**Examples.** One in, two out is now One in, three out, with all three at the same
+speed. Chain drive and Belt drive are gone from the list: Bicycle gears and 3D
+printer belt show the same things.
 
 **Hexagonal holes and hex shafts.** Six flats turn the gear, with no key to make.
 The shaft is either hex bar in a size you can buy, with round ends for the bearings,

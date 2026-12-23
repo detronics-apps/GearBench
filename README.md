@@ -38,6 +38,8 @@ screen.
 - **Internal mesh** — a pinion inside a ring gear. Keeps direction.
 - **Shaft (compound)** — two gears on one shaft. Same speed, and a step to the next axial
   plane, which is why compound gears that overlap on a flat drawing do not touch in reality.
+- **Free on the shaft** — a gear on a bush, with a speed of its own, such as the hour hand of a
+  clock on the shaft of the minute hand. A shaft that no gear is fixed to stands still.
 - **Belt** — a timing belt, where the centre distance is yours to choose: GT2, HTD, T2.5, T5 or MXL, with
   pulleys cut to suit and flanges at 45°, 90° or none.
 - **Chain** — sprockets for the common chain sizes, a chain that moves between them, its length in
@@ -46,7 +48,7 @@ screen.
   the Willis equation, including the assembly condition and planet clearance.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
-- **Shafts** — ball bearings, brass bushes, or a slotted hole with wing nuts; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
+- **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
   bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
 - **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
 - **Bores** — plain, one or two keyways to DIN 6885, straight-sided splines to DIN 5463, or a

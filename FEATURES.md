@@ -107,7 +107,7 @@ carry a load for a living still needs ISO 6336.
 **What it does:** loose wheels that take the slack out of a chain or belt.
 **Why it is there:** "we'll have two gears that's connected with the chain. But then I can add between them a third or fourth gear that I can use to tension chain or the belt."
 **How it was decided:** the last one added settles where the chain has a whole, even number of links, because that is the only place where a real chain fits. The others stay where they are put.
-**Show it:** Chain drive → Add → Tensioner → drag its handle.
+**Show it:** Bicycle gears → Add → Tensioner → drag its handle.
 
 ### Pulleys for real belts            (v2.1.0, 2026-12-23)
 **What it does:** pulleys with the grooves of a GT2, HTD, T or MXL belt, and flanges at both sides.
@@ -119,7 +119,7 @@ carry a load for a living still needs ISO 6336.
 **What it does:** chooses what a shaft runs in, and clamps a tensioner in a slot with wing nuts.
 **Why it is there:** "I want to be able to select either bearing or a bush, like a brass bush. Or in the case of a tensioning pulley, like just a slotted hole, and then the shaft just moves within that slot. And then we can even use like a wing nut at the ends to fasten it in position."
 **How it was decided:** a clamped shaft cannot turn, so the wheel turns on a bush inside it. That follows by itself, and nobody has to ask for it.
-**Show it:** Belt drive → Add → Tensioner → tap the view from above.
+**Show it:** 3D printer belt → Add → Tensioner → tap the view from above.
 
 ### The shaft as a beam            (v2.1.0, 2026-12-23)
 **What it does:** draws the forces on a shaft, and the shear, bending and torque they cause.
@@ -142,6 +142,12 @@ carry a load for a living still needs ISO 6336.
 **Why it is there:** "Making cutouts. To save weight… connecting gears together. that are stacked… add like a handle to the gear. So that you can rotate it by hand. Or have a cam follower follow that pin… All of it is just like adding a circle to the side of the gear and patterning it around the center."
 **How it was decided:** those last words are the design: one list of circles on a gear, cut out or standing up. The buttons only fill in a first size that fits. What joins two gears is part of neither: "both gears get holes in the same location. And then metal off-the-shelf [pins] are used for the connection." So the pins are written down once, and both gears get their holes from that. They can be dowel pins in the lengths a supplier stocks, but also "a standard 2/3/4/5mm rod. Or even filament from a 3D printer", each with its own strength. A pin sweeps a whole ring as it turns, so it is checked against everything in that ring. The follower itself waits for motion in a line, with the racks.
 **Show it:** Compound train → Advanced → click Counter A → Holes and pins → Lock to Counter B, then Holes to save weight → 3D.
+
+### Gears that turn freely on their shaft            (v2.2.0, 2026-12-23)
+**What it does:** a gear can run on a bush instead of turning with its shaft, and sit on a shaft that turns at another speed. A shaft with nothing fixed to it stands still, without bearings.
+**Why it is there:** "Just because two gears are on the same shaft does not mean that they are both driven by that shaft. It doesn't necessarily mean they're spinning at the same RPMs." And: "the shaft can then be a stationary shaft that gets bolted or just pressed in, and the gears around it just spins on the shaft."
+**How it was decided:** a train is a tree, and a gear that comes back to an earlier shaft would make a loop. So it hangs off the gear it meshes with, and only says whose shaft it sits on. That works while both pairs are equally far apart; the bench offers only shafts it can reach, with the teeth for it. A loose gear that nothing turns stands still, instead of leaving the whole train without an answer.
+**Show it:** Start from → Clock hands → 3D. Then Idler → Advanced → click Idler → Free to turn, and look at the parts list.
 
 ### Hexagonal holes and hex shafts            (v2.2.0, 2026-12-23)
 **What it does:** six flats turn the gear instead of a key, on hex bar or on a hexagon cut on a round bar.

@@ -58,8 +58,8 @@ export const LINKS = {
     id: 'shaft',
     label: 'Same shaft',
     short: 'Shaft',
-    summary: 'Two gears keyed to one shaft. Identical speed.',
-    detail: 'Nothing is geared here at all: n₂ = n₁. This is how a train gets a second stage — a big gear takes the drive in, a small gear on the same shaft passes it on, and the reductions multiply.',
+    summary: 'Two gears on one shaft. The same speed, unless you let one turn freely.',
+    detail: 'Nothing is geared here at all: n₂ = n₁. This is how a train gets a second stage — a big gear takes the drive in, a small gear on the same shaft passes it on, and the reductions multiply. A gear can also be only held up by the shaft and turn freely on it, on a bush.',
   },
   belt: {
     id: 'belt',
@@ -236,11 +236,120 @@ export const faceOf = (model, node) => {
 };
 export const materialIdOf = (model, node) => node.material ?? model.defaults.material ?? 'steel';
 
-/** The gear a shaft is named after: the first one hung on it. */
-export function shaftIdOf(model, nodeId) {
+/** The first gear on a shaft, going by what was hung on what. */
+function homeOf(model, nodeId) {
   let node = nodeById(model, nodeId);
   while (node?.parent && node.link === 'shaft') node = nodeById(model, node.parent);
-  return node?.id ?? null;
+  return node ?? null;
+}
+
+/** The gear a shaft is named after: the first one hung on it. */
+export function shaftIdOf(model, nodeId) {
+  const home = homeOf(model, nodeId);
+  return (hostOf(model, home) ?? home)?.id ?? null;
+}
+
+/* ----------------------------------------- one shaft, more than one speed -- */
+
+/*
+ * Two ways for gears on one shaft not to turn alike. One can be `loose`: it runs on a
+ * bush, and the shaft only holds it up. And a gear can come back to a shaft the train
+ * has been on before, like the hour hand of a clock. A train is a tree, so such a gear
+ * hangs off the one it meshes with, and `over` names the shaft it sits on.
+ */
+
+const meshDistance = (model, node, z = node.z) => {
+  const parent = nodeById(model, node.parent);
+  return centreDistance({ m: gearSpec(model, parent).m, z1: parent.z, z2: z });
+};
+
+/** The mesh that joins one shaft straight to another, if there is one. */
+const meshBetween = (model, a, b) => model.nodes.find((n) => {
+  if (n.link !== 'mesh' || !n.parent) return false;
+  const ends = [homeOf(model, n.id), homeOf(model, n.parent)];
+  return ends.includes(a) && ends.includes(b);
+}) ?? null;
+
+/** The shaft this gear asks to sit on, and how far that is from the gear it meshes with. */
+function askedHost(model, node) {
+  if (!node?.over || node.kind !== 'gear' || node.link !== 'mesh') return null;
+  const host = homeOf(model, node.over);
+  // One step only: a shaft that is itself somewhere else's guest has none.
+  if (!host || host === node || host.kind !== 'gear' || host.over) return null;
+  const beside = homeOf(model, node.parent);
+  const between = host !== beside && meshBetween(model, host, beside);
+  return between && between !== node ? { host, far: meshDistance(model, between) } : null;
+}
+
+/** The first gear of the shaft this one comes back to, if its teeth do reach that far. */
+export function hostOf(model, node) {
+  const asked = askedHost(model, node);
+  return asked && Math.abs(asked.far - meshDistance(model, node)) < 0.005 ? asked.host : null;
+}
+
+/** The teeth a gear needs to sit on the shaft `far` away, or null if no whole number does it. */
+function teethToReach(model, node, far) {
+  const parent = nodeById(model, node.parent);
+  const z = Math.round((2 * far) / gearSpec(model, parent).m - parent.z);
+  return z >= 6 && z <= TEETH[1] && Math.abs(meshDistance(model, node, z) - far) < 0.005 ? z : null;
+}
+
+/** The shafts a gear could sit on besides one of its own, and the teeth it needs for each. */
+export function shaftsInReach(model, id) {
+  const node = nodeById(model, id);
+  if (node?.kind !== 'gear' || node.link !== 'mesh' || model.nodes.some((n) => n.over && homeOf(model, n.over) === node)) return [];
+  const homes = [...new Set(model.nodes.map((n) => homeOf(model, n.id)))];
+  return homes.map((host) => {
+    const asked = askedHost(model, { ...node, over: host.id });
+    const z = asked && host !== node ? teethToReach(model, node, asked.far) : null;
+    return z && { id: host.id, z };
+  }).filter(Boolean);
+}
+
+/** Put a gear on a shaft it can reach, with the teeth for it, turning freely. Or, with no `hostId`, back on its own. */
+export function shareShaft(model, id, hostId) {
+  const next = copy(model);
+  const node = nodeById(next, id);
+  const there = shaftsInReach(model, id).find((s) => s.id === hostId);
+  if (there) Object.assign(node, { over: there.id, z: there.z, loose: true });
+  else { delete node.over; delete node.loose; }
+  return next;
+}
+
+/**
+ * Could this gear turn freely on its shaft? Not the one that is driven, because that is
+ * where the motor holds the shaft, nor a sprocket: those turn as one, or a chain could not
+ * change between them.
+ * ponytail: not on the shafts of a planetary set, which has only one until it gets its own.
+ */
+export const canTurnFree = (model, node) => node?.kind === 'gear' && !node.chain && !['tension', 'internal'].includes(node.link)
+  && !Object.hasOwn(model.drives ?? {}, node.id) && homeOf(model, node.id).link !== 'shaft'
+  && !model.nodes.some((n) => n.parent === node.id && n.link === 'internal');
+export const isLoose = (model, node) => node?.loose === true && canTurnFree(model, node);
+
+/**
+ * Which gears turn as one: held by the same shaft, or pinned to each other. For every
+ * gear, the first of the ones it turns with.
+ * ponytail: pins count wherever the two are on the shaft; js/gearbox.js says so if they do not meet.
+ */
+export function turnsWith(model) {
+  const first = Object.fromEntries(model.nodes.map((n) => [n.id, n.id]));
+  const place = Object.fromEntries(model.nodes.map((n, i) => [n.id, i]));
+  const join = (a, b) => {
+    const [to, from] = [first[a], first[b]].sort((x, y) => place[x] - place[y]);
+    for (const id of Object.keys(first)) if (first[id] === from) first[id] = to;
+  };
+  // Past a planetary set the shaft is another one, whatever it is called.
+  const along = (node) => { let at = node; while (at.link === 'shaft' && nodeById(model, at.parent)?.kind === 'gear') at = nodeById(model, at.parent); return (hostOf(model, at) ?? at).id; };
+  const gears = model.nodes.filter((n) => n.kind === 'gear');
+  const on = Object.fromEntries(gears.map((n) => [n.id, along(n)]));
+  const held = {};
+  for (const n of gears) {
+    if (isLoose(model, n)) continue;
+    if (held[on[n.id]]) join(held[on[n.id]], n.id); else held[on[n.id]] = n.id;
+  }
+  for (const n of gears) for (const f of n.features ?? []) if (f.kind === 'dowel' && on[f.into] === on[n.id]) join(n.id, f.into);
+  return first;
 }
 
 /* --------------------------------------------------------------- chains -- */
@@ -370,6 +479,8 @@ function settleChains(model) {
     if (TOOTHED.includes(node.link)) delete node.chain;
     if (node.link !== 'chain') delete node.on;
   }
+  // Nor can a gear come back to a shaft that has gone, or that is no longer next to its own.
+  for (const node of model.nodes) if (node.over && !askedHost(model, node)) delete node.over;
   // A tensioner is nothing without a belt or chain to lean on, and runs on whichever it is.
   model.nodes = model.nodes.filter((n) => n.link !== 'tension' || ['belt', 'chain'].includes(nodeById(model, n.parent)?.link));
   for (const node of model.nodes) {
@@ -541,6 +652,7 @@ export function buildSystem(model) {
   const rows = [];
 
   const row = () => new Array(ids.length).fill(0);
+  const together = turnsWith(model);
   const add = (coefficients, rhs, meta) => {
     A.push(coefficients);
     b.push(rhs);
@@ -606,6 +718,8 @@ export function buildSystem(model) {
         why: LINKS.tension.summary,
       });
     } else if (link === 'shaft' || node.kind === 'planetary') {
+      // One of them turns freely, so the shaft says nothing about its speed.
+      if (node.kind === 'gear' && parent.kind === 'gear' && together[node.id] !== together[parent.id]) continue;
       coefficients[i] = 1;
       coefficients[j] = -1;
       add(coefficients, 0, {
@@ -623,6 +737,20 @@ export function buildSystem(model) {
         why: LINKS[link].summary,
       });
     }
+  }
+
+  // What the train itself does not say: gears that turn as one with something in between.
+  for (const node of model.nodes) {
+    const mate = together[node.id];
+    if (mate === node.id || (node.link === 'shaft' && together[node.parent] === mate)) continue;
+    const coefficients = row();
+    coefficients[index.get(mate)] = 1;
+    coefficients[index.get(node.id)] = -1;
+    add(coefficients, 0, {
+      kind: 'shaft', nodeId: node.id,
+      text: `n_${label(model, node.id)} = n_${label(model, mate)}`,
+      why: 'Held by the same shaft, or pinned to each other, so the speeds are identical.',
+    });
   }
 
   for (const [id, rpm] of Object.entries(model.drives || {})) {
@@ -674,12 +802,17 @@ function teethOfBody(model, node, bodyId) {
 export function stepsFromInput(model) {
   const startId = Object.keys(model.drives || {})[0]?.split('.')[0];
   const steps = {};
+  const together = turnsWith(model);
+  // The drive does not get past a gear that turns freely, but it does reach everything else on the shaft.
+  const apart = (node) => node.link === 'shaft' && node.kind === 'gear' && nodeById(model, node.parent)?.kind === 'gear' && together[node.id] !== together[node.parent];
   let edge = startId && nodeById(model, startId) ? [startId] : [model.nodes[0]?.id];
   for (let n = 0; edge.length; n += 1) {
     for (const id of edge) steps[id] = n;
+    const at = new Set(edge.map((id) => together[id]));
     edge = model.nodes.flatMap((node) => [
-      edge.includes(node.parent) ? node.id : null,
-      edge.includes(node.id) ? node.parent : null,
+      edge.includes(node.parent) && !apart(node) ? node.id : null,
+      edge.includes(node.id) && !apart(node) ? node.parent : null,
+      at.has(together[node.id]) ? node.id : null,
     ]).filter((id) => id && !(id in steps));
   }
   return steps;
@@ -696,7 +829,19 @@ export function stepsFromInput(model) {
  */
 export function solveTrain(model) {
   const system = buildSystem(model);
-  const solution = solveLinear(system.A, system.b);
+  let solution = solveLinear(system.A, system.b);
+  // A loose gear that nothing turns stands still, and so does whatever hangs on it.
+  const standing = [];
+  for (const node of solution.status === 'underdetermined' ? model.nodes.filter((n) => isLoose(model, n)) : []) {
+    const row = system.ids.map((id) => (id === node.id ? 1 : 0));
+    const next = solveLinear([...system.A, row], [...system.b, 0]);
+    if (next.status === 'inconsistent' || next.rank === solution.rank) continue;
+    system.A.push(row);
+    system.b.push(0);
+    system.rows.push({ kind: 'loose', nodeId: node.id, text: `n_${label(model, node.id)} = 0`, why: 'It turns freely on its shaft and nothing turns it, so it stands still.' });
+    standing.push(node.id);
+    solution = next;
+  }
   const speeds = {};
   if (solution.x) system.ids.forEach((id, i) => { speeds[id] = clean(solution.x[i]); });
 
@@ -730,7 +875,7 @@ export function solveTrain(model) {
     bodies: results,
     rows: system.rows,
     system,
-    problems: trainProblems(model, solution),
+    problems: trainProblems(model, solution, standing),
   };
 }
 
@@ -753,10 +898,27 @@ export function ratioBetween(result, fromId, toId) {
 
 /* ------------------------------------------------------------- problems -- */
 
-export function trainProblems(model, solution) {
+export function trainProblems(model, solution, standing = []) {
   const problems = [];
+  const named = (id) => nodeById(model, id)?.name || id;
 
-  if (solution.status === 'inconsistent') {
+  const together = turnsWith(model);
+  const jam = solution.status === 'inconsistent' && model.nodes.find((n) => hostOf(model, n) && together[n.id] !== n.id);
+  for (const id of standing) {
+    problems.push({ level: 'warn', nodeId: id, text: `${named(id)} turns freely on its shaft and nothing else turns it, so it stands still, and so does whatever it should drive. Let it mesh with a gear that turns, or fix it to the shaft.` });
+  }
+  for (const node of model.nodes) {
+    const asked = askedHost(model, node);
+    if (!asked || hostOf(model, node)) continue;
+    const z = teethToReach(model, node, asked.far);
+    problems.push({ level: 'warn', nodeId: node.id, text: `${named(node.id)} no longer reaches the shaft of ${named(asked.host.id)}, so it has one of its own. ${z ? `With ${z} teeth it would.` : 'No whole number of teeth fits.'}` });
+  }
+  if (jam) {
+    problems.push({
+      level: 'error', nodeId: jam.id,
+      text: `${named(jam.id)} and ${named(together[jam.id])} are both fixed to one shaft, and their teeth would turn it at two speeds, so nothing can move. Let one of them turn freely.`,
+    });
+  } else if (solution.status === 'inconsistent') {
     problems.push({
       level: 'error',
       text: 'These speeds cannot all be true at once. Something is driven and held at the same time, or two drives disagree through the gearing.',
@@ -1010,10 +1172,10 @@ export function toggleGround(model, bodyId) {
 /** Which sides of the box a shaft can come out of, and how heavy its bearings are. */
 export const SHAFT_EXITS = ['none', 'top', 'bottom', 'both'];
 /** What a shaft runs in: a ball bearing by weight, a plain bush, a slotted hole (tensioners only), or nothing. */
-export const BEARING_SERIES = ['light', 'standard', 'heavy', 'bush', 'slot', 'none'];
+export const BEARING_SERIES = ['light', 'standard', 'heavy', 'bush', 'slot', 'press', 'bolt', 'none'];
 /** How a shaft is made and what holds things on it. Left out, js/shaft.js decides. */
 const SHAFT_CHOICES = {
-  ends: ['straight'],                  // no step down for the bearings
+  ends: ['straight', 'stepped'],       // whether the ends are thinner than the middle
   stop: ['top', 'bottom', 'none'],     // which side the end stop is
   hold: ['collar', 'ring', 'none'],    // what keeps the gears against it
   tailFix: ['plain', 'keyway'],        // what is cut into an end that sticks out
@@ -1138,6 +1300,8 @@ export function migrateTrain(incoming) {
       ...(positive(raw.grooveW) ? { grooveW: positive(raw.grooveW) } : {}),
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
+      ...(ownId(raw.over) ? { over: raw.over } : {}),
+      ...(raw.loose === true ? { loose: true } : {}),
       ...(inTable(CHAINS, raw.chain) ? { chain: raw.chain } : {}),
       ...(inTable(BELTS, raw.belt) ? { belt: raw.belt } : {}),
       ...(positive(raw.beltW) ? { beltW: positive(raw.beltW) } : {}),
@@ -1247,6 +1411,21 @@ export const PRESETS = {
       nextId: 5,
     }),
   },
+  clock: {
+    label: 'Clock hands',
+    hint: 'Two gears on one shaft at two speeds: the hour gear turns freely on the shaft of the minute gear, 12 times slower.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Minutes', z: 25, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Counter A', z: 75, parent: 'g1', link: 'mesh', angle: 0 },
+        { id: 'g3', kind: 'gear', name: 'Counter B', z: 20, parent: 'g2', link: 'shaft', angle: 0 },
+        { id: 'g4', kind: 'gear', name: 'Hours', z: 80, parent: 'g3', link: 'mesh', angle: 180, over: 'g1', loose: true },
+      ],
+      drives: { g1: DEFAULT_RPM },
+      nextId: 5,
+    }),
+  },
   ring: {
     label: 'Ring drive',
     hint: 'A pinion inside a ring gear: same direction, and quieter than an external pair.',
@@ -1260,17 +1439,19 @@ export const PRESETS = {
       nextId: 3,
     }),
   },
-  twoOut: {
-    label: 'One in, two out',
-    hint: 'One shaft in from one side, two out of the other, at different speeds.',
+  threeOut: {
+    label: 'One in, three out',
+    hint: 'One shaft in from one side, three out of the other, all at the same speed.',
     build: () => ({
       ...createTrain(),
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
-        { id: 'g2', kind: 'gear', name: 'Slow output', z: 54, parent: 'g1', link: 'mesh', angle: 0 },
-        { id: 'g3', kind: 'gear', name: 'Fast output', z: 27, parent: 'g1', link: 'mesh', angle: 180 },
+        // A third of a turn apart, which leaves room between them.
+        { id: 'g2', kind: 'gear', name: 'Output A', z: 54, parent: 'g1', link: 'mesh', angle: 90 },
+        { id: 'g3', kind: 'gear', name: 'Output B', z: 54, parent: 'g1', link: 'mesh', angle: -30 },
+        { id: 'g4', kind: 'gear', name: 'Output C', z: 54, parent: 'g1', link: 'mesh', angle: -150 },
       ],
-      nextId: 4,
+      nextId: 5,
     }),
   },
   bicycle: {
@@ -1290,31 +1471,6 @@ export const PRESETS = {
       inputTorque: 40,
       box: { mode: 'none', clearance: 6, wall: 16, base: null },
       nextId: 6,
-    }),
-  },
-  chain: {
-    label: 'Chain drive',
-    hint: 'A small sprocket pulls a big one. Odd teeth on an even chain, so the wear goes round.',
-    build: () => ({
-      ...createTrain(),
-      nodes: [
-        { id: 'g1', kind: 'gear', name: 'Motor', z: 17, parent: null, link: null, angle: 0, chain: '08B' },
-        { id: 'g2', kind: 'gear', name: 'Wheel', z: 45, parent: 'g1', link: 'chain', angle: 0, distance: 300, chain: '08B' },
-      ],
-      inputTorque: 10,
-      nextId: 3,
-    }),
-  },
-  belt: {
-    label: 'Belt drive',
-    hint: 'Two toothed pulleys and a belt. Quiet, clean and as far apart as you like.',
-    build: () => ({
-      ...createTrain(),
-      nodes: [
-        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0, belt: 'htd5' },
-        { id: 'g2', kind: 'gear', name: 'Wheel', z: 60, parent: 'g1', link: 'belt', angle: 0, distance: 160, belt: 'htd5' },
-      ],
-      nextId: 3,
     }),
   },
   printer: {

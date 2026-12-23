@@ -17,7 +17,7 @@ import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
 import { helicalPanel, playField, grooveFields, FILE } from './train.js';
-import { TOOTH_CUTS, isWheel, geometryOf, nodeById, solveTrain, handOf, materialIdOf } from '../../train.js';
+import { TOOTH_CUTS, isWheel, isLoose, geometryOf, nodeById, updateNode, solveTrain, handOf, materialIdOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts } from '../../gearbox.js';
 import { sideProblems } from '../../holes.js';
@@ -50,6 +50,7 @@ export function render(ctx) {
     else Object.assign(draft.gear, rest);
   });
 
+  const loose = !!node && isLoose(state.train, node);
   const asOwn = soloTrain(g);
   // Out of the train, a gear also has the holes that the pins of its neighbour go into.
   const box = node ? gearboxOf(state.train, layoutTrain(state.train), solved) : gearboxOf(asOwn, layoutTrain(asOwn));
@@ -279,7 +280,10 @@ export function render(ctx) {
       atLeast('advanced') ? playField(g.backlash, (backlash) => patch({ backlash })) : null,
     ], { key: 'make', group: 'gear' }),
 
-    g.internal ? null : boreSection(g, bore, geometry, patch, !!node),
+    g.internal ? null : loose ? section('Bore and fixing', [
+      el('p', { class: 'muted', text: `It turns freely on its shaft, so it has a plain round hole of ${fmtNum(g.bore, 3)} mm for a brass bush.` }),
+      buttonRow([button('Fix it to its shaft', () => update((draft) => { draft.train = updateNode(draft.train, node.id, { loose: undefined }); }), { small: true, key: 'bore-fix' })]),
+    ], { key: 'bore', group: 'gear' }) : boreSection(g, bore, geometry, patch, !!node),
     side ? holesSection(side, {
       group: 'gear', name: node?.name || 'this gear', geometry, width: g.width, bore: g.bore > 0 ? boreSpec : null, material: g.material,
       materialFor: (other) => materialIdOf(state.train, other.node), onChange: putSides,
@@ -393,7 +397,7 @@ export function render(ctx) {
       ].filter(Boolean),
       addTitle: g.internal || fixed ? 'Put on this gear' : 'Fix it to its shaft with',
       adds: [
-        ...(g.internal || fixed ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
+        ...(g.internal || fixed || loose ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
           label: t.label, note: t.hint, run: () => fix(t.id),
         }))),
         ...(side && atLeast('advanced') ? sideChoices(side).map((c) => ({ label: c.label, note: c.note, run: () => putOn(side, c, node?.name || 'this gear', putSides) })) : []),

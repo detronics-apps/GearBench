@@ -19,10 +19,10 @@
 
 import {
   nodeById, geometryOf, gearSpec, widthOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
-import { boreProblems, flatsOf, HEX_BARS, HEX_PLAY } from './bore.js';
+import { boreProblems, resolveBore, cornersOf, flatsOf, HEX_BARS, HEX_PLAY } from './bore.js';
 import { rimRadius } from './involute.js';
 import { grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
@@ -90,10 +90,15 @@ export const BEARING_LABEL = { light: 'Light', standard: 'Standard', heavy: 'Hea
 export function bearingFor(shaftD, series = 'standard', step = false) {
   if (series === 'none') return null;
   const fits = (size) => size <= shaftD + (step ? -1e-9 : 1e-9);
-  if (series === 'slot') {
+  if (series === 'press') {
+    // It stands still, so there is no bearing: just a hole it is pressed into.
+    const d = step ? [...BEARINGS].reverse().find(([bore]) => fits(bore))?.[0] ?? shaftD : shaftD;
+    return { series, kind: 'press', d, D: d, B: 0, C: null, exact: d === shaftD };
+  }
+  if (series === 'slot' || series === 'bolt') {
     // The end of the shaft is a bolt: through the wall, with a nut outside it.
     const d = [...THREADS].reverse().find(fits) ?? THREADS[0];
-    return { series, kind: 'slot', d, D: d + 0.5, B: 0, C: null, exact: d === shaftD };
+    return { series, kind: series, d, D: d + 0.5, B: 0, C: null, exact: d === shaftD };
   }
   const row = [...BEARINGS].reverse().find(([bore]) => fits(bore)) || BEARINGS[0];
   if (series === 'bush') {
@@ -131,25 +136,37 @@ export function shaftsOf(model, result = null) {
     .filter((n) => n.parent && n.link !== 'shaft' && n.link !== 'tension')
     .map((n) => shaftIdOf(model, n.parent)));
 
+  const together = turnsWith(model);
+
   return [...groups].map(([id, gears]) => {
     const setting = model.shafts?.[id] || {};
+    // Not every gear on it has to turn with it. With none that does it is an axle, and stands still.
+    const loose = gears.filter((g) => isLoose(model, g));
+    const grip = gears.find((g) => !loose.includes(g));
+    const turning = gears.filter((g) => grip && (g.kind === 'planetary' || together[g.id] === together[grip.id] || !loose.includes(g)));
     const isInput = driven.has(id);
     // Only a tensioner has any use for a slot, and it is what makes it adjustable.
     const slots = gears.length === 1 && gears[0].link === 'tension';
-    const series = setting.bearing === 'slot' && !slots ? 'standard' : setting.bearing || (slots ? 'slot' : 'standard');
-    const still = series === 'slot';
-    const auto = isInput ? 'bottom' : feeds.has(id) || gears.some((g) => g.link === 'tension') ? 'none' : 'top';
+    // A shaft that no gear is fixed to has no need to turn, so it needs no bearings either.
+    const cannot = (setting.bearing === 'slot' && !slots) || (['press', 'bolt'].includes(setting.bearing) && grip);
+    const series = (!cannot && setting.bearing) || (slots ? 'slot' : grip ? 'standard' : 'press');
+    const still = ['slot', 'press', 'bolt'].includes(series);
+    const auto = isInput ? 'bottom' : !grip || feeds.has(id) || gears.some((g) => g.link === 'tension') ? 'none' : 'top';
     const exit = still ? 'none' : SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
-    const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
-    const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
+    const body = result?.bodies.find((b) => turning.some((g) => g.id === b.nodeId) && b.member !== 'planet');
+    const twist = (list) => Math.max(...(result?.bodies ?? []).filter((b) => list.some((g) => g.id === b.nodeId)).map((b) => Math.abs(b.torque ?? 0)), 0);
+    const torque = !grip ? 0 : Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
     // One gear with a hexagonal hole makes the whole shaft a hexagon.
-    const hex = still || !gears.some((g) => g.kind === 'gear' && g.link !== 'internal' && g.fix?.type === 'hex') ? null
+    const hex = still || !gears.some((g) => g.kind === 'gear' && g.link !== 'internal' && g.fix?.type === 'hex' && !loose.includes(g)) ? null
       : setting.hex === 'cut' ? 'cut' : 'bar';
     // Its ends have to be turned round for the bearings, so they are always a step down.
-    const step = setting.ends !== 'straight' || !!hex;
-    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : torque, step, factorsOf(model).twist, hex);
+    const step = (setting.ends ?? (series === 'press' ? 'straight' : 'stepped')) !== 'straight' || !!hex;
+    // An axle is not twisted, only bent, but the harder its gears work the thicker it has to be.
+    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : grip ? torque : twist(gears), step, factorsOf(model).twist, hex);
     // The smallest bearing is 3 mm, and it has to go on over the corners.
     const d = Math.max(hex ? { bar: 4, cut: 5 }[hex] : 0, setting.d || suggested);
+    // What a loose gear has to go over: the corners of a hexagon and the teeth of a spline too.
+    const thick = Math.max(d, hex ? cornersOf(flatsOf(d, hex)) : 0, ...gears.filter((g) => g.fix?.type === 'spline' && !loose.includes(g)).map((g) => resolveBore(boreSpecOf(g, { d })).majorDiameter || 0));
     return {
       id,
       name: gears.map((g) => g.name || g.id).join(' + '),
@@ -157,7 +174,11 @@ export function shaftsOf(model, result = null) {
       role: isInput ? 'input' : exit === 'none' ? 'idler' : 'output',
       exit,
       exitAuto: !setting.exit,
-      rpm: body?.rpm ?? null,
+      rpm: grip ? body?.rpm ?? null : 0,
+      loose: loose.map((g) => g.id),
+      turning: turning.map((g) => g.id),
+      axle: !grip,
+      thick,
       torque,
       d,
       suggested,
@@ -167,7 +188,7 @@ export function shaftsOf(model, result = null) {
       bearing: bearingFor(hex ? flatsOf(d, hex) : d, series, step),
       bearingSeries: series,
       slots,
-      // Clamped in its slot, so it stands still and the wheel turns on it.
+      // Clamped in its slot, or fixed in the wall, so it stands still and the wheel turns on it.
       still,
       settings: setting,
     };
@@ -199,7 +220,8 @@ export const shaftOf = (shafts, nodeId) => shafts.find((s) => s.gearIds.includes
  * gear's own.
  */
 export function boreSpecOf(node, shaft) {
-  if (shaft?.still) return { type: 'plain', diameter: bushOn(shaft.d), slotWidth: 0, slotDepth: 0, count: 0, majorDiameter: 0 };
+  // It turns on a bush, so its hole is as big as the outside of that.
+  if (shaft?.still || shaft?.loose?.includes(node?.id)) return { type: 'plain', diameter: bushOn(shaft.thick ?? shaft.d), slotWidth: 0, slotDepth: 0, count: 0, majorDiameter: 0 };
   const fix = node?.fix || {};
   return {
     type: fix.type || 'plain',
@@ -337,10 +359,11 @@ export function gearboxOf(model, layout, result = null) {
   }
   const wrapped = box.mode === 'wrap';
   for (const shaft of shafts.filter((s) => s.still)) {
+    shaft.bearing = { ...shaft.bearing, B: wall };
+    if (shaft.bearingSeries !== 'slot') continue;
     const [id] = shaft.gearIds;
     const loop = Object.values(layout.loops ?? {}).find((l) => l.tensioners[id]);
     const dir = loop?.tensioners[id].dir ?? { x: 0, y: 1 };
-    shaft.bearing = { ...shaft.bearing, B: wall };
     // Two teeth of slack is more than a chain or belt stretches before it is worn out.
     shaft.slot = { dx: dir.x, dy: dir.y, width: shaft.bearing.D, travel: shaft.settings.travel || Math.max(4, Math.round(2 * (loop?.pitch ?? 5))) };
   }
@@ -405,6 +428,7 @@ export function gearboxOf(model, layout, result = null) {
     shaft.design = layShaft(shaft, own.map(({ id, node, geometry, width, z0, z1, r, internal }) => ({
       id, z0, z1, r, name: node.name || id, held: !internal && node.kind !== 'planetary',
       bore: boreSpecOf(node, shaft), material: materialIdOf(model, node),
+      ...(shaft.loose.includes(id) ? { loose: true, slip: (result?.speeds[id] ?? 0) - (shaft.rpm ?? 0) } : {}),
       groove: geometry && !internal ? grooveOf(geometry, width) : null,
       features: gearOf(id).features,
       skirt: geometry?.pulley ? flangeSteps(geometry, width).map(({ z, r: out }) => ({ z, r: Math.max(out, geometry.ra) })) : null,
@@ -713,7 +737,7 @@ function pinProblems({ model, shafts, gears, dowels, loops, inside }) {
     const { torque, by } = dowelTorque(p, materialIdOf(model, gear.node), materialIdOf(model, other.node));
     const carried = shaftOf(shafts, gear.id)?.torque || 0;
     // With a key in both of them the pins are only there to line them up.
-    const alone = [gear, other].some((g) => (g.node.fix?.type || 'plain') === 'plain');
+    const alone = [gear, other].some((g) => (g.node.fix?.type || 'plain') === 'plain' || isLoose(model, g.node));
     // These are rough numbers, so a hair over is not worth a warning.
     if (alone && carried > torque * 1.05) {
       say('warn', `The pins ${between} pass on about ${Number(torque.toPrecision(2))} N·m, and ${Number(carried.toPrecision(3))} goes from one gear to the other. They would ${{ bend: 'bend', shear: 'shear off', crush: 'crush the holes' }[by]}. Use more or thicker pins, or put them further out.`);
@@ -800,6 +824,7 @@ export function trainStrength(model, result) {
   });
   const input = Object.keys(model.drives || {})[0]?.split('.')[0];
   const steps = stepsFromInput(model);
+  const together = turnsWith(model);
 
   const gears = {};
   const thrust = {};
@@ -812,8 +837,9 @@ export function trainStrength(model, result) {
       const load = body(node.id);
       if (!Number.isFinite(load?.torque)) continue;
       const mates = meshes.filter((n) => n === node || n.parent === node.id);
-      const idler = mates.length > 1 && node.id !== input && !model.nodes.some((n) =>
-        (n.link === 'shaft' && n.parent === node.id) || (n === node && n.link === 'shaft'));
+      const alone = isLoose(model, node) && !model.nodes.some((n) => n !== node && together[n.id] === together[node.id]);
+      const idler = mates.length > 1 && node.id !== input && (alone || !model.nodes.some((n) =>
+        (n.link === 'shaft' && n.parent === node.id) || (n === node && n.link === 'shaft')));
       const spec = gearSpec(model, node);
       const able = toothCapacity(spec, {
         width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,

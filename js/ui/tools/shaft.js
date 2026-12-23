@@ -18,7 +18,7 @@ import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
-import { FILE, shaftSizeFields, runsInFields } from './train.js';
+import { FILE, shaftSizeFields, runsInFields, onShaftFields } from './train.js';
 import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
@@ -37,7 +37,7 @@ export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft',
 
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 const STEP_NAME = {
-  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
+  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', wall: 'Part in the wall', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
 };
 
 export function render(ctx) {
@@ -110,6 +110,8 @@ export function render(ctx) {
 
   const limit = factorsOf(model).bend;
   const use = duty.worst.stress / limit;
+  // Its own bushes, or on a shaft that stands still those of the gears that turn on it.
+  const rub = duty.rub ?? (shaft.still ? [...duty.loose].sort((a, b) => b.use - a.use)[0] : null);
   readout.append(
     stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
     shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
@@ -126,7 +128,7 @@ export function render(ctx) {
       note: `of what steel takes, at the ${STEP_NAME[duty.worst.step.kind].toLowerCase()}`,
       info: `Bending and twisting together, against ${fmtNum(limit, 4)} MPa. That is low for steel on purpose: a shaft bends the other way every half turn, and a key slot is where a crack starts.`,
     }),
-    duty.rub ? stat('Bushes work at', `${Math.round(duty.rub.use * 100)}%`, {
+    rub ? stat('Bushes work at', `${Math.round(rub.use * 100)}%`, {
       level: 'advanced',
       note: 'of what oily bronze takes',
       info: `Whichever is worst: how hard the shaft presses (up to ${BUSH.p} MPa), how fast it rubs (up to ${BUSH.v} m/s), or the two together (${BUSH.pv}), which is what makes it hot. A bush has no date it fails on. It slowly wears oval.`,
@@ -155,7 +157,7 @@ export function render(ctx) {
   /* -- sidebar --------------------------------------------------------- */
 
   const fixOf = (id) => boreSpecOf(nodeById(model, id), shaft).type;
-  const held = shaft.gearIds.filter((id) => design.parts.some((p) => p.id === id && p.held));
+  const held = shaft.gearIds.filter((id) => design.parts.some((p) => p.id === id && p.held && !p.loose));
   const fixing = held.every((id) => fixOf(id) === fixOf(held[0])) ? fixOf(held[0]) : null;
   const fixAll = (boreType) => change((m) => held.reduce((next, id) => applyGearSettings(next, id, {
     boreType, boreSlotWidth: 0, boreSlotDepth: 0, boreCount: 0, boreMajor: 0,
@@ -240,6 +242,7 @@ export function render(ctx) {
       gear.kind === 'gear' && !isWheel(gear) ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'on-width',
       }) : null,
+      ...(atLeast('advanced') ? onShaftFields(model, gear, change) : []),
       buttonRow([
         button('Add a gear', addOne, { small: true, key: 'on-add' }),
         removable ? button(removeLabel, removeOne, { small: true, key: 'on-remove' }) : null,
@@ -270,7 +273,7 @@ export function render(ctx) {
       holdField(),
       shaft.hex ? null : chipField('Ends', [
         { value: 'stepped', label: 'Stepped down' }, { value: 'straight', label: 'Same all along' },
-      ], shaft.settings.ends || 'stepped', (ends) => patch({ ends: ends === 'straight' ? ends : undefined }), {
+      ], shaft.settings.ends || (shaft.bearingSeries === 'press' ? 'straight' : 'stepped'), (ends) => patch({ ends }), {
         info: 'A step gives each bearing an edge to be pressed up against, and lets it slide on without scraping over the gear seat.',
       }),
       shaft.exit === 'none' ? null : numberField('How far it sticks out', design.steps.find((s) => s.kind === 'end') ? lengthOf(design.steps.find((s) => s.kind === 'end')) : 0, (tail) => patch({ tail }), {
@@ -308,9 +311,9 @@ export function render(ctx) {
         info: 'The gears do not all push the same way, so the drawing can only show one direction at a time. “Where it bends most” turns it so the biggest bend lies flat on the page.',
       }),
       duty.bearings.length ? table([
-        { key: 'side', label: 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
+        { key: 'side', label: shaft.still ? 'End' : 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
-        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${shaft.bearing.kind === 'slot' ? ', clamped' : b.fixed ? ', held' : ', free to slide'}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
+        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in' }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
       }))) : el('p', { class: 'field__hint', text: 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
@@ -420,18 +423,29 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} ${s.hex ? ' ' : 'Ø'}${mm(s.hex?.flats ?? s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
   const key = design.keys.find((k) => k.for !== 'end') || design.keys[0];
   const { worst, statics } = duty;
+  const rub = duty.rub ?? duty.loose[0];
   return [
     {
       level: 'simple',
       title: 'Why a shaft has steps',
       plain: [
         'Everything on a shaft has to slide on from an end, and then stop in the right place. So a shaft is thickest somewhere in the middle and gets thinner towards both ends. Every step down is an edge that something rests against.',
-        'The thickest part here is the end stop. The gears slide on from the other side until they touch it, and something on the far side keeps them there. Then a bearing is pressed onto each thin end, up to its own step.',
+        `The thickest part here is the end stop. The gears slide on from the other side until they touch it, and something on the far side keeps them there. ${shaft.still ? 'Then the ends go into the wall.' : 'Then a bearing is pressed onto each thin end, up to its own step.'}`,
       ],
       formula: 'bearing seat < gear seat < end stop\n\nlength = all the steps added up',
       worked: [...chain, `${''.padEnd(29)}${mm(design.length).padStart(6)} mm`].join('\n'),
     },
-    shaft.still ? {
+    shaft.axle ? {
+      level: 'simple',
+      title: 'Why this shaft can stand still',
+      plain: [
+        'Being on a shaft does not have to mean being turned by it. Every gear here runs on a bush of its own, so nothing turns the shaft, and it turns nothing.',
+        'So it needs no bearings. It can be a plain rod, pressed or bolted into the walls. The wheels of most carts and many clocks and toys work like this, because two bearings fewer is cheaper and stronger: a shaft that stands still is bent one way only, and that tires steel far less than being bent all ways round.',
+      ],
+      formula: 'rubbing speed on a bush = speed of the gear − speed of the shaft',
+      worked: duty.loose.map((w) => `${w.name}: ${fmtNum(w.p, 3)} MPa of ${BUSH.p}, ${fmtNum(w.v, 3)} m/s of ${BUSH.v}, together ${fmtNum(w.pv, 3)} of ${BUSH.pv}`).join('\n'),
+    } : null,
+    shaft.slot ? {
       level: 'simple',
       title: 'Why this shaft stands still',
       plain: [
@@ -449,8 +463,8 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
         'A bush is a plain ring that the shaft slides round in, on a film of oil. It is small, quiet, cheap, and does not mind knocks or dirt much. But sliding makes heat, so a bush is for slow or light work, and for things that only move now and then.',
       ],
       formula: 'squeeze p = load / (shaft Ø × length of the bush)\nrubbing speed v = π × Ø × rpm / 60 000\nheat goes with p × v',
-      worked: duty.rub ? `Here: p = ${fmtNum(duty.rub.p, 3)} MPa (up to ${BUSH.p})\nv = ${fmtNum(duty.rub.v, 3)} m/s (up to ${BUSH.v})\np × v = ${fmtNum(duty.rub.pv, 3)} (up to ${BUSH.pv})\n\nIt works at ${Math.round(duty.rub.use * 100)}% of what it can take.`
-        : 'This shaft runs in ball bearings. Choose Brass bushes under Runs in, and the sum for them appears here.',
+      worked: rub ? `Here${rub.name ? `, in ${rub.name}` : ''}: p = ${fmtNum(rub.p, 3)} MPa (up to ${BUSH.p})\nv = ${fmtNum(rub.v, 3)} m/s (up to ${BUSH.v})\np × v = ${fmtNum(rub.pv, 3)} (up to ${BUSH.pv})\n\nIt works at ${Math.round(rub.use * 100)}% of what it can take.`
+        : shaft.still ? 'This shaft stands still, so it has neither. The gears on it run on bushes.' : 'This shaft runs in ball bearings. Choose Brass bushes under Runs in, and the sum for them appears here.',
     },
     shaft.still ? null : {
       level: 'simple',

@@ -17,7 +17,7 @@
  * profile generator.
  */
 
-import { nodeById, planetarySpec, chainEnds } from './train.js';
+import { nodeById, planetarySpec, chainEnds, turnsWith } from './train.js';
 
 const TAU = Math.PI * 2;
 
@@ -99,6 +99,7 @@ export function trainPhases(model, layout, speeds, t = 0) {
   const orbits = {};
   const spin = (bodyId) => rpmToRadPerSecond(speeds?.[bodyId] ?? 0) * t;
 
+  const together = turnsWith(model);
   const pending = [...model.nodes];
   let guard = pending.length * pending.length + 8;
 
@@ -139,7 +140,8 @@ export function trainPhases(model, layout, speeds, t = 0) {
       : angles[parent.id];
 
     if (parent.kind === 'planetary' || node.link === 'shaft') {
-      angles[node.id] = parentAngle;
+      const alike = parent.kind === 'planetary' || node.kind !== 'gear' || together[node.id] === together[parent.id];
+      angles[node.id] = alike ? parentAngle : angles[together[node.id]] ?? spin(node.id);
       continue;
     }
 

@@ -1,6 +1,7 @@
 import { migrate, defaults } from '../js/state.js';
 import { solveTrain, PRESETS, updateNode, updateShaft } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
+import { beltDrive, chainDrive } from './drives.js';
 import { gearboxOf, trainStrength, sideFacts, boreSpecOf, shaftOf } from '../js/gearbox.js';
 import { suggestHoles, suggestHandle, suggestDowels, gramsOf } from '../js/holes.js';
 import { chainReport, beltReport } from '../js/chain.js';
@@ -55,7 +56,9 @@ const busy = (hex) => {
   model = updateNode(model, 'g2', { features: [{ kind: 'hole', d: 12, r: 34, count: 6, start: 0 }, { kind: 'pin', d: 8, r: 44, count: 1, start: 30, side: 'bottom', height: 20 }] });
   return updateNode(model, 'g3', { features: [{ kind: 'dowel', stock: hex ? 'rod' : 'dowel', d: 3, r: 11.5, count: 3, start: 0, into: 'g2', length: 28, play: 0.1 }] });
 };
-const starts = () => [busy(null), busy('cut'), ...Object.values(PRESETS).map((p) => p.build()), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(PRESETS.chain.build(), 'g1', { g1: 10 }).model];
+/** An idler that turns freely on a shaft that is fixed in the wall. */
+const axle = (bearing) => updateShaft(updateNode(PRESETS.idler.build(), 'g2', { loose: true }), 'g2', { bearing });
+const starts = () => [busy(null), busy('cut'), ...Object.values(PRESETS).map((p) => p.build()), axle('press'), axle('bolt'), chainDrive(), beltDrive(), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(chainDrive(), 'g1', { g1: 10 }).model];
 
 /** A real design with a few of its values swapped for something nobody should send. */
 export function scrambled(seed) {

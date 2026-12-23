@@ -67,8 +67,8 @@ const WING_NUTS = Object.freeze([
   [10, 51, 25, 20, 2], [12, 65, 33.5, 24, 2.5], [16, 73, 37.5, 30, 3],
 ]);
 /** The nut for a thread. Past 16 mm no hand is strong enough, so it is a plain one for a spanner. */
-export function nutFor(d) {
-  if (d > 16) return { wing: false, span: half(d * 1.75), h: half(d * 0.8), boss: half(d * 1.75), washer: half(d * 1.85), t: half(d * 0.15) };
+export function nutFor(d, wings = true) {
+  if (d > 16 || !wings) return { wing: false, span: half(d * 1.75), h: half(d * 0.8), boss: half(d * 1.75), washer: half(d * 1.85), t: half(d * 0.15) };
   const row = WING_NUTS.find(([size]) => size >= d) ?? WING_NUTS[0];
   const k = d / row[0];
   return { wing: true, span: row[1] * k, h: row[2] * k, boss: d * 2, washer: row[3] * k, t: row[4] * k };
@@ -132,10 +132,13 @@ export function layShaft(shaft, gears, { wall, twist }) {
   // With no bearing a hexagon is still turned round where it runs in the wall.
   const seat = shaft.bearing?.d ?? (shaft.hex ? shaft.flats * 0.9 : d);
   const inWall = shaft.bearing?.B ?? wall;
-  // A shaft clamped in a slot has a nut on each end of it, outside the wall.
-  const nut = shaft.still ? nutFor(seat) : null;
+  // A shaft clamped in a slot has a nut on each end of it, outside the wall. So does one that is bolted in.
+  const held = shaft.still ? shaft.bearing.kind : null;
+  const nut = held && held !== 'press' ? nutFor(seat, held === 'slot') : null;
 
   const bores = Object.fromEntries(own.filter((g) => g.held).map((g) => [g.id, resolveBore(g.bore)]));
+  // The ones that turn with it. The others run on a bush of their own.
+  const fixed = Object.keys(bores).filter((id) => !own.find((g) => g.id === id).loose);
   const splines = Object.values(bores).filter((b) => b.type === 'spline');
   const spline = splines[0] || null;
   const hex = shaft.hex ? { flats: shaft.flats, kind: shaft.hex } : null;
@@ -195,7 +198,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const out = (side) => shaft.exit === side || shaft.exit === 'both';
   const tail = set.tail || Math.max(8, Math.round(seat * 2.5));
   const steps = [];
-  const inside = nut ? 'slot' : 'bearing';
+  const inside = held === 'slot' ? 'slot' : held ? 'wall' : 'bearing';
   const step = (kind, z0, z1, D, extra = {}) => { if (z1 - z0 > 1e-6) steps.push({ kind, z0, z1, d: D, ...extra }); };
 
   if (shaft.reach.top) {
@@ -246,12 +249,13 @@ export function layShaft(shaft, gears, { wall, twist }) {
   /* -- what goes on it, from the top of the box down ----------------------- */
 
   for (const b of shaft.bearings) {
+    if (held === 'press') continue;
     if (!nut) parts.push({ kind: 'bearing', bush: shaft.bearing.kind === 'bush', side: b.side, z0: b.z0, z1: b.z1, d: seat, D: shaft.bearing.D, B: shaft.bearing.B });
-    else parts.push({ kind: 'nut', side: b.side, ...(b.side === 'top' ? { z0: b.z0 - nut.t - nut.h, z1: b.z0 } : { z0: b.z1, z1: b.z1 + nut.t + nut.h }), d: seat, D: nut.span, nut });
+    else parts.push({ kind: 'nut', side: b.side, ...(b.side === 'top' ? { z0: b.z0 - nut.t - nut.h, z1: b.z0 } : { z0: b.z1, z1: b.z1 + nut.t + nut.h }), d: seat, D: nut.span, nut, ...(held === 'bolt' ? { bolt: true } : {}) });
   }
   own.forEach((gear, i) => {
-    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : hex ? body : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null, ...(gear.features?.length ? { features: gear.features } : {}), ...(gear.skirt?.length ? { skirt: gear.skirt } : {}) });
-    if (nut) parts.push({ kind: 'bush', z0: gear.z0, z1: gear.z1, d: body, D: gear.bore.diameter });
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut || gear.loose ? gear.bore.diameter : hex ? body : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, ...(gear.loose ? { loose: true } : {}), groove: gear.groove || null, ...(gear.features?.length ? { features: gear.features } : {}), ...(gear.skirt?.length ? { skirt: gear.skirt } : {}) });
+    if (nut || (gear.loose && gear.held)) parts.push({ kind: 'bush', z0: gear.z0, z1: gear.z1, d: body, D: gear.bore.diameter, ...(gear.loose ? { loose: true, for: gear.id, name: gear.name, slip: gear.slip } : {}) });
     const next = own[i + 1];
     if (next && next.z0 - gear.z1 > 0.5) {
       parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: clear, D: half(body * 1.3 + 1) });
@@ -266,10 +270,14 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
   if (loose) problems.push({ level: 'info', text: `${shaft.name}: nothing keeps the gears from sliding back off. Add a collar or a snap ring, or press them on.` });
   const flat = Object.keys(bores).filter((id) => bores[id].type === 'hex');
-  if (hex && flat.length < Object.keys(bores).length) {
+  const turned = own.find((g) => g.loose && g.held);
+  if (turned && (hex || spline)) {
+    problems.push({ level: 'warn', text: `${shaft.name}: ${turned.name} turns freely on ${hex ? 'the corners of a hexagon' : 'the teeth of a spline'}, and they would cut into its bush. Hold the other gears with a key, so the shaft is round there.` });
+  }
+  if (hex && flat.length < fixed.length) {
     problems.push({ level: 'warn', text: `${shaft.name}: one gear has a hexagonal hole and another does not. The shaft is a hexagon from the first gear to the last, so give every gear on it the same hole.` });
   }
-  if (!hex && spline && splines.length < Object.keys(bores).length) {
+  if (!hex && spline && splines.length < fixed.length) {
     problems.push({ level: 'warn', text: `${shaft.name}: one gear is on splines and another is not. The splines stand ${mm((body - d) / 2)} proud of the shaft, so the other gear cannot slide over them. Give every gear on this shaft the same fixing.` });
   }
   const T = shaft.torque || 0;
@@ -329,12 +337,12 @@ export const PART_NAME = { bearing: 'Bearing', bush: 'Bush', nut: 'Nut', spacer:
 export function partNote(part, { fixed = null, alone = false } = {}) {
   if (part.bush) return 'A plain ring of brass or bronze, pressed into the wall. The shaft slides round inside it on a film of oil. Cheaper, quieter and smaller than balls, but it does not hold a push along the shaft.';
   switch (part.kind) {
-    case 'nut': return 'It clamps the shaft in its slot. Loosen both, slide the shaft until the chain or belt is tight, and do them up again.';
-    case 'bush': return 'Pressed into the wheel. The shaft is clamped and stands still, so the wheel turns on this.';
+    case 'nut': return part.bolt ? 'It holds the shaft tight in the wall, so the shaft stands still and the gears turn on it.' : 'It clamps the shaft in its slot. Loosen both, slide the shaft until the chain or belt is tight, and do them up again.';
+    case 'bush': return part.loose ? 'Pressed into the gear, which turns on it by itself. The shaft only holds it up. It wants a drop of oil now and then.' : 'Pressed into the wheel. The shaft is clamped and stands still, so the wheel turns on this.';
     case 'bearing': return alone ? 'Lets the shaft turn in the wall. It is the only one, so it holds the shaft by itself.'
       : part.side === fixed ? 'Lets the shaft turn in the wall. This one is held on both sides, so it decides where the shaft sits and takes any push along it.'
         : 'Lets the shaft turn in the wall. This one may slide a little in its hole, so the shaft can grow as it warms up.';
-    case 'gear': return part.held ? 'It slides on over the shaft until it meets what is next to it.' : 'It turns with the shaft.';
+    case 'gear': return part.loose ? 'It slides on like the others, but it is not fixed to the shaft: it turns freely, on a bush.' : part.held ? 'It slides on over the shaft until it meets what is next to it.' : 'It turns with the shaft.';
     case 'spacer': return 'A loose tube that keeps two gears the right distance apart.';
     case 'collar': return 'A ring that slides on against the gear and is held by a grub screw. It keeps the gear from sliding back off.';
     case 'ring': return 'Also called a circlip. It springs open, slides along the shaft and drops into a groove. It keeps the gear from sliding back off.';
@@ -356,7 +364,8 @@ function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
     `Turn the shaft from ${Math.ceil(thickest)} mm bar, ${long} long.`,
     ...(shaft.hex ? [`Cut six flats on it, ${mm(shaft.flats)} apart, ${stop === 'none' ? 'between the bearings' : 'from the end stop to the free side'}.`] : []),
   ];
-  if (nut) out.push(`Cut an M${nut.d} thread on both ends, up to the wall.`, 'Press the bush into the wheel, and put a drop of oil in it.');
+  if (nut) out.push(`Cut an M${nut.d} thread on both ends, up to the wall.`);
+  if (nut && !nut.bolt) out.push('Press the bush into the wheel, and put a drop of oil in it.');
   const row = parts.filter((p) => !['bearing', 'stop', 'bush', 'nut'].includes(p.kind));
   // Nearest the stop goes on first.
   if (stop === 'bottom') row.reverse();
@@ -364,6 +373,7 @@ function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
     if (part.kind === 'gear') {
       const key = cuts.find((c) => c.for === part.id);
       if (key) out.push(`Put ${key.count > 1 ? 'both keys' : 'the key'} for ${part.name} in ${key.count > 1 ? 'their slots' : 'its slot'}: ${[key.width, key.height, key.length].map((v) => Number(v.toFixed(1))).join(' × ')} mm.`);
+      if (part.loose) out.push(`Press the bush into ${part.name}, and put a drop of oil in it.`);
       out.push(`Slide ${part.name} on from the ${free}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
     } else if (part.kind === 'spacer') out.push(`Slide the ${Number((part.z1 - part.z0).toFixed(1))} mm spacer up against it.`);
     else if (part.kind === 'collar') out.push('Slide the collar up tight and turn its grub screw in.');
@@ -371,7 +381,9 @@ function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
     else if (part.kind === 'screw') out.push('Screw the washer onto the end.');
   });
   const bearings = parts.filter((p) => p.kind === 'bearing').length;
-  if (nut) out.push('Put both ends through their slots, with a washer and a nut on each, finger tight.', 'Slide the shaft along until the chain or belt gives a little when you press on it, and no more. Then do up both nuts.');
+  if (nut?.bolt) out.push('Put the ends through the wall, with a washer and a nut on each, and do them up tight. The gears have to turn easily.');
+  else if (shaft.bearing?.kind === 'press') out.push('Press the shaft into the wall, or glue it. It does not turn, but the gears on it have to turn easily.');
+  else if (nut) out.push('Put both ends through their slots, with a washer and a nut on each, finger tight.', 'Slide the shaft along until the chain or belt gives a little when you press on it, and no more. Then do up both nuts.');
   else if (bearings && parts.some((p) => p.bush)) out.push(`Press ${bearings > 1 ? 'a bush into each wall' : 'the bush into the wall'}, oil ${bearings > 1 ? 'them' : 'it'}, and slide the shaft in up to the step.`);
   else if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
   if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');

@@ -135,7 +135,8 @@ export function upkeepOf(model, box, result, chains = []) {
   if (!box.open || toothed) job('Open it up and look at the teeth', null, 'Check the keys for play and the grub screws in the collars too.', 'Every year');
   for (const { shaft } of duties) {
     if (shaft.bearing.kind === 'bush') job(`Feel the bushes on ${shaft.name}`, null, 'Rock the shaft from side to side. A bush does not fail all at once, it wears oval. Replace it when you can feel the shaft move.', 'Every year');
-    if (shaft.still) job(`Take up the slack with ${shaft.name}`, null, 'Loosen both nuts, slide it until the chain or belt gives a little and no more, and do them up again. When it is at the end of its slot, the chain or belt is worn out.', 'Every month');
+    if (shaft.loose.length) job(`Oil the bush${shaft.loose.length > 1 ? 'es' : ''} in ${shaft.loose.map((id) => nodeById(model, id).name || id).join(' and ')}`, null, 'A gear that turns freely on its shaft rubs on its bush. A drop on the shaft beside it is enough.', 'Every month');
+    if (shaft.slot) job(`Take up the slack with ${shaft.name}`, null, 'Loosen both nuts, slide it until the chain or belt gives a little and no more, and do them up again. When it is at the end of its slot, the chain or belt is worn out.', 'Every month');
   }
   for (const { shaft, hours } of bearings) {
     if (hours === Infinity) continue;

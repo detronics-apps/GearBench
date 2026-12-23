@@ -103,7 +103,7 @@ export function assemblyOf(model, layout, box) {
     }
   }
   for (const shaft of box.shafts) {
-    const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.gearIds[0] };
+    const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.turning[0] ?? null };
     for (const part of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, z: part.z ?? 0 });
   }
   // Loose pins through two gears. They go round with the shaft, and nobody prints them.
