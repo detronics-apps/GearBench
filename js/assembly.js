@@ -6,10 +6,10 @@
  * one gear rebuilds nothing at all.
  */
 
-import { geometryOf, nodeById, planetarySpec, widthOf, handOf } from './train.js';
-import { boreSpecOf } from './gearbox.js';
+import { geometryOf, nodeById, handOf } from './train.js';
+import { partById } from './stages.js';
+import { boreSpecOf, cupFloor } from './gearbox.js';
 import { boreOutline } from './bore.js';
-import { gearGeometry } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { partLabel, partKey } from './shaft.js';
 import { bandsOf } from './loop.js';
@@ -85,20 +85,23 @@ export function fittings(shaft) {
 export function assemblyOf(model, layout, box) {
   const parts = [];
   for (const gear of box.gears) {
-    const { node, x, y, z0 } = gear;
-    const at = { x, y, z: z0, nodeId: node.id, angleKey: node.id };
-    if (node.kind === 'planetary') { parts.push(...planetaryParts(model, layout, node, at)); continue; }
+    // The rings of stages with the same teeth are one tube, and the first of them stands for all.
+    if (gear.within) continue;
+    const { node, x, y } = gear;
+    const { z0, z1 } = gear.tube ?? gear;
+    const at = { x, y, z: z0, nodeId: gear.set ?? node.id, angleKey: node.id };
+    if (gear.member === 'carrier') { parts.push(...carrierParts(model, box, gear, at)); continue; }
     const shaft = box.shafts.find((s) => s.gearIds.includes(node.id));
     parts.push({
       ...gearPart(gear.geometry, {
-        width: gear.width, hand: handOf(model, node), name: node.name || node.id, bore: gear.internal ? null : boreSpecOf(node, shaft), features: gear.features,
+        width: z1 - z0, hand: handOf(model, node), name: node.name || node.id, bore: gear.internal ? null : boreSpecOf(node, shaft), features: gear.features,
       }), ...at,
     });
-    if (gear.internal) {
+    if (gear.internal && shaft) {
       // A ring is a cup: this is the bottom of it, which its shaft is fixed to.
-      const thick = Math.min(4, box.clearance * 0.4);
+      const thick = cupFloor(box.clearance);
       const r = rimRadius(gear.geometry);
-      const z = shaft.cup === 'bottom' ? gear.z1 : gear.z0 - thick;
+      const z = shaft.cup === 'bottom' ? z1 : z0 - thick;
       parts.push({ kind: 'gear', name: `${node.name || node.id}, back plate`, print: true, key: `tube ${[0, thick, r]}`, build: () => tube(0, thick, r), ...at, z });
     }
   }
@@ -132,28 +135,24 @@ export function assemblyOf(model, layout, box) {
   return parts;
 }
 
-function planetaryParts(model, layout, node, at) {
-  const spec = planetarySpec(model, node);
-  const width = widthOf(model, node);
-  const wheel = (z, internal = false) => gearGeometry({ m: spec.m, z, alphaDeg: spec.alphaDeg, play: spec.play, internal });
-  const hole = { type: 'plain', diameter: Math.max(2, spec.m * spec.zSun * 0.3) };
-  const small = { type: 'plain', diameter: Math.max(2, spec.m * spec.zPlanet * 0.3) };
-  const planets = (layout.planets[node.id] || []).map((_, i) => ({
-    ...gearPart(wheel(spec.zPlanet), { width, bore: small, name: `Planet ${i + 1}` }), ...at, angleKey: null, orbit: { set: node.id, index: i, radius: (spec.m * (spec.zSun + spec.zPlanet)) / 2 },
-  }));
-  // The carrier, as plain as it can be: a plate behind the planets with a pin for each.
-  const arm = (spec.m * (spec.zSun + spec.zPlanet)) / 2;
-  const plate = Math.max(2, spec.m * 1.5);
-  const pin = small.diameter / 2 - 0.1;
-  const carrier = [
-    { kind: 'collar', name: 'Carrier', print: true, key: `tube ${[0, plate, arm + pin * 2, hole.diameter / 2]}`, build: () => tube(0, plate, arm + pin * 2, hole.diameter / 2), ...at, z: at.z - plate - spec.m * 0.5, angleKey: `${node.id}.carrier` },
-    ...planets.map((planet) => ({ ...planet, kind: 'shaft', name: 'Planet pin', key: `tube ${[0, width + spec.m * 0.5, pin]}`, build: () => tube(0, width + spec.m * 0.5, pin), z: at.z - spec.m * 0.5 })),
-  ];
+/** The carrier of a planetary set: a plate with a pin for every planet, and the planets that turn on them. */
+function carrierParts(model, box, gear, at) {
+  const { build, geometry, set } = gear;
+  const { pin, planets, arm, sides } = build;
+  const { z0, z1 } = gear.tube ?? gear;
+  // Holes are counted from the top of the circle, and planets from its right.
+  const row = { d: pin.d, r: arm, count: planets, start: 90 };
+  const shaft = box.shafts.find((s) => s.gearIds.includes(gear.id));
+  const sun = box.gears.find((g) => g.id === `${set}.sun`);
+  const planet = partById(model, `${set}.planet`);
+  // Flush with the plate on the outside, and with the planets at the other end.
+  const from = sides.carrier === 'top' ? gear.z0 : sun.z0;
   return [
-    ...carrier,
-    { ...gearPart(wheel(spec.zSun), { width, bore: hole, name: 'Sun' }), ...at, angleKey: `${node.id}.sun` },
-    { ...gearPart(wheel(spec.zRing, true), { width, name: 'Ring' }), ...at, angleKey: `${node.id}.ring` },
-    ...planets,
+    { ...gearPart(geometry, { width: z1 - z0, name: gear.node.name, bore: shaft ? boreSpecOf(gear.node, shaft) : { type: 'plain', diameter: gear.hole }, features: [{ kind: 'hole', ...row }] }), kind: 'collar', ...at },
+    { kind: 'dowel', name: `${nodeById(model, set).name || set} planet pins`, print: false, key: `dowels ${[pin.d, pin.length, arm, planets, 0]}`, build: () => spotsOf(row).flatMap((spot) => tube(0, pin.length, pin.d / 2, 0, spot)), ...at, z: from },
+    ...Array.from({ length: planets }, (_, index) => ({
+      ...gearPart(geometryOf(model, planet), { width: sun.z1 - sun.z0, bore: { type: 'plain', diameter: pin.hole }, name: planet.name }), ...at, z: sun.z0, angleKey: null, orbit: { set, index, radius: arm },
+    })),
   ];
 }
 

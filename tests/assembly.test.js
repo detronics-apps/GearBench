@@ -67,7 +67,7 @@ test('the list to print has each shape once and nothing you would buy', () => {
   const model = all.planets;
   const { layout, box } = laid(model);
   const list = printList(assemblyOf(model, layout, box));
-  const planet = list.find((p) => p.name.startsWith('Planet 1'));
+  const planet = list.find((p) => p.name.endsWith(' planet'));
   assert.equal(planet.count, model.nodes[0].planets);
   assert.ok(!list.some((p) => p.kind === 'bearing' || p.kind === 'key'));
   const bike = laid(all.bicycle);

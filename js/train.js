@@ -25,8 +25,9 @@ import { solveLinear } from './linalg.js';
 import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
 } from './planetary.js';
+import { sideOn } from './stages.js';
 
-export const MODEL_VERSION = 5;
+export const MODEL_VERSION = 6;
 
 /**
  * The speed a new bench is driven at, in rpm.
@@ -257,10 +258,23 @@ function homeOf(model, nodeId) {
   return node ?? null;
 }
 
-/** The gear a shaft is named after: the first one hung on it. */
-export function shaftIdOf(model, nodeId) {
-  const home = homeOf(model, nodeId);
-  return (hostOf(model, home) ?? home)?.id ?? null;
+/**
+ * What a shaft is named after: the first gear hung on it, or the part of a planetary set
+ * it carries, such as `p1.carrier`. A set has a shaft for each part, so asked about the
+ * whole of it the answer is the part that hangs on the rest of the train.
+ */
+export function shaftIdOf(model, id) {
+  const [nodeId, asked] = String(id ?? '').split('.');
+  let node = nodeById(model, nodeId);
+  if (!node) return null;
+  let body = asked && node.kind === 'planetary' ? `${nodeId}.${asked}` : bodyOf(model, node);
+  while (node.parent && (node.link === 'shaft' || node.kind === 'planetary') && body === bodyOf(model, node)) {
+    const parent = nodeById(model, node.parent);
+    if (!parent) break;
+    body = parentBodyOf(model, node);
+    node = parent;
+  }
+  return node.kind === 'planetary' ? body : (hostOf(model, node) ?? node).id;
 }
 
 /* ----------------------------------------- one shaft, more than one speed -- */
@@ -334,7 +348,7 @@ export function shareShaft(model, id, hostId) {
  * Could this gear turn freely on its shaft? Not the one that is driven, because that is
  * where the motor holds the shaft, nor a sprocket: those turn as one, or a chain could not
  * change between them.
- * ponytail: not on the shafts of a planetary set, which has only one until it gets its own.
+ * ponytail: not on the shafts of a planetary set, where nothing but the set holds them in the middle.
  */
 export const canTurnFree = (model, node) => node?.kind === 'gear' && !node.chain && !['tension', 'internal'].includes(node.link)
   && !Object.hasOwn(model.drives ?? {}, node.id) && homeOf(model, node.id).link !== 'shaft'
@@ -604,6 +618,7 @@ export function planetarySpec(model, node) {
     zPlanet,
     zRing: node.zRing ?? ringTeeth(zSun, zPlanet),
     planets: node.planets ?? 3,
+    play: model.defaults.backlash || 0,
     carrierR: carrierRadius(m, zSun, zPlanet),
   };
 }
@@ -1036,6 +1051,7 @@ export function addGear(model, parentId, link, spec = {}) {
     link,
     angle: spec.angle ?? 0,
     ...(link === 'belt' || link === 'chain' ? { distance: spec.distance ?? null } : {}),
+    ...(host?.kind === 'planetary' ? onPart(model, host, spec.parentMember ?? 'carrier') : {}),
     ...(link === 'tension' ? { run: spec.run === 1 ? 1 : -1, along: spec.along ?? 0.5 } : {}),
     ...(spec.m ? { m: spec.m } : {}),
     // A shaft does not force the teeth to match, but the same cut is the
@@ -1082,7 +1098,7 @@ export function removeNode(model, id) {
   for (const key of Object.keys(next.drives || {})) {
     if (doomed.has(key.split('.')[0])) delete next.drives[key];
   }
-  for (const key of doomed) delete next.shafts?.[key];
+  for (const key of Object.keys(next.shafts ?? {})) if (doomed.has(key.split('.')[0])) delete next.shafts[key];
   return settleChains(next);
 }
 
@@ -1120,12 +1136,27 @@ export function setParent(model, id, parentId, link = null) {
   node.parent = parentId;
   if (parent.kind === 'planetary') {
     node.link = 'shaft';
-    if (!['sun', 'ring', 'carrier'].includes(node.parentMember)) node.parentMember = 'carrier';
+    const member = MEMBER.includes(node.parentMember) ? node.parentMember : 'carrier';
+    delete node.side;
+    Object.assign(node, onPart({ ...next, nodes: next.nodes.filter((n) => n !== node) }, parent, member));
   } else {
     delete node.parentMember;
     node.link = LINKS[link] ? link : (LINKS[node.link] ? node.link : 'mesh');
   }
   return settleChains(matchParent(next, id));
+}
+
+/** What puts a gear on one shaft of a planetary set, on the side where that shaft comes out. */
+const onPart = (model, set, member) => ({ parentMember: member, ...(sideOn(model, set, member) ? { side: sideOn(model, set, member) } : {}) });
+
+/** Move a gear to another shaft of the planetary set it hangs on. */
+export function setMember(model, id, member) {
+  const next = copy(model);
+  const node = nodeById(next, id);
+  const set = nodeById(next, node?.parent);
+  if (set?.kind !== 'planetary') return model;
+  delete node.side;
+  return updateNode(next, id, onPart({ ...next, nodes: next.nodes.filter((n) => n !== node) }, set, member));
 }
 
 export function updateNode(model, id, patch) {
@@ -1161,7 +1192,7 @@ export function scaleTrain(model, factor) {
   scale(next.box, ['clearance', 'wall', 'base']);
   for (const node of next.nodes) {
     scale(node, ['m', 'width', 'distance', 'push']);
-    scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
+    for (const fix of [node.fix, ...Object.values(node.fixes ?? {})]) scale(fix, ['slotWidth', 'slotDepth', 'major']);
     for (const f of node.features ?? []) {
       scale(f, ['d', 'r', 'height', 'length']);
       // Loose pins only come in the sizes they come in.
@@ -1268,6 +1299,15 @@ const nameFrom = (raw) => (['string', 'number'].includes(typeof raw.name) && Str
  * a perfectly good default, so nothing here uses a bare spread.
  * See references/pitfalls.md #8.
  */
+const MEMBER = ['sun', 'ring', 'carrier'];
+
+/** How a gear is fixed to its shaft, as a file says it. Null if it says nothing that can be made. */
+const fixFrom = (raw) => (!inTable(BORE_TYPES, raw?.type) ? null : {
+  type: raw.type,
+  ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw[key], 0.01, key === 'count' ? 60 : 5000)])),
+  ...(within(raw.play, 0, 5, null) === null ? {} : { play: within(raw.play, 0, 5, 0) }),
+});
+
 export function migrateTrain(incoming) {
   if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.nodes)) return createTrain();
 
@@ -1314,8 +1354,14 @@ export function migrateTrain(incoming) {
         link: raw.parent ? 'shaft' : null,
         attach: inTable(PLANET_ATTACH, raw.attach) ? raw.attach : 'none',
         angle: turned(raw.angle),
+        ...(MEMBER.includes(raw.parentMember) ? { parentMember: raw.parentMember } : {}),
         ...(positive(raw.m) ? { m: positive(raw.m, ...MODULE) } : {}),
+        ...(positive(raw.width) ? { width: positive(raw.width) } : {}),
+        ...(inTable(MATERIALS, raw.material) ? { material: raw.material } : {}),
+        ...(raw.side === 'below' ? { side: 'below' } : {}),
         ...(raw.locked === true ? { locked: true } : {}),
+        ...(ownId(raw.same) ? { same: raw.same, ...(raw.around === true ? { around: true } : {}) } : {}),
+        ...(MEMBER.some((key) => fixFrom(raw.fixes?.[key])) ? { fixes: Object.fromEntries(MEMBER.map((key) => [key, fixFrom(raw.fixes?.[key])]).filter(([, fix]) => fix)) } : {}),
       });
       continue;
     }
@@ -1325,7 +1371,7 @@ export function migrateTrain(incoming) {
       parent: raw.parent || null,
       link: raw.parent ? (inTable(LINKS, link) ? link : 'mesh') : null,
       angle: turned(raw.angle),
-      ...(['sun', 'ring', 'carrier'].includes(raw.parentMember) ? { parentMember: raw.parentMember } : {}),
+      ...(MEMBER.includes(raw.parentMember) ? { parentMember: raw.parentMember } : {}),
       ...(positive(raw.m) ? { m: positive(raw.m, ...MODULE) } : {}),
       ...(within(raw.x, -3, 3, 0) ? { x: within(raw.x, -3, 3, 0) } : {}),
       ...(positive(raw.distance) ? { distance: positive(raw.distance) } : {}),
@@ -1351,13 +1397,7 @@ export function migrateTrain(incoming) {
       ...(raw.flange !== 'slope' && inTable(FLANGES, raw.flange) ? { flange: raw.flange } : {}),
       ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
       ...(featuresFrom(raw.features).length ? { features: featuresFrom(raw.features) } : {}),
-      ...(inTable(BORE_TYPES, raw.fix?.type) ? {
-        fix: {
-          type: raw.fix.type,
-          ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw.fix[key], 0.01, key === 'count' ? 60 : 5000)])),
-          ...(within(raw.fix.play, 0, 5, null) === null ? {} : { play: within(raw.fix.play, 0, 5, 0) }),
-        },
-      } : {}),
+      ...(fixFrom(raw.fix) ? { fix: fixFrom(raw.fix) } : {}),
     });
   }
   if (!model.nodes.length) return createTrain();
@@ -1379,8 +1419,11 @@ export function migrateTrain(incoming) {
   }
   settleChains(model);
 
-  for (const [id, raw] of Object.entries(incoming.shafts || {})) {
-    if (!raw || !model.nodes.some((n) => n.id === id)) continue;
+  const shaftIds = new Set(bodies(model).filter((b) => b.member !== 'planet').map((b) => b.id));
+  for (const [key, raw] of Object.entries(incoming.shafts || {})) {
+    // Before v6 a planetary set had one shaft for all of its parts.
+    const id = nodeById(model, key)?.kind === 'planetary' ? shaftIdOf(model, key) : key;
+    if (!raw || !shaftIds.has(id)) continue;
     model.shafts[id] = {
       ...(positive(raw.d) ? { d: positive(raw.d) } : {}),
       ...(SHAFT_EXITS.includes(raw.exit) ? { exit: raw.exit } : {}),
@@ -1413,7 +1456,7 @@ export function outputOf(result, selectedId = null) {
   const usable = result.bodies.filter((body) => body.id !== result.referenceId && body.member !== 'planet' && !body.idle);
 
   const mine = usable.filter((body) => body.nodeId === selectedId);
-  return mine.find(turning) || mine[0]
+  return usable.find((body) => body.id === selectedId) || mine.find(turning) || mine[0]
     || [...usable].reverse().find(turning) || usable[usable.length - 1] || null;
 }
 

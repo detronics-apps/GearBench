@@ -14,10 +14,10 @@ connection or the input speed.
 | Tool | What it does |
 |---|---|
 | **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, with tensioners, straight or helical teeth. Move a gear by its handle and lock it in place. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
-| **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. |
+| **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. Put up to six in a row as stages, with an output shaft on the last carrier. |
 | **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways, straight-sided splines or a hexagon, and holes or pins in its side. Exports as DXF, STL, SVG or PNG. |
 | **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. The same shaft as a beam, with the forces on it and its shear, bending and torque diagrams. On its own, or one out of the train. |
-| **Things to find** | Sixteen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
+| **Things to find** | Seventeen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
 | **Ratio solver** | State the ratio you need; get a shortlist of real tooth counts ranked by error and by how much metal you have to cut. One click drops the answer into the train designer. |
 
@@ -45,7 +45,8 @@ screen.
 - **Chain** — sprockets for the common chain sizes, a chain that moves between them, its length in
   whole links and the pull in it.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with
-  the Willis equation, including the assembly condition and planet clearance.
+  the Willis equation, including the assembly condition and planet clearance. In stages, the carrier
+  of one set turns the sun of the next, and rings that match become one long ring.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
 - **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
@@ -147,6 +148,7 @@ js/involute.js        tooth profile generation, root fillets, measurement
 js/linalg.js          Gaussian elimination with rank and nullspace
 js/train.js           the train model, its equations and the solver (DEFAULT_RPM lives here)
 js/planetary.js       Willis, assembly conditions, torque split
+js/stages.js          the parts of a planetary set, its carrier plate and pins, and sets in a row
 js/bore.js            bores, keyways, splines and hexagons; DIN 6885 and DIN 5463
 js/copies.js          gears that are the same gear, made more than once, and set round another
 js/hunting.js         which teeth meet which, and following one marked tooth

@@ -6,7 +6,8 @@
  * instead of a date, because a tooth either lasts for good or it does not.
  */
 
-import { nodeById, geometryOf, faceOf, isWheel, materialIdOf } from './train.js';
+import { nodeById, geometryOf, planetarySpec, widthOf, faceOf, isWheel, materialIdOf } from './train.js';
+import { partById, torquesOf } from './stages.js';
 import { shaftLoads, shaftDuty, bushProblems } from './loads.js';
 import { materialOf } from './strength.js';
 import { pitchLineVelocity, DEG } from './gearmath.js';
@@ -84,6 +85,22 @@ export function toothWear(model, result, factor = 1) {
       verdict: use === null ? 'wears' : use > 1 ? 'pits' : use > 0.8 ? 'watch' : 'lasts',
       speed: pitchLineVelocity(g.d, result.speeds[small.id] ?? 0),
     });
+  }
+  // In a planetary set the sun works hardest: small, and pushed by every planet at once.
+  for (const set of model.nodes.filter((n) => n.kind === 'planetary')) {
+    const T = torquesOf(model, set, result);
+    if (!T) continue;
+    const { planets, zSun, zPlanet, zRing } = planetarySpec(model, set);
+    const [sun, planet, ring] = ['sun', 'planet', 'ring'].map((member) => partById(model, `${set.id}.${member}`));
+    const force = (2000 * Math.abs(T.sun) * factor) / geometryOf(model, sun).d / Math.max(1, planets);
+    const turning = (result.speeds[sun.id] ?? 0) - (result.speeds[`${set.id}.carrier`] ?? 0);
+    const { contact } = materialOf(materialIdOf(model, set));
+    for (const [small, big, u, internal] of [[...(zSun <= zPlanet ? [sun, planet] : [planet, sun]), Math.max(zSun, zPlanet) / Math.min(zSun, zPlanet), false], [planet, ring, zRing / zPlanet, true]]) {
+      const material = materialIdOf(model, set);
+      const stress = contactStress({ force, width: widthOf(model, set), d1: geometryOf(model, small).d, u, internal, alphaDeg: sun.alphaDeg, materials: [material, material] });
+      const use = contact ? stress / contact : null;
+      out.push({ small, big, stress, limit: contact || null, use, verdict: use === null ? 'wears' : use > 1 ? 'pits' : use > 0.8 ? 'watch' : 'lasts', speed: pitchLineVelocity(geometryOf(model, sun).d, turning) });
+    }
   }
   return out;
 }

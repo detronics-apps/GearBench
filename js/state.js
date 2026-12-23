@@ -15,6 +15,7 @@
  * overwrite a perfectly good default. See references/pitfalls.md #8.
  */
 
+import { partById } from './stages.js';
 import { createTrain, createShaft, migrateTrain, featuresFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { followCopies } from './copies.js';
 import { LEVELS, LAYOUTS } from './levels.js';
@@ -28,6 +29,9 @@ import { PLANES } from './loads.js';
 
 const KEY = 'gear-bench';
 export const STATE_VERSION = 3;
+
+/** More than this multiplies to ratios nobody can use. */
+export const MAX_STAGES = 6;
 
 export const TOOLS = ['train', 'gear', 'shaft', 'planetary', 'ratio', 'find', 'guide'];
 
@@ -62,6 +66,8 @@ export const defaults = () => ({
     input: 'sun',
     inputRpm: 10,
     inputTorque: 5,
+    stages: 1,
+    shown: 1,              // which of them is drawn, because they stand right behind each other
   },
 
   gear: {
@@ -160,7 +166,7 @@ export function migrate(incoming) {
 
     gearOf: nodeById(train, incoming.gearOf)?.kind === 'gear' ? incoming.gearOf : null,
 
-    shaftOf: nodeById(train, incoming.shaftOf) && shaftIdOf(train, incoming.shaftOf) === incoming.shaftOf ? incoming.shaftOf : null,
+    shaftOf: partById(train, incoming.shaftOf) && shaftIdOf(train, incoming.shaftOf) === incoming.shaftOf ? incoming.shaftOf : null,
     shaftGear: typeof incoming.shaftGear === 'string' ? incoming.shaftGear : base.shaftGear,
     shaftPart: typeof incoming.shaftPart === 'string' ? incoming.shaftPart.slice(0, 40) : null,
 
@@ -218,6 +224,8 @@ function otherTools(incoming, base) {
       input: setPick('input', ['sun', 'ring', 'carrier']),
       inputRpm: set('inputRpm', -1e6, 1e6),
       inputTorque: set('inputTorque', 0, 1e6),
+      stages: setWhole('stages', 1, MAX_STAGES),
+      shown: setWhole('shown', 1, MAX_STAGES),
     },
 
     gear: {

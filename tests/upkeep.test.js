@@ -87,7 +87,7 @@ test('every preset has a plan and a list with nothing missing in it, and starts 
 test('a planetary set and a gear on it are on the list too', () => {
   const { model } = addPlanetary(createTrain(), 'g2');
   const { parts, upkeep } = plan(model);
-  assert.equal(parts.find((p) => p.name === 'Planet').count, 3);
+  assert.equal(parts.find((p) => p.name === 'Planetary 1 planet').count, 3);
   assert.ok(!/NaN|undefined/.test(JSON.stringify([parts, upkeep.rows])));
 });
 

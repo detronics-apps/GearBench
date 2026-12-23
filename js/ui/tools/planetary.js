@@ -20,7 +20,9 @@ import { buildTrainScene } from '../gear-svg.js';
 import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
-import { gearboxOf } from '../../gearbox.js';
+import { gearboxOf, setCuts, trainStrength } from '../../gearbox.js';
+import { addStage, carrierProblems, partName } from '../../stages.js';
+import { MAX_STAGES } from '../../state.js';
 import { FILE, stlButtons } from './train.js';
 import { explainStack } from '../explain.js';
 import { MODEL_VERSION, solveTrain, migrateTrain } from '../../train.js';
@@ -37,14 +39,17 @@ export const meta = { id: 'planetary', label: 'Planetary set', short: 'Planetary
 
 const MEMBERS = ['sun', 'ring', 'carrier'];
 
+/** How many sets in a row. With nothing held a set has no single output to drive another one with. */
+const stagesIn = (p) => (p.fixed === 'none' || p.fixed === p.input ? 1 : p.stages);
+
 /** The tool's settings as an ordinary train, so the shared solver can run it. */
 export function planetaryModel(p) {
   const zRing = ringTeeth(p.zSun, p.zPlanet);
-  return {
+  let model = {
     version: MODEL_VERSION,
     defaults: { m: p.m, alphaDeg: 20 },
     nodes: [{
-      id: 'p1', kind: 'planetary', name: 'Epicyclic',
+      id: 'p1', kind: 'planetary', name: stagesIn(p) > 1 ? 'Stage 1' : 'Epicyclic',
       zSun: p.zSun, zPlanet: p.zPlanet, zRing, planets: p.planets,
       parent: null, link: null, attach: 'none', angle: 0,
     }],
@@ -53,6 +58,8 @@ export function planetaryModel(p) {
     inputTorque: p.inputTorque,
     nextId: 2,
   };
+  for (let i = 1; i < stagesIn(p); i += 1) model = addStage(model, 'p1').model;
+  return model;
 }
 
 export function render(ctx) {
@@ -64,52 +71,65 @@ export function render(ctx) {
   const result = solveTrain(model);
 
   const output = MEMBERS.find((member) => member !== p.input && member !== p.fixed) || 'carrier';
-  const outputRpm = result.speeds?.[`p1.${output}`];
+  const stages = model.nodes;
+  const last = stages.at(-1).id;
+  const at = Math.min(p.shown, stages.length) - 1;
+  const outputRpm = result.speeds?.[`${last}.${output}`];
   const ratio = Number.isFinite(outputRpm) && outputRpm !== 0 ? p.inputRpm / outputRpm : null;
   const torques = torqueSplit({ zSun: p.zSun, zRing, member: p.input, torque: p.inputTorque });
+  const torqueOut = ratio && Math.abs(p.inputTorque * ratio);
+  const strength = trainStrength(model, result);
+  const ratioOne = p.inputRpm / result.speeds?.[`p1.${output}`];
 
   /* -- drawing --------------------------------------------------------- */
 
   const draw = (room) => {
-    const drawn = buildTrainScene(model, layout, result, { ...ctx.drawing, ...room });
+    const drawn = buildTrainScene(model, layout, result, {
+      ...ctx.drawing, box, front: stages[at].id, ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
+    });
     return { node: drawn.svg, apply: (phases) => drawn.apply(phases, result) };
   };
-  const box = gearboxOf(model, layout, result);
-  // Just the set: the box and shafts come with the train it goes into.
-  const parts = () => assemblyOf(model, layout, box).filter((part) => part.nodeId);
+  // The set and its shafts. The box and the bearings come with the train it goes into.
+  const box = gearboxOf({ ...model, box: { mode: 'none' } }, layout, result);
+  const parts = () => assemblyOf(model, layout, box).filter((part) => part.nodeId || !['bearing', 'cage', 'bush'].includes(part.kind));
   const views = {
     gears: { label: 'Gears', aspect: 1, draw },
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
-      draw: (room) => { const [g] = box.gears; return buildView3d(parts(), { room, of: 'planetary', bounds: g }); },
+      draw: (room) => buildView3d(parts(), { room, of: 'planetary', bounds: reachOf(box) }),
     },
   };
   const shown = placeViews(ctx, views);
 
   /* -- numbers --------------------------------------------------------- */
 
-  readout.append(
+  readout.append(...[
     stat('Ratio', ratio ? fmtRatio(ratio) : '—', {
       accent: true,
-      note: `${MEMBER_LABEL[p.input]} in → ${MEMBER_LABEL[output]} out${p.fixed === 'none' ? '' : `, ${MEMBER_LABEL[p.fixed].toLowerCase()} held`}`,
+      note: `${MEMBER_LABEL[p.input]} in → ${MEMBER_LABEL[output]} out${p.fixed === 'none' ? '' : `, ${MEMBER_LABEL[p.fixed].toLowerCase()} held`}${stages.length > 1 ? `, ${stages.length} stages` : ''}`,
       info: 'Input speed divided by output speed. The planets never appear in this number — only the sun and the ring do.',
     }),
     stat('Output speed', Number.isFinite(outputRpm) ? fmtNum(outputRpm, 4) : '—', {
       note: `rpm · ${fmtDirection(outputRpm)}`,
     }),
-    stat('Output torque', ratio ? fmtNum(Math.abs(torques[output]), 4) : '—', {
+    stat('Output torque', ratio ? fmtNum(torqueOut, 4) : '—', {
       level: 'advanced',
       note: `N·m · lossless`,
       info: 'The three torques are always in the ratio z_sun : z_ring : −(z_sun + z_ring), and they sum to zero. The carrier always takes the opposite sign, because it carries the reaction of both.',
     }),
+    strength.maxInputTorque ? stat('Can take', fmtNum(strength.maxInputTorque, 3), {
+      level: 'advanced',
+      note: `N·m in, before ${partName(model, strength.weakest)} is overloaded`,
+      info: 'How hard you may turn the input before a tooth is bent more than steel should be. The last stage has the most torque in it, so it is nearly always the first to give up.',
+    }) : null,
     stat('Planet spin', Number.isFinite(result.speeds?.['p1.planet']) ? fmtNum(result.speeds['p1.planet'], 4) : '—', {
       level: 'advanced',
       note: `rpm about its own axis, orbiting at ${fmtNum(result.speeds?.['p1.carrier'] ?? 0, 4)} rpm`,
     }),
     stat('Tooth counts', `${p.zSun} / ${p.zPlanet} / ${zRing}`, {
-      note: 'sun / planet / ring',
+      note: `sun / planet / ring${stages.length > 1 ? ', in every stage' : ''}`,
     }),
-  );
+  ].filter(Boolean));
 
   /* -- warnings -------------------------------------------------------- */
 
@@ -123,7 +143,8 @@ export function render(ctx) {
       text: 'With nothing held this is a differential, not a gearbox: two shafts are free, so one input does not decide the output. It is exactly how a car axle lets the outside wheel run faster round a corner.',
     });
   }
-  banners.append(...bannerList(problems, { emptyText: 'This set can be built and will give the ratio shown.' }));
+  if (atLeast('advanced')) problems.push(...stages.flatMap((node) => carrierProblems(model, node, box.gears.find((g) => g.set === node.id).build)));
+  banners.append(...bannerList(problems, { emptyText: `${stages.length > 1 ? 'These stages can be built and will' : 'This set can be built and will'} give the ratio shown.` }));
 
   /* -- sidebar --------------------------------------------------------- */
 
@@ -170,6 +191,21 @@ export function render(ctx) {
       atLeast('advanced') && numberField('Input torque', p.inputTorque, (inputTorque) => patch({ inputTorque }), { unit: 'N·m', min: 0, max: 100000, step: 1 }),
     ], { key: 'members', group: 'planetary', info: 'Hold one member, drive another, and the third is the output. Which one you hold changes the ratio completely — that is the whole character of an epicyclic set.' }),
 
+    section('Stages', [
+      p.fixed === 'none' || p.fixed === p.input ? el('p', { class: 'field__hint', text: 'Hold one part first. With nothing held the set has no single output, so there is nothing to drive a second stage with.' })
+        : numberField('Sets in a row', p.stages, (count) => patch({ stages: count, shown: count }), {
+          min: 1, max: MAX_STAGES, step: 1, integer: true, key: 'stages',
+          hint: stages.length > 1 ? `The ${output} of each one turns the ${p.input} of the next. ${Array(stages.length).fill(fmtNum(ratioOne, 4)).join(' × ')} = ${fmtRatio(ratio)}.` : `The ${output} of one can turn the ${p.input} of the next, and then the ratios multiply.`,
+        }),
+      stages.length > 1 ? table([
+        { key: 'name', label: 'Stage' }, { key: 'rpm', label: 'Out, rpm', num: true }, { key: 'torque', label: 'Out, N·m', num: true }, { key: 'ratio', label: 'So far', num: true },
+      ], stages.map((node, i) => {
+        const rpm = result.speeds[`${node.id}.${output}`];
+        return { name: node.name, rpm: fmtNum(rpm, 4), torque: fmtNum(Math.abs(p.inputTorque * p.inputRpm / rpm), 4), ratio: fmtRatio(p.inputRpm / rpm) };
+      }), { selectedIndex: at, onRowClick: (_, i) => patch({ shown: i + 1 }) }) : null,
+      stages.length > 1 ? el('p', { class: 'field__hint', text: `They stand right behind each other, so the drawing shows one: now ${stages[at].name}. Click a row for another, or look at them all in 3D. Open them in the train designer to give each its own teeth and width.` }) : null,
+    ], { key: 'stages', group: 'planetary', info: 'The shaft that comes out of one set goes straight into the next. All on one line, so the gearbox gets longer but not thicker. That is what is inside a cordless drill.' }),
+
     section('Every way of driving this set', [
       configurationTable(p, zRing, patch),
     ], { key: 'configurations', group: 'planetary', info: 'The same three gears give six different ratios depending on what is held and what is driven. Click a row to set it up.' }),
@@ -183,7 +219,7 @@ export function render(ctx) {
           torque: fmtNum(torques[member], 4),
         })),
       ),
-      el('p', { class: 'field__hint', text: 'The three sum to zero. The casing takes whatever the held member reacts against.' }),
+      el('p', { class: 'field__hint', text: `The three sum to zero. The casing takes whatever the held member reacts against.${stages.length > 1 ? ' This is the first stage. Every next one has more, by the ratio of the one before.' : ''}` }),
     ], { key: 'torque', group: 'planetary' }),
 
     section('View', [
@@ -200,7 +236,7 @@ export function render(ctx) {
     section('Export', [
       buttonRow([
         button('To cut (DXF)', () => downloadTrainDxf(model, layout, {
-          phases: trainPhases(model, layout, result.speeds, 0), name: 'planetary', bore: 4,
+          phases: trainPhases(model, layout, result.speeds, 0), name: 'planetary', bore: 4, setFor: (id) => setCuts(model, box, id),
         }), { small: true, title: 'Every gear in its place, full size in millimetres' }),
         button('Picture (PNG)', () => downloadPng(draw(FILE).node, 'planetary'), { small: true }),
         atLeast('advanced') ? button('SVG', () => downloadSvg(draw(FILE).node, 'planetary'), { small: true }) : null,
@@ -208,7 +244,7 @@ export function render(ctx) {
           draft.train = migrateTrain(planetaryModel(draft.planetary));
           draft.gearOf = null;
           draft.shaftOf = null;
-          draft.selectedId = 'p1';
+          draft.selectedId = stages[at].id;
           draft.tool = 'train';
         }), { small: true, primary: true }),
       ].filter(Boolean)),
@@ -248,6 +284,20 @@ export function render(ctx) {
           : 'With nothing held there is no single ratio — two shafts are still free.',
       ].join('\n'),
     },
+    stages.length > 1 ? {
+      level: 'advanced',
+      title: 'What a second stage does',
+      plain: [
+        'The output of one set turns the input of the next, so the next one starts slow and ends slower. The ratios multiply: two small sets do what one enormous set would have to do.',
+        'The torque multiplies along with it. So the first stage hardly works and the last one works hardest, although they are the same gears. That is why the last stage of a real gearbox is often wider or made of something stronger.',
+      ],
+      formula: 'i = i₁ × i₂ × …\nT_out = T_in × i',
+      worked: [
+        ...stages.map((node) => { const rpm = result.speeds[`${node.id}.${output}`]; return `${node.name}   ${fmtNum(rpm, 4).padStart(9)} rpm   ${fmtNum(Math.abs(p.inputTorque * p.inputRpm / rpm), 4).padStart(9)} N·m`; }),
+        '',
+        `${Array(stages.length).fill(fmtNum(ratioOne, 4)).join(' × ')} = ${fmtRatio(ratio)}`,
+      ].join('\n'),
+    } : null,
     {
       level: 'advanced',
       title: 'Why most tooth counts will not assemble',
@@ -286,25 +336,30 @@ export function render(ctx) {
         `Each of the ${p.planets} planets carries about ${fmtNum(Math.abs(torques.sun) / p.planets, 4)} N·m of the sun's share — which is the real reason for fitting more than one.`,
       ].join('\n'),
     },
-  ]));
+  ].filter(Boolean)));
 
   const more = counts.find((n) => n > p.planets && n <= 8 && neighbourClearance({ m: p.m, zSun: p.zSun, zPlanet: p.zPlanet, count: n }).ok);
   const fewer = [...counts].reverse().find((n) => n < p.planets);
   return {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
     touch: {
-      headline: ratio ? `${MEMBER_LABEL[p.input]} in, ${MEMBER_LABEL[output].toLowerCase()} out · ${fmtRatio(ratio)}` : 'Hold one member to get a ratio',
+      headline: ratio ? `${stages.length > 1 ? `${stages.length} stages` : `${MEMBER_LABEL[p.input]} in, ${MEMBER_LABEL[output].toLowerCase()} out`} · ${fmtRatio(ratio)}` : 'Hold one member to get a ratio',
       // The labels stand outside the rim here, so it is those the buttons clear.
       anchor: shown.big.node.querySelector('.overlay'),
       actions: [{ label: 'Teeth', sheet: 'teeth' }, { label: 'What drives, what is held', sheet: 'members' }],
       addTitle: 'Add to this set',
       // Only the numbers of planets that space out evenly and clear each other.
-      adds: more ? [{
+      adds: [...(more ? [{
         label: more - p.planets === 1 ? 'One more planet' : `${more - p.planets} more planets`,
         note: `${more} in all. They share the load; the ratio stays the same.`,
         run: () => patch({ planets: more }),
-      }] : [],
-      remove: fewer ? {
+      }] : []), ...(atLeast('advanced') && ratio && p.stages < MAX_STAGES ? [{
+        label: 'Another stage', note: `The ${output} of the last one turns the ${p.input} of the next. The ratios multiply.`,
+        run: () => patch({ stages: stages.length + 1, shown: stages.length + 1 }),
+      }] : [])],
+      remove: stages.length > 1 ? {
+        label: `Take ${stages.at(-1).name} away`, run: () => patch({ stages: stages.length - 1, shown: stages.length - 1 }),
+      } : fewer ? {
         label: `Go down to ${fewer} planet${fewer === 1 ? '' : 's'}`, run: () => patch({ planets: fewer }),
       } : null,
     },

@@ -21,6 +21,7 @@ import { buildGrips } from '../grips.js';
 import { buildView3d, view3dBlob } from '../view3d.js';
 import { assemblyOf, reachOf } from '../../assembly.js';
 import { showBig } from '../../views.js';
+import { partById, partName, stagesOf, addStage, sendOut, canFlip, outputBody } from '../../stages.js';
 import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
 import { huntingPanel } from '../wear-map.js';
 import { explainStack } from '../explain.js';
@@ -28,8 +29,8 @@ import {
   LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
   nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
   addGear, removeNode, updateNode, setDrive, toggleGround,
-  setSoleDrive, setParent, reparentOptions, setGroup, updateShaft, scaleTrain,
-  widthOf, materialIdOf, handOf, isWheel, canSprocket, outputOf, shiftChain, setChain, setBelt, beltStopper,
+  setSoleDrive, setParent, setMember, reparentOptions, setGroup, updateShaft, scaleTrain,
+  widthOf, materialIdOf, handOf, isWheel, canSprocket, shiftChain, setChain, setBelt, beltStopper,
   shaftsInReach, shareShaft, hostOf, canTurnFree, isLoose,
 } from '../../train.js';
 import { BELTS, FLANGES, beltFor, beltWidthOf } from '../../pulley.js';
@@ -41,7 +42,7 @@ import { partsList, toCsv } from '../../parts.js';
 import { printTables } from '../sheet.js';
 import { beltReport, beltProblems, chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
 import {
-  gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, sideFacts, fitTrain, fitScale, BEARING_LABEL,
+  gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, sideFacts, setCuts, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
 import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../strength.js';
 import { nearestHunting, huntingOf, partnersOf, followMark } from '../../hunting.js';
@@ -82,7 +83,9 @@ export function render(ctx) {
   // The numbers and Add still have to be about something, and then it is the first gear.
   const boxPicked = state.selectedId === BOX;
   const first = model.nodes[0]?.id;
-  const selectedId = boxPicked || state.selectedId === null ? null : nodeById(model, state.selectedId) ? state.selectedId : first;
+  // Of a planetary set one shaft can be picked, as in `p1.sun`. The gear itself is then still the whole set.
+  const [askedId] = String(state.selectedId ?? '').split('.');
+  const selectedId = boxPicked || state.selectedId === null ? null : nodeById(model, askedId) ? askedId : first;
   const selected = selectedId ? nodeById(model, selectedId) : null;
   const aboutId = selectedId ?? first;
   const pick = (id) => update((draft) => { draft.selectedId = id; });
@@ -95,7 +98,7 @@ export function render(ctx) {
   /* -- the drawing ----------------------------------------------------- */
 
   const extent = state.view.showBox ? { width: box.size.length, height: box.size.height } : layout.bounds;
-  const shaft = shaftOf(box.shafts, selectedId);
+  const shaft = selectedId ? shaftOf(box.shafts, state.selectedId) ?? shaftOf(box.shafts, selectedId) : null;
   const drawGears = (room) => {
     // A drawing going into a file has nothing selected in it and nothing to press.
     const file = room === FILE;
@@ -135,7 +138,7 @@ export function render(ctx) {
 
   /* -- the numbers ----------------------------------------------------- */
 
-  const output = outputOf(result, selectedId);
+  const output = outputBody(model, result, selectedId && partById(model, state.selectedId)?.of ? state.selectedId : selectedId);
   const reference = result.bodies.find((b) => b.id === result.referenceId);
 
   readout.append(...[
@@ -197,18 +200,18 @@ export function render(ctx) {
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
-    selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, box.gears.find((g) => g.id === selected.id), update) : null,
+    selected ? selectedSection(model, selected, layout, shaft, result, box.gears.find((g) => g.id === selected.id), update) : null,
     side ? holesSection(side, {
       group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: side.width,
       bore: boreSpecOf(selected, shaftOf(box.shafts, selectedId)), material: materialIdOf(model, selected), materialFor: (other) => materialIdOf(model, other.node),
       onChange: putSides, goTo: (id) => update((draft) => { draft.selectedId = id; }),
     }) : null,
-    shaft ? shaftSection(model, shaft, strength, update) : null,
+    shaft ? shaftSection(model, shaft, strength, update, selected.kind === 'planetary' ? box.shafts.filter((s) => s.members.some((m) => m.setId === selectedId)) : []) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
-    driveSection(model, turning, result, selectedId, update),
+    driveSection(model, turning, result, shaft?.gearIds.includes(state.selectedId) ? state.selectedId : selectedId, update),
     upkeepSection(upkeep, update),
     partsSection(list),
     viewSection(state, update, views),
@@ -259,6 +262,7 @@ export function render(ctx) {
           label: 'One more of the same', note: `Another ${nameOf(model, aboutId)}, with everything on it, evenly spaced round ${nameOf(model, nodeById(model, aboutId).parent)}. Change one and all of them change.`,
           run: () => update((draft) => { draft.train = repeatAround(draft.train, aboutId, Math.max(1, ringOf(draft.train, aboutId).length) + 1); }),
         }] : [])
+        .concat(atLeast('advanced') && stagesOf(model, aboutId).length ? [{ label: 'Another stage', note: 'One more set like it, turned by the output of this one. The ratios multiply.', run: () => stageOn(update, aboutId) }] : [])
         .concat(marked ? [{ label: 'Take the mark off', note: 'The painted tooth, and every tooth it has met.', run: () => markTooth(update, null) }]
           : atLeast('advanced') && partnersOf(model, aboutId).length ? [{ label: 'Mark a tooth', note: 'Paints one tooth red, and colours every tooth it meets on the other gear.', run: () => markTooth(update, aboutId) }] : [])
         .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. A pin makes a handle. Pins through it and the gear beside it lock the two together.', run: () => ctx.openSheet?.('holes') }] : [])
@@ -363,8 +367,19 @@ function removeGear(update, id) {
     const parent = nodeById(draft.train, id)?.parent;
     draft.train = removeNode(draft.train, id);
     if (!nodeById(draft.train, draft.gearOf)) draft.gearOf = null;
-    if (!nodeById(draft.train, draft.shaftOf)) draft.shaftOf = null;
+    if (!partById(draft.train, draft.shaftOf)) draft.shaftOf = null;
     draft.selectedId = parent || draft.train.nodes[0].id;
+  });
+}
+
+/** Another planetary set, turned by what the last one puts out. */
+function stageOn(update, id) {
+  note('add');
+  update((draft) => {
+    const next = addStage(draft.train, id);
+    if (!next) { toast('Hold one part of the set first. With nothing held it has no single output to drive the next one.'); return; }
+    draft.train = next.model;
+    draft.selectedId = next.id;
   });
 }
 
@@ -1015,6 +1030,14 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
         min: 1, max: 8, step: 1, integer: true,
         info: 'How many planets are fitted. They share the load and cancel the side force on the bearings, but they can only be spaced evenly if (z_sun + z_ring) divides by their number.',
       }),
+      ...(more ? [
+        numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
+          min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'node-width',
+          hint: node.width ? 'Set for this set alone.' : 'Follows the whole train. Type here to change just this set.',
+        }),
+        selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
+          materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
+      ] : []),
       atLeast('expert')
         ? numberField('Module override', node.m ?? model.defaults.m, (m) => patch({ m }), { min: 0.1, max: 50, step: 0.25, unit: 'mm' })
         : null,
@@ -1103,20 +1126,20 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
         info: 'How this gear takes its drive from the one before it.',
       }));
       fields.push(el('p', { class: 'field__hint', text: LINKS[node.link]?.detail || '' }));
-      if (node.link === 'shaft') {
-        fields.push(chipField('Sits', [
-          { value: 'above', label: 'Below it', title: 'Nearer the bottom of the box in the top view' },
-          { value: 'below', label: 'Above it', title: 'Nearer the top of the box in the top view' },
-        ], node.side || 'above', (side) => patch({ side }), {
-          info: 'Which side of its neighbour this gear goes on the shaft, as seen in the top view.',
-        }));
-      }
+    }
+    if (node.link === 'shaft') {
+      fields.push(chipField('Sits', [
+        { value: 'above', label: 'Below it', title: 'Nearer the bottom of the box in the top view' },
+        { value: 'below', label: 'Above it', title: 'Nearer the top of the box in the top view' },
+      ], node.side || 'above', (side) => patch({ side }), {
+        info: `Which side of its neighbour this ${isSet ? 'set' : 'gear'} goes on the shaft, as seen in the top view.${parent.kind === 'planetary' ? ' A planetary set has its sun’s shaft on one side and its carrier’s on the other, so this turns the set round.' : ''}`,
+      }));
     }
     fields.push(...onShaftFields(model, node, (fn) => update((draft) => { draft.train = fn(draft.train); })));
     if (parent.kind === 'planetary') {
       fields.push(selectField('On which shaft', ['sun', 'ring', 'carrier'].map((member) => ({
         value: member, label: `${parent.name || parent.id} ${member}`,
-      })), node.parentMember || 'carrier', (value) => patch({ parentMember: value }), {
+      })), node.parentMember || 'carrier', (value) => update((draft) => { draft.train = setMember(draft.train, node.id, value); }), {
         info: 'A planetary set has three shafts on one axis, so a gear hung off it has to say which one it is bolted to.',
       }));
     }
@@ -1165,14 +1188,21 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
  * shaft sits in the train, the thickness from the torque in it — so this is a
  * panel for changing your mind, not for filling in.
  */
-function shaftSection(model, shaft, strength, update) {
+function shaftSection(model, shaft, strength, update, ofSet = []) {
   const patch = (values) => update((draft) => { draft.train = updateShaft(draft.train, shaft.id, values); });
-  const isSet = nodeById(model, shaft.id)?.kind === 'planetary';
+  const stuck = shaft.floats || shaft.fast;
+  const out = shaft.shut.top ? 'bottom' : 'top';
   const push = Math.abs(strength.thrust[shaft.id] || 0);
 
   return section(`Shaft — ${shaft.name}`, [
+    ofSet.length > 1 ? chipField('Shaft of the', ofSet.map((s) => ({
+      value: s.id, label: s.members.map((m) => (ofSet.some((o) => o !== s && o.members.some((x) => x.setId === m.setId)) ? MEMBER_LABEL[m.member] : null)).filter(Boolean)[0] ?? s.name,
+    })), shaft.id, (id) => update((draft) => { draft.selectedId = id; }), {
+      info: 'The sun, the carrier and the ring turn at different speeds, so each has a shaft of its own. What is held is fixed to the box and needs none.',
+    }) : null,
     ...sameShaftLine(model, shaft),
-    isSet || shaft.still || shaft.axle ? null : chipField('It is the', [
+    stuck ? el('p', { class: 'field__hint', text: STUCK[shaft.fast ? 'fast' : 'floats'] }) : null,
+    stuck || shaft.still || shaft.axle ? null : chipField('It is the', [
       { value: 'input', label: 'Input', title: 'The motor or handle turns this one' },
       { value: 'idler', label: 'Idler', title: 'Passes the drive on and stays inside the box' },
       { value: 'output', label: 'Output', title: 'Comes out of the box and does the work' },
@@ -1182,16 +1212,12 @@ function shaftSection(model, shaft, strength, update) {
       } else if (shaft.role === 'input') {
         toast('Make another shaft the input first: something has to drive the train');
       } else {
-        draft.train = updateShaft(draft.train, shaft.id, { exit: role === 'idler' ? 'none' : 'top' });
+        draft.train = updateShaft(draft.train, shaft.id, { exit: role === 'idler' ? 'none' : shaft.members.length ? out : 'top' });
       }
     }), { info: 'A gearbox can have one input and as many outputs as you like. An idler only carries the drive from one gear to the next, so its shaft never leaves the box.' }),
 
-    shaft.axle ? el('p', { class: 'field__hint', text: 'No gear is fixed to it, so it stands still and they turn on it. It needs no bearings.' }) : shaft.still ? el('p', { class: 'field__hint', text: 'It is clamped and stands still. The wheel turns on it.' }) : shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
-      : chipField('Comes out at the', [
-        { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' },
-      ], shaft.exit, (exit) => patch({ exit }), {
-        info: 'Top and bottom as you see them from above.',
-      }),
+    stuck ? null : shaft.axle ? el('p', { class: 'field__hint', text: 'No gear is fixed to it, so it stands still and they turn on it. It needs no bearings.' }) : shaft.still ? el('p', { class: 'field__hint', text: 'It is clamped and stands still. The wheel turns on it.' }) : shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
+      : exitField(model, shaft, (fn) => update((draft) => { draft.train = fn(draft.train); })),
 
     ...(atLeast('advanced') ? shaftSizeFields(shaft, patch) : []),
 
@@ -1216,6 +1242,17 @@ export function sameShaftLine(model, shaft) {
   if (!others.length) return [];
   const whole = others.every((n) => shaftsAlike(model, shaft.id, n.id));
   return [el('p', { class: 'same', text: `${nameOf(model, shaft.id)} is one of ${others.length + 1} the same, so ${whole ? 'the shafts of the others change along with this one' : 'the shafts of the others keep the same thickness as this one'}.` })];
+}
+
+/** Which side of the box a shaft leaves by. Asked on both pages. */
+export function exitField(model, shaft, change, more = []) {
+  if (shaft.floats || shaft.fast) return null;
+  const options = [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, ...more];
+  if (!shaft.members.length) return chipField('Comes out at the', options, shaft.exit, (exit) => change((m) => updateShaft(m, shaft.id, { exit })), { info: 'Top and bottom as you see them from above.' });
+  if (!canFlip(model, shaft.id)) return el('p', { class: 'field__hint', text: `It can only leave at the ${shaft.shut.top ? 'bottom' : 'top'}, because the planets are on its other side. To turn the set round, change “Sits” of the gear or stage it is joined to.` });
+  return chipField('Comes out at the', options.filter((o) => o.value !== 'both'), shaft.exit, (exit) => change((m) => sendOut(m, shaft.id, exit)), {
+    info: 'Top and bottom as you see them from above. In a planetary set the sun’s shaft and the carrier’s leave on opposite sides, because the planets are between them. Move one and the other goes too.',
+  });
 }
 
 /** What a shaft runs in: balls, brass, or a slot with a nut on each end. Asked wherever the shaft or its wheel is. */
@@ -1271,7 +1308,7 @@ export function shaftSizeFields(shaft, patch) {
     }) : null,
     shaft.hex === 'cut' ? el('p', { class: 'field__hint', text: `Six flats, ${shaft.flats} mm apart. That is the biggest hexagon this bar has room for.` }) : null,
 
-    ...runsInFields(shaft, patch),
+    ...(shaft.floats || shaft.fast ? [] : runsInFields(shaft, patch)),
   ];
 }
 
@@ -1347,9 +1384,8 @@ function strengthSection(model, strength, update) {
   });
   const material = model.defaults.material || 'steel';
   const own = (key) => model.nodes.some((n) => n[key]);
-  const rows = model.nodes.filter((n) => strength.gears[n.id]).map((n) => {
-    const g = strength.gears[n.id];
-    return { _id: n.id, name: nameOf(model, n.id), force: fmtNum(g.forces.tangential, 3), able: fmtNum(g.force, 3), use: `${fmtNum(g.use * 100, 3)}%` };
+  const rows = Object.entries(strength.gears).map(([id, g]) => {
+    return { _id: id.endsWith('.planet') ? id.split('.')[0] : id, name: nameOf(model, id), force: fmtNum(g.forces.tangential, 3), able: fmtNum(g.force, 3), use: `${fmtNum(g.use * 100, 3)}%` };
   });
 
   return section('Width, material and strength', [
@@ -1390,12 +1426,15 @@ function addSection(model, selectedId, update) {
       disabled: canAdd(model, node, link) ? null : true,
       on: { click: () => addTo(update, selectedId, link.id) },
     }))),
+    atLeast('advanced') && node?.kind === 'planetary' ? buttonRow([
+      button('Another stage', () => stageOn(update, selectedId), { small: true, key: 'add-stage', title: 'One more set like it, turned by the output of this one. The ratios multiply.' }),
+    ]) : null,
   ], { key: 'add', group: 'train', info: 'Every gear hangs off one already in the train, so the drawing can never show a mesh that could not exist.' });
 }
 
 function driveSection(model, list, result, selectedId, update) {
   const driveable = list.filter((body) => body.driveable);
-  const current = driveable.find((body) => body.nodeId === selectedId) || driveable[0];
+  const current = driveable.find((body) => body.id === selectedId) || driveable.find((body) => body.nodeId === selectedId) || driveable[0];
   if (!current) return null;
 
   const rpm = model.drives?.[current.id];
@@ -1407,7 +1446,7 @@ function driveSection(model, list, result, selectedId, update) {
       text: 'The Drive button in the gear list moves the input to that shaft. This panel adds a second one, which is what a differential needs.',
     }),
     selectField('Shaft', driveable.map((body) => ({ value: body.id, label: body.label })), current.id,
-      (value) => update((draft) => { draft.selectedId = value.split('.')[0]; }), { key: 'drive-shaft' }),
+      (value) => update((draft) => { draft.selectedId = value; }), { key: 'drive-shaft' }),
 
     numberField('Driven at', rpm ?? '', (value) => update((draft) => {
       draft.train = setDrive(draft.train, current.id, value);
@@ -1563,6 +1602,7 @@ function exportSection(drawn, model, layout, result, box) {
         bore: 4,
         boreFor: (node) => boreOutline(boreSpecOf(node, shaftOf(box.shafts, node.id)), { steps: 48 }),
         featuresFor: (node) => box.gears.find((g) => g.id === node.id)?.features,
+        setFor: (id) => setCuts(model, box, id),
         enclosure: [...box.side.outer, ...box.side.inner],
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
       button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
@@ -1692,7 +1732,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
 
   const weak = strength.weakest && strength.gears[strength.weakest];
   if (weak) {
-    const node = nodeById(model, strength.weakest);
+    const node = partById(model, strength.weakest);
     panels.push({
       level: 'advanced',
       title: 'How much a tooth can push',
@@ -1846,10 +1886,13 @@ const countGears = (model) =>
 
 const planetaryCount = (node) => Math.max(1, node.planets ?? 3);
 
-function nameOf(model, nodeId) {
-  const node = nodeById(model, nodeId);
-  return node?.name || nodeId;
-}
+const nameOf = partName;
+
+/** Why there is nothing to choose about a shaft in the middle of a planetary set. */
+export const STUCK = {
+  floats: 'It has a planetary set at both ends. The planets push on it evenly from all round, and that is what holds it in the middle, so it needs no bearings and never leaves the box.',
+  fast: 'It is held: fixed in the wall, so it does not turn and needs no bearings.',
+};
 
 
 /** Somewhere the new gear will not land on top of an existing sibling. */

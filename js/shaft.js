@@ -155,7 +155,9 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
   // Held at one end only, the gear has to go on from the other.
   const only = shaft.reach.top === shaft.reach.bottom ? null : shaft.reach.top ? 'top' : 'bottom';
-  let stop = hex?.kind === 'bar' ? 'none' : STOPS.includes(set.stop) ? set.stop : only || 'top';
+  // Where a planetary set is in the way nothing can stand beside the gear, so it is pressed on flush with the end.
+  const shut = shaft.shut ?? {};
+  let stop = hex?.kind === 'bar' || shaft.floats ? 'none' : STOPS.includes(set.stop) && !shut[set.stop] ? set.stop : only || 'top';
   const edge = {
     top: shaft.reach.top ? shaft.z0 + inWall : first.z0,
     bottom: shaft.reach.bottom ? shaft.z1 - inWall : last.z1,
@@ -190,8 +192,9 @@ export function layShaft(shaft, gears, { wall, twist }) {
     }
     return { kind, side, D: collar.D, exact: collar.exact, ...beside(side, collar.w) };
   };
-  const holders = ['top', 'bottom'].filter((side) => side !== stop).map(holdOn).filter(Boolean);
-  const loose = holders.length < (stop === 'none' ? 2 : 1);
+  const sides = ['top', 'bottom'].filter((side) => side !== stop && !shut[side]);
+  const holders = sides.map(holdOn).filter(Boolean);
+  const loose = holders.length < sides.length;
 
   /* -- the steps ----------------------------------------------------------- */
 
@@ -374,7 +377,8 @@ function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
       const key = cuts.find((c) => c.for === part.id);
       if (key) out.push(`Put ${key.count > 1 ? 'both keys' : 'the key'} for ${part.name} in ${key.count > 1 ? 'their slots' : 'its slot'}: ${[key.width, key.height, key.length].map((v) => Number(v.toFixed(1))).join(' × ')} mm.`);
       if (part.loose) out.push(`Press the bush into ${part.name}, and put a drop of oil in it.`);
-      out.push(`Slide ${part.name} on from the ${free}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
+      out.push(shaft.floats && !i ? `Press ${part.name} on, flush with the end.` : `Slide ${part.name} on from the ${shaft.floats ? 'other end' : free}, up to ${i || stop === 'none' ? 'what is there already' : 'the end stop'}.`);
+      if (part.id.endsWith('.carrier')) out.push('Push its pins into their holes, flush with the back, and put a planet on each with a drop of oil.');
     } else if (part.kind === 'spacer') out.push(`Slide the ${Number((part.z1 - part.z0).toFixed(1))} mm spacer up against it.`);
     else if (part.kind === 'collar') out.push('Slide the collar up tight and turn its grub screw in.');
     else if (part.kind === 'ring') out.push('Snap the ring into its groove.');
@@ -386,6 +390,7 @@ function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
   else if (nut) out.push('Put both ends through their slots, with a washer and a nut on each, finger tight.', 'Slide the shaft along until the chain or belt gives a little when you press on it, and no more. Then do up both nuts.');
   else if (bearings && parts.some((p) => p.bush)) out.push(`Press ${bearings > 1 ? 'a bush into each wall' : 'the bush into the wall'}, oil ${bearings > 1 ? 'them' : 'it'}, and slide the shaft in up to the step.`);
   else if (bearings) out.push(`Press ${bearings > 1 ? 'a bearing onto each end' : 'the bearing onto its seat'}, up to the step. Push on the inner ring only.`);
+  if (shaft.floats) out.push('It goes into the box together with the planetary sets at both ends of it.');
   if (shaft.exit !== 'none') out.push('Lower it into the box, and fit whatever it drives to the end that sticks out.');
   return out;
 }

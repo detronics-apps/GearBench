@@ -21,6 +21,7 @@
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
 import { geometryOf, planetarySpec, chainEnds, nodeById } from '../train.js';
+import { partById } from '../stages.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
@@ -363,7 +364,7 @@ const STAGE_MIN_WIDTH = 380;
  * label. Nothing is regenerated per frame.
  */
 export function buildTrainScene(model, layout, result, {
-  zoom = 1, selectedId = null, showPitch = true, showLabels = true, steps = 10,
+  zoom = 1, selectedId = null, front = null, showPitch = true, showLabels = true, steps = 10,
   showGrid = false, box = null, showBox = false, boxPicked = false, small = false, canvas = false, hold = null, hands = false,
   width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
@@ -429,13 +430,20 @@ export function buildTrainScene(model, layout, result, {
   const ordered = [...model.nodes].sort((a, b) => (a.chain && b.chain ? b.z - a.z
     : (layout.planes[a.id] ?? 0) - (layout.planes[b.id] ?? 0)));
 
+  // Stages stand right behind each other, so only one can be looked at: the one that is picked, or the first.
+  const sets = model.nodes.filter((n) => n.kind === 'planetary');
+  const inFront = (set) => {
+    const row = sets.filter((n) => Math.hypot(layout.positions[n.id].x - layout.positions[set.id].x, layout.positions[n.id].y - layout.positions[set.id].y) < 1e-6);
+    return (row.find((n) => n.id === (front ?? selectedId)) ?? row[0]) === set;
+  };
+
   for (const node of ordered) {
     const position = layout.positions[node.id];
     if (!position) continue;
 
     if (node.kind === 'planetary') {
-      parts.push(...planetaryParts(model, node, layout, {
-        px, py, scale, plane: layout.planes[node.id] ?? 0, selectedId, showPitch, steps, drives, grounds,
+      if (inFront(node)) parts.push(...planetaryParts(model, node, layout, {
+        px, py, scale, plane: layout.planes[node.id] ?? 0, selectedId, showPitch, steps, drives, grounds, box,
       }, stack));
       continue;
     }
@@ -648,7 +656,13 @@ export function enclosurePath({ outer, inner }, px, py, picked = false) {
 
 /** The pieces of one planetary set: ring, carrier arms, planets and sun. */
 function planetaryParts(model, node, layout, ctx, host) {
-  const { px, py, scale, plane, selectedId, showPitch, steps, drives, grounds } = ctx;
+  const { px, py, scale, plane, selectedId, showPitch, steps, drives, grounds, box } = ctx;
+  const sunShaft = box && shaftOf(box.shafts, `${node.id}.sun`);
+  const build = box?.gears.find((g) => g.set === node.id).build;
+  const holes = !box ? {} : {
+    sun: boreOutline(boreSpecOf(partById(model, `${node.id}.sun`), sunShaft), { steps: 24 }),
+    planet: boreOutline({ type: 'plain', diameter: build.pin.hole }, { steps: 24 }),
+  };
   const spec = planetarySpec(model, node);
   const centre = layout.positions[node.id];
   const name = node.name || node.id;
@@ -667,8 +681,11 @@ function planetaryParts(model, node, layout, ctx, host) {
       stroke: look.stroke,
       strokeWidth: look.width / scale,
       halo: extra.planetIndex !== undefined,
+      boreProfile: holes[bodyId.split('.')[1]] ?? null,
       steps, showPitch,
     }));
+    // The pin it turns on, in its hole.
+    if (build && extra.planetIndex !== undefined) holder.firstChild.appendChild(svg('circle', { r: build.pin.d / 2, fill: 'var(--text-faint)' }));
     host.appendChild(holder);
     parts.push({
       nodeId: node.id, bodyId, holder, angleKey: bodyId,
@@ -700,6 +717,8 @@ function planetaryParts(model, node, layout, ctx, host) {
   const arms = svg('g', { class: 'carrier', 'data-node': node.id, 'data-body': `${node.id}.carrier` });
   const armWidth = Math.max(1.2, spec.m * 0.85);
   const held = grounds.has(`${node.id}.carrier`);
+  // With the box worked out it is a real plate.
+  if (build) arms.appendChild(svg('circle', { r: build.r, fill: 'var(--panel-3)', stroke: held ? 'var(--warn)' : 'var(--border-strong)', 'stroke-width': 1 / scale }));
   for (let i = 0; i < Math.max(1, spec.planets); i += 1) {
     const a = (i * 2 * Math.PI) / Math.max(1, spec.planets);
     arms.appendChild(svg('line', {

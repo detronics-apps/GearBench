@@ -10,6 +10,7 @@
  */
 
 import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf } from './train.js';
+import { torquesOf } from './stages.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
 
@@ -89,6 +90,13 @@ export function shaftLoads(model, box, result) {
     const along = axial * spin * handOf(model, a);
     push(follower, fx, fy, -along, internal ? (follower.internal ? -1 : 1) : -1);
     push(driver, -fx, -fy, along, out);
+  }
+
+  // The planets push from all round, so in the middle of a set nothing is left of it but the twist.
+  for (const gear of box.gears.filter((g) => g.set && shaftFor(g.id))) {
+    const turn = torquesOf(model, nodeById(model, gear.set), result)?.[gear.member];
+    const { id, design } = shaftFor(gear.id);
+    if (Number.isFinite(turn)) loads[id].push({ gearId: gear.id, z: Math.min(design.z1, Math.max(design.z0, (gear.z0 + gear.z1) / 2)), fx: 0, fy: 0, fz: 0, ux: 1, uy: 0, r: gear.r, turn: -turn });
   }
   return loads;
 }
@@ -201,7 +209,7 @@ export function beamOf(shaft, loads, plane = 'worst') {
   // Whatever the gears do not pass to each other goes in or out at an end.
   const turns = loads.map((l) => ({ z: l.z, turn: l.turn || 0 }));
   const { z0, z1 } = shaft.design;
-  turns.push({ z: ['top', 'both'].includes(shaft.exit) ? z0 : z1, turn: -turns.reduce((s, t) => s + t.turn, 0) });
+  turns.push({ z: ['top', 'both'].includes(shaft.exit) || shaft.shut?.bottom ? z0 : z1, turn: -turns.reduce((s, t) => s + t.turn, 0) });
 
   const left = (list, key) => (z) => list.reduce((s, p) => (p.z < z ? s + p[key] : s), 0);
   const at = { shear: left(pushes, 'f'), moment: (z) => { const [x, y] = statics.bendAt(z); return (x * ux + y * uy) / 1000; }, twist: left(turns, 'turn') };

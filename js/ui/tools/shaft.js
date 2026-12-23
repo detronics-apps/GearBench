@@ -18,11 +18,12 @@ import { placeViews, viewChips } from '../views.js';
 import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
-import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine } from './train.js';
+import { FILE, shaftSizeFields, runsInFields, onShaftFields, sameShaftLine, exitField, STUCK } from './train.js';
+import { partById, partName } from '../../stages.js';
 import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
-import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
+import { gearboxOf, shaftGroups, applyGearSettings, boreSpecOf } from '../../gearbox.js';
 import { partLabel, partKey, partNote, PART_NAME } from '../../shaft.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
 import { bushProblems, BUSH } from '../../loads.js';
@@ -42,7 +43,7 @@ const STEP_NAME = {
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
-  const own = !nodeById(state.train, state.shaftOf);
+  const own = !partById(state.train, state.shaftOf);
   const model = own ? state.shaft : state.train;
   const change = (fn) => update((draft) => { const key = own ? 'shaft' : 'train'; draft[key] = fn(draft[key]); });
 
@@ -57,7 +58,7 @@ export function render(ctx) {
 
   const wanted = own ? state.shaftGear : state.selectedId;
   const gearId = shaft.gearIds.includes(wanted) ? wanted : shaft.gearIds[0];
-  const gear = nodeById(model, gearId);
+  const gear = partById(model, gearId);
   const pick = (id) => update((draft) => { draft[own ? 'shaftGear' : 'selectedId'] = id; draft.shaftPart = null; });
 
   // Anything on the shaft can be picked, by its number or by itself. A gear is
@@ -69,7 +70,9 @@ export function render(ctx) {
     else update((draft) => { draft.shaftPart = key; });
     ctx.openSection('on');
   };
-  const nameOf = (id) => nodeById(model, id)?.name || id;
+  const nameOf = (id) => partName(model, id);
+  // A planetary set sits at one end of the shaft, or at both.
+  const stuck = shaft.floats || shaft.fast;
   const beam = beamOf(shaft, loads, own ? 'worst' : state.view.plane);
 
   /* -- drawing --------------------------------------------------------- */
@@ -92,6 +95,8 @@ export function render(ctx) {
   views.solid = {
     label: '3D', caption: 'In 3D', aspect: 1.4,
     draw: (room) => buildView3d(assemblyOf(model, layout, box)
+      // A part of a planetary set goes by the name of what turns: the whole set is on three shafts.
+      .map((p) => (p.nodeId ? { ...p, nodeId: p.angleKey ?? p.nodeId } : p))
       .filter((p) => p.shaftId === shaft.id || shaft.gearIds.includes(p.nodeId))
       .map((p) => (p.nodeId ? { ...p, kind: 'ghost' } : p)), {
       room, of: `shaft ${shaft.id}`,
@@ -134,7 +139,7 @@ export function render(ctx) {
       info: `Whichever is worst: how hard the shaft presses (up to ${BUSH.p} MPa), how fast it rubs (up to ${BUSH.v} m/s), or the two together (${BUSH.pv}), which is what makes it hot. A bush has no date it fails on. It slowly wears oval.`,
     }) : stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
       level: 'advanced',
-      note: duty.hours === Infinity ? 'nothing is loading them yet' : 'nine out of ten reach this',
+      note: stuck ? 'it has none, and needs none' : duty.hours === Infinity ? 'nothing pushes on them' : 'nine out of ten reach this',
       info: 'How long until the first pits in the balls or rings, from the load and the speed alone. Dirt and dry grease end most bearings long before that.',
     }),
   );
@@ -156,7 +161,7 @@ export function render(ctx) {
 
   /* -- sidebar --------------------------------------------------------- */
 
-  const fixOf = (id) => boreSpecOf(nodeById(model, id), shaft).type;
+  const fixOf = (id) => boreSpecOf(partById(model, id), shaft).type;
   const held = shaft.gearIds.filter((id) => design.parts.some((p) => p.id === id && p.held && !p.loose));
   const fixing = held.every((id) => fixOf(id) === fixOf(held[0])) ? fixOf(held[0]) : null;
   const fixAll = (boreType) => change((m) => held.reduce((next, id) => applyGearSettings(next, id, {
@@ -166,8 +171,10 @@ export function render(ctx) {
   const removable = gear.link === 'shaft';
   const addOne = () => { note('add'); update((draft) => {
     const key = own ? 'shaft' : 'train';
-    const last = shaft.gearIds[shaft.gearIds.length - 1];
-    const { model: next, id } = addGear(draft[key], last, 'shaft', { z: 20, fix: nodeById(model, last).fix });
+    const last = partById(model, shaft.gearIds[shaft.gearIds.length - 1]);
+    const { model: next, id } = addGear(draft[key], last.of ?? last.id, 'shaft', { z: 20, fix: last.fix, ...(last.of ? { parentMember: last.member } : {}) });
+    // Past a planetary set there is only one side left to go on.
+    if (shaft.shut.bottom) nodeById(next, id).side = 'below';
     draft[key] = next;
     draft[own ? 'shaftGear' : 'selectedId'] = id;
     draft.shaftPart = null;
@@ -236,15 +243,16 @@ export function render(ctx) {
         design.parts.map((part) => ({ n: part.n, what: partLabel(part), key: partKey(part) })), {
           onRowClick: (row) => pickPart(row.key), selectedIndex: design.parts.indexOf(picked),
         }),
-      gear.kind === 'gear' ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
+      gear.of ? el('p', { class: 'field__hint', text: `${gear.name} is part of a planetary set, so its teeth and width are set with the whole set, in the gear train.` }) : null,
+      gear.kind === 'gear' && !gear.of ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
         min: 6, max: 400, step: 1, integer: true, key: 'on-teeth',
       }) : null,
-      gear.kind === 'gear' && !isWheel(gear) ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
+      gear.kind === 'gear' && !gear.of && !isWheel(gear) ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'on-width',
       }) : null,
-      ...(atLeast('advanced') ? onShaftFields(model, gear, change) : []),
+      ...(atLeast('advanced') && !gear.of ? onShaftFields(model, gear, change) : []),
       buttonRow([
-        button('Add a gear', addOne, { small: true, key: 'on-add' }),
+        stuck ? null : button('Add a gear', addOne, { small: true, key: 'on-add' }),
         removable ? button(removeLabel, removeOne, { small: true, key: 'on-remove' }) : null,
       ].filter(Boolean)),
     ], { key: 'on', group: 'shaft', info: 'The numbers match the drawing. Click any of them, there or here, to see what it is and what it is for.' }),
@@ -257,22 +265,21 @@ export function render(ctx) {
       own && atLeast('advanced') ? numberField('Speed', model.drives[shaft.id] ?? 0, (rpm) => change((m) => ({ ...m, drives: { [shaft.id]: rpm } })), {
         min: 0, max: 100000, step: 10, unit: 'rpm', key: 'own-rpm',
       }) : null,
+      stuck ? el('p', { class: 'field__hint', text: STUCK[shaft.fast ? 'fast' : 'floats'] }) : null,
       ...shaftSizeFields(shaft, patch),
-      shaft.still ? null : chipField('Comes out at the', [
-        { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, { value: 'none', label: 'Neither' },
-      ], shaft.exit, (exit) => patch({ exit })),
+      shaft.still ? null : exitField(model, shaft, change, [{ value: 'none', label: 'Neither' }]),
       held.length && !shaft.still ? chipField('Gears are held by', Object.values(BORE_TYPES).map((t) => ({ value: t.id, label: t.label, title: t.hint })),
         fixing, fixAll, { info: 'What makes the gears turn with the shaft. All the gears on one shaft should be fixed the same way, because they slide on over each other’s seats.' }) : null,
       held.length && !shaft.still ? el('p', { class: 'field__hint', text: fixing ? BORE_TYPES[fixing].hint : 'These gears are fixed in different ways.' }) : null,
     ], { key: 'shaft', group: 'shaft' }),
 
     section('Stops, collars and ends', [
-      stopField(),
+      shaft.floats ? el('p', { class: 'field__hint', text: 'The gears are pressed on flush with its ends. The planets are right beside them, so there is no room for a ring or a collar.' }) : stopField(),
       design.stop === 'none' ? null : numberField('End stop diameter', design.parts.find((p) => p.kind === 'stop').D, (stopD) => patch({ stopD }), {
         min: 1, max: 600, step: 1, unit: 'mm', key: 'stop-d',
       }),
-      holdField(),
-      shaft.hex ? null : chipField('Ends', [
+      shaft.floats ? null : holdField(),
+      shaft.hex || shaft.floats ? null : chipField('Ends', [
         { value: 'stepped', label: 'Stepped down' }, { value: 'straight', label: 'Same all along' },
       ], shaft.settings.ends || (shaft.bearingSeries === 'press' ? 'straight' : 'stepped'), (ends) => patch({ ends }), {
         info: 'A step gives each bearing an edge to be pressed up against, and lets it slide on without scraping over the gear seat.',
@@ -300,7 +307,7 @@ export function render(ctx) {
       design.cuts.length ? table([
         { key: 'what', label: 'Cut into it' }, { key: 'size', label: 'mm', num: true }, { key: 'at', label: 'Starts at', num: true },
       ], design.cuts.filter((c) => c.kind !== 'thread').map((c) => ({
-        what: c.kind === 'key' ? `Key slot, ${c.for === 'end' ? 'end' : nodeById(model, c.for)?.name || c.for}` : 'Ring groove',
+        what: c.kind === 'key' ? `Key slot, ${c.for === 'end' ? 'end' : nameOf(c.for)}` : 'Ring groove',
         size: c.kind === 'key' ? `${mm(c.width)} × ${mm(c.depth)} deep × ${mm(lengthOf(c))}` : `Ø${mm(c.d)} × ${mm(lengthOf(c))}`,
         at: mm(c.z0 - design.z0),
       }))) : null,
@@ -315,12 +322,12 @@ export function render(ctx) {
         { key: 'side', label: shaft.still ? 'End' : 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
         side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in' }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
-      }))) : el('p', { class: 'field__hint', text: 'There are no bearings on it.' }),
+      }))) : el('p', { class: 'field__hint', text: stuck ? STUCK[shaft.fast ? 'fast' : 'floats'] : 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
         ['Worst stress', `${fmtNum(duty.worst.stress, 3)} MPa`],
         ['Push along the shaft', `${fmtNum(duty.statics?.axial ?? 0, 3)} N`],
-        ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nodeById(model, k.for)?.name || k.for} takes`, `${fmtNum(k.torque, 3)} N·m`]),
+        ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nameOf(k.for)} takes`, `${fmtNum(k.torque, 3)} N·m`]),
         ...design.grips.map((g) => [`Hexagon in ${g.name} takes`, `${fmtNum(g.torque, 3)} N·m`]),
       ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
       own ? el('p', { class: 'field__hint', text: 'Taken as if every gear on it passed on all of the torque, pushing the same way. Design it in the gear train to have the real directions.' }) : null,
@@ -385,9 +392,7 @@ export function render(ctx) {
 const lengthOf = (part) => part.z1 - part.z0;
 /** What `shaftPart` holds when the background was clicked. */
 const NOTHING = 'none';
-const gearboxShafts = (model) => [...new Set(model.nodes.map((n) => shaftIdOf(model, n.id)))].map((id) => ({
-  id, name: model.nodes.filter((n) => shaftIdOf(model, n.id) === id).map((n) => n.name || n.id).join(' + '),
-}));
+const gearboxShafts = (model) => [...shaftGroups(model)].map(([id, gears]) => ({ id, name: gears.map((g) => g.name || g.id).join(' + ') }));
 
 /** The three diagrams, worked out the way you would with a pencil. */
 function beamPanel(beam, nameOf) {

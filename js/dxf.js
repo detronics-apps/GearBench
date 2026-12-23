@@ -164,10 +164,15 @@ export const dxfFilename = (parts) =>
  * Each gear is put on its own layer so a cutter can take one at a time.
  */
 export function trainEntities(model, layout, {
-  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, enclosure = [],
+  phases = null, reference = false, bore = 0, steps = 20, boreFor = null, featuresFor = null, setFor = null, enclosure = [],
 } = {}) {
   const entities = [];
   const at = (nodeId) => layout.positions[nodeId];
+  // What would lie on top of something else goes in a row below: the plate of every carrier,
+  // and each stage that stands right behind another one.
+  const seen = [];
+  const row = { x: layout.bounds.minX, y: Math.min(layout.bounds.minY, ...enclosure.flat().map((p) => p.y)) - 10 };
+  const beside = (r) => { const spot = { x: row.x + r, y: row.y - r }; row.x += 2 * r + 10; return spot; };
   for (const loop of enclosure) entities.push(polyline(loop, { layer: DXF_LAYERS.box.name }));
 
   for (const node of model.nodes) {
@@ -177,25 +182,36 @@ export function trainEntities(model, layout, {
     if (node.kind === 'planetary') {
       const spec = planetarySpec(model, node);
       const ring = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true });
+      const behind = seen.some((p) => Math.hypot(p.x - centre.x, p.y - centre.y) < 1e-6);
+      seen.push(centre);
+      const { x, y } = behind ? beside(rimRadius(ring)) : centre;
+      const cuts = setFor?.(node.id);
       entities.push(...gearEntities(ring, gearOutline(ring, { flankSteps: steps }), {
-        cx: centre.x, cy: centre.y, angle: phases?.angles?.[`${node.id}.ring`] || 0,
+        cx: x, cy: y, angle: phases?.angles?.[`${node.id}.ring`] || 0,
         reference, rim: rimRadius(ring),
       }));
 
       const sun = gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg, play: spec.play });
       entities.push(...gearEntities(sun, gearOutline(sun, { flankSteps: steps }), {
-        cx: centre.x, cy: centre.y, angle: phases?.angles?.[`${node.id}.sun`] || 0, reference, bore,
+        cx: x, cy: y, angle: phases?.angles?.[`${node.id}.sun`] || 0, reference, bore, boreProfile: cuts?.sun,
       }));
 
       const planet = gearGeometry({ m: spec.m, z: spec.zPlanet, alphaDeg: spec.alphaDeg, play: spec.play });
       const planetOutline = gearOutline(planet, { flankSteps: steps });
       (layout.planets[node.id] || []).forEach((position, index) => {
         entities.push(...gearEntities(planet, planetOutline, {
-          cx: position.x, cy: position.y,
+          cx: position.x + x - centre.x, cy: position.y + y - centre.y,
           angle: phases?.planets?.[node.id]?.[index] || 0,
-          reference, bore,
+          reference, bore, boreProfile: cuts?.planet,
         }));
       });
+      if (cuts) {
+        const { r, bore: hole, pins } = cuts.carrier;
+        const spot = beside(r);
+        const place = (p) => ({ x: spot.x + p.x, y: spot.y + p.y });
+        entities.push(circle(spot.x, spot.y, r, { layer: DXF_LAYERS.profile.name }), polyline(hole.map(place), { layer: DXF_LAYERS.bore.name }),
+          ...spotsOf(pins).map((p) => circle(place(p).x, place(p).y, pins.d / 2, { layer: DXF_LAYERS.bore.name })));
+      }
       continue;
     }
 

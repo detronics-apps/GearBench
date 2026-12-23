@@ -1,8 +1,12 @@
 import { migrate, defaults } from '../js/state.js';
-import { solveTrain, PRESETS, updateNode, updateShaft } from '../js/train.js';
+import { solveTrain, PRESETS, updateNode, updateShaft, addGear } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
 import { beltDrive, chainDrive } from './drives.js';
-import { gearboxOf, trainStrength, sideFacts, boreSpecOf, shaftOf } from '../js/gearbox.js';
+import { gearboxOf, trainStrength, sideFacts, boreSpecOf, shaftOf, setCuts } from '../js/gearbox.js';
+import { addStage, setFix } from '../js/stages.js';
+import { upkeepOf } from '../js/upkeep.js';
+import { planetaryModel } from '../js/ui/tools/planetary.js';
+import { planetaryTrain } from './fixtures.js';
 import { suggestHoles, suggestHandle, suggestDowels, gramsOf } from '../js/holes.js';
 import { chainReport, beltReport } from '../js/chain.js';
 import { shaftLoads, shaftStatics, beamOf } from '../js/loads.js';
@@ -14,7 +18,7 @@ import { addTensioner } from '../js/loop.js';
 /** Everything the app works out before it draws. Throws, or never ends, where the app would. */
 export function workOut(incoming, { solids = false } = {}) {
   const state = migrate(incoming);
-  for (const model of [state.train, state.shaft]) {
+  for (const model of [state.train, state.shaft, planetaryModel(state.planetary)]) {
     const layout = layoutTrain(model);
     const result = solveTrain(model);
     const box = gearboxOf(model, layout, result);
@@ -34,7 +38,8 @@ export function workOut(incoming, { solids = false } = {}) {
       for (const m of side.mates) suggestDowels(side.room, m.room, { into: m.gear.id, gap: m.gap, long: m.long, clear: m.clear, on: side.all, under: m.gear.features });
       gramsOf(gear.geometry, { width: gear.width, bore: boreSpecOf(gear.node, shaftOf(box.shafts, gear.id)), features: gear.features, material: gear.node.material });
     }
-    trainEntities(model, layout, { steps: 4, featuresFor: (n) => box.gears.find((g) => g.id === n.id)?.features });
+    trainEntities(model, layout, { steps: 4, featuresFor: (n) => box.gears.find((g) => g.id === n.id)?.features, setFor: (id) => setCuts(model, box, id) });
+    if (model.nodes.some((n) => n.kind === 'planetary')) upkeepOf(model, box, result, []);
     const parts = assemblyOf(model, layout, box);
     if (solids) for (const part of printList(parts)) part.build(true);
   }
@@ -58,7 +63,9 @@ const busy = (hex) => {
 };
 /** An idler that turns freely on a shaft that is fixed in the wall. */
 const axle = (bearing) => updateShaft(updateNode(PRESETS.idler.build(), 'g2', { loose: true }), 'g2', { bearing });
-const starts = () => [busy(null), busy('cut'), ...Object.values(PRESETS).map((p) => p.build()), axle('press'), axle('bolt'), chainDrive(), beltDrive(), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(chainDrive(), 'g1', { g1: 10 }).model];
+/** Three stages, with a gear on the last one and a key in it. */
+const drill = () => setFix(addGear(addStage(addStage(planetaryTrain(), 'p1').model, 'p1').model, 'p3', 'shaft', {}).model, 'p3.carrier', { type: 'keyway' });
+const starts = () => [drill(), busy(null), busy('cut'), ...Object.values(PRESETS).map((p) => p.build()), axle('press'), axle('bolt'), chainDrive(), beltDrive(), addTensioner(PRESETS.printer.build(), 'g1', { g1: 10 }).model, addTensioner(chainDrive(), 'g1', { g1: 10 }).model];
 
 /** A real design with a few of its values swapped for something nobody should send. */
 export function scrambled(seed) {

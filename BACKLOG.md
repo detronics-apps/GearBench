@@ -141,36 +141,53 @@ js/planetary.js works out.
 
 ---
 
-## Planetary stages, and an output shaft on the carrier
+## More for planetary sets
 
-*Asked for on 2026-12-23: "for planetary gears. To be able to make stages. Where
-one sun gear connects to the previous planetary gear set's carrier… and to be able
-to add an output shaft to the carrier."*
+Stages and the output shaft shipped in 2.6.0 (js/stages.js). What is left:
 
-**Where:** Planetary set, as *Add → Another stage*, and on Gear train under *Add*
-for a planetary set. Each stage multiplies the ratio: two of 3.5 : 1 give 12.25 : 1
-in the same width across.
+- **Holes, a bush and "Same as" for the planets**, which a set does not have yet.
+- **Hollow shafts.** With the sun held, its shaft has to come out through the carrier's.
+  The app says so and leaves it at that.
+- **Another way to join stages.** Now the output of one always turns the input of the
+  next. Some gearboxes join the rings, or two parts at once.
 
-What there is already (tried on 2026-12-23): a set whose sun is on the carrier of
-the one before it can be built on Gear train, and the speeds come out right.
+---
 
-What is missing:
+## Flanges, mounting holes, and a box that opens between the shafts
 
-- **One button.** The next set with the same teeth, its sun on this carrier, its
-  ring held. Removable, like everything that can be added.
-- **Shafts of their own.** `shaftsOf` in `js/gearbox.js` puts the sun, the carrier
-  and the next sun on one shaft, although they turn at different speeds. Each needs
-  a shaft: the sun's from the input side, and the carrier's out of the other side,
-  carrying the next sun.
-- **The output shaft on the carrier:** a real one, with a key, spline or hexagon, a
-  bearing in the box, and a place on the Shafts page, in the 3D, the files and the
-  parts list. The last carrier of a row gets one by itself.
-- **The carrier as a part:** plates and pins for the planets, strong enough for the
-  torque, which grows with every stage. The last stage usually needs wider gears.
-- **One ring for all stages** if their teeth match: a long tube with teeth inside,
-  as in most small gearmotors.
+*Asked for on 2026-12-23: "adding mounting holes to the gearbox. So of like planetary
+gears, it can be on like the ring, where we add a flange of like mounting holes that
+matches the motor… with the other gearboxes also, if there's a flat at the bottom, then
+we can add a flange to the sides. And add mounting holes. And also perhaps a split between
+all the shafts through the gearbox, like an interface between the lid of the gearbox and
+the base. And a mounting pattern and say a gasket or something that goes in between."*
 
-Start with the shafts, because a single set with an output has the same fault.
+**Where:** Gear train → Gearbox, as *Mounting*, and Planetary set for the ring. Nothing is
+added until you ask for it, and everything can be taken off again.
+
+In steps, each one useful by itself:
+
+1. **Feet.** With *Flat base* chosen, a flange along both sides with holes for bolts:
+   how many, which size, how far apart. In the drawings, the 3D, the STL, the DXF and the
+   parts list. Simplest, and the one that makes a printed box usable.
+2. **A flange for a motor.** A ring of holes round the input shaft, with the round hole the
+   motor's collar sits in. A list of common ones to choose from (NEMA 17 and 23, and the
+   usual small gearmotors), or your own circle, count and size. Look the sizes up before
+   filling in the list. A motor shaft that goes straight into the first gear is part of it.
+3. **On the ring of a planetary set.** The held ring is the housing in most gearmotors, so
+   the same circle of holes goes in its end: through the ring if its wall is thick enough,
+   or in a flange round it. The wall outside the teeth has to stay thick enough, so check it.
+4. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
+   through the middles of the shafts lets you lay a finished shaft in, bearings and all.
+   It works when all the shafts lie in one flat plane; otherwise the split has to step from
+   one to the next, or only some of them lie in it. Say which, and never pretend.
+5. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
+   apart than keeps it shut, two dowel pins so that the halves always meet the same way, and
+   a gasket: a DXF outline with the same holes, its thickness counted in the bearing seats.
+   Or a groove for a round seal.
+
+js/gearbox.js holds the box and js/wrap.js its outline, js/solid.js cuts holes already, and
+`spotsOf` in js/holes.js spaces a circle of holes. Bolts and pins go through js/parts.js.
 
 ---
 

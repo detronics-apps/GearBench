@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.0
+
+**Planetary sets in stages.** Put a second set on the first: the carrier of one turns the
+sun of the next, and the ratios multiply. Two sets of 3.5 : 1 give
+12.25 : 1, in the same width across. If the rings match they become one long ring, as in
+a small gearmotor. It is *Stages* on Planetary set, at Advanced, and *Another stage*
+under *Add* on Gear train and under + in Interactive. The last stage carries by far the most, and the app says how much
+the row can take and which gear would give up first.
+
+**An output shaft on the carrier.** The sun, the carrier and the ring turn at different
+speeds, but they were drawn on one shaft. Now each has its own, with bearings, keys and
+steps, on the Shafts page, in 3D, in the files and in the parts list. The shaft between
+two stages needs no bearings: the planets hold it in the middle.
+
+**The carrier is a real part.** A plate with a pin for every planet, thick enough for the
+torque in it. The pins are ordinary steel rod.
+
+**A wider face and another material for one set.** At Advanced each stage can have its own,
+because the last one usually needs more than the first.
+
 ## 2.5.0
 
 **Design one gear and let the others follow.** At Advanced, *Same as* makes a gear the

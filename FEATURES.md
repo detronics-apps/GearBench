@@ -121,6 +121,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### Planetary stages, and a shaft on the carrier            (v2.6.0, 2026-12-23)
+**What it does:** puts planetary sets in a row, the carrier of one turning the sun of the next, and gives the sun, the carrier and the ring each a shaft of their own.
+**Why it is there:** "for planetary gears. To be able to make stages. Where one sun gear connects to the previous planetary gear set's carrier… and to be able to add an output shaft to the carrier."
+**How it was decided:** a stage is an ordinary set that hangs on the one before it, so the speeds, the forces and the files needed nothing new. What was wrong was the shafts: three speeds shared one. Rings that match become one long ring by themselves. The shaft between two stages gets no bearings, because the planets push on it evenly from all round.
+**Show it:** Planetary set → Advanced → Stages → Sets in a row: 3 → 3D.
+
 ### Gears that follow one another            (v2.5.0, 2026-12-23)
 **What it does:** makes gears the same and keeps them so, and sets a gear round another as often as it fits, with everything that hangs on it.
 **Why it is there:** "To add these weighted holes, I had to select each of the output gears individually and make changes to them. But perhaps I just want to design one of those sets of the shaft and the gear, all of that, and then the others are just copies of that."

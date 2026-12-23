@@ -94,6 +94,7 @@ export const CONNECTS = {
   'shaft:room': 'The gap and the wall are the gearbox’s, so every other shaft in it changes length as well.',
   'shaft:loads': 'Where the mating gear sits decides which way each push goes. Swinging a gear round in the train changes these numbers and the diagrams.',
   'planetary:teeth': 'Sun and planet decide the ring, and sun and ring decide the ratio. The planets themselves never show up in it.',
+  'planetary:stages': 'Every stage multiplies the ratio, and the torque along with it. So the last one decides how wide the gears have to be.',
   'planetary:members': 'The same three gears give another ratio for every part you hold. “Every way of driving this set” has them side by side.',
   'ratio:target': 'The search only looks at whole gears between the fewest and the most teeth. A wider range finds closer answers and bigger gearboxes.',
   'ratio:candidates': 'Opening one puts it in the place of the train you have now. Save that first if you want it back.',

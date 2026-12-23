@@ -13,7 +13,8 @@
 
 import { svg } from './dom.js';
 import { enclosurePath, planeFill, strokeFor, gridLayer, gridStep, scaleBar } from './gear-svg.js';
-import { handOf, chainEnds, rowOf, nodeById } from '../train.js';
+import { handOf, chainEnds, rowOf, nodeById, geometryOf } from '../train.js';
+import { partById } from '../stages.js';
 import { DEG, grooveOf } from '../gearmath.js';
 import { flangeSteps, rowsIn, beltWidthOf } from '../pulley.js';
 import { nutOutline } from '../shaft.js';
@@ -60,7 +61,61 @@ export function buildTopView(model, layout, box, {
   const going = [];
   const names = [];
   // Gears that are the same as one on the shaft that is picked get its outline, dashed.
-  const chosen = (box.shafts.find((s) => s.id === selectedShaft)?.gearIds ?? []).map((id) => nodeById(model, id).same).filter(Boolean);
+  const chosen = (box.shafts.find((s) => s.id === selectedShaft)?.gearIds ?? []).map((id) => nodeById(model, id.split('.')[0]).same).filter(Boolean);
+  const held = (gear) => gear.set && !box.shafts.some((s) => s.gearIds.includes(gear.id));
+  // A ring goes round everything else in its set, so it is drawn first, and then the planets inside it.
+  const orbiting = [];
+  const drawPlanets = (ring) => {
+    const { build, set, teeth, x } = ring;
+    const wide = geometryOf(model, partById(model, `${set}.planet`)).da;
+    const holder = svg('g', { class: 'top-shaft', 'data-shaft': set });
+    const rects = Array.from({ length: build.planets }, () => svg('rect', {
+      y: pz(teeth.z0).toFixed(1), width: (wide * scale).toFixed(1), height: ((teeth.z1 - teeth.z0) * scale).toFixed(1), fill: planeFill((layout.planes[set] ?? 0) + 1), stroke: 'var(--border-strong)', 'stroke-width': 0.8,
+    }));
+    holder.append(...rects);
+    root.appendChild(holder);
+    orbiting.push({ set, x, arm: build.arm, wide, rects });
+    if (!small && !bare && showLabels) names.push(svg('text', {
+      x: px(ring.x0) + 6, y: pz((teeth.z0 + teeth.z1) / 2) + 4, 'font-size': 11, 'font-weight': '600',
+      fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
+    }, nodeById(model, set).name || set));
+  };
+  const drawGear = (gear, holder, selected, driven, x) => {
+    // The rings of stages with the same teeth are one tube, drawn once.
+    if (gear.within) return;
+    const { id } = gear;
+    const { z0, z1 } = gear.tube ?? gear;
+    const look = strokeFor({ selected, driven, grounded: (model.grounds || []).includes(id) });
+    const alike = !selected && chosen.includes(gear.node.same);
+    const body = {
+      x: px(gear.x0), y: pz(z0), width: gear.r * 2 * scale, height: (z1 - z0) * scale,
+      fill: planeFill(layout.planes[gear.set ?? id] ?? 0), stroke: alike ? 'var(--accent-strong)' : look.stroke, 'stroke-width': alike ? 2 : look.width, 'stroke-dasharray': alike ? '6 4' : null,
+    };
+    // A ring is hollow: its rim is drawn, and what runs inside shows through.
+    if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });
+    const cut = !gear.internal ? grooveOf(gear.geometry, gear.width) : null;
+    const shape = cut ? groovedBody(gear, cut, px, pz) : gear.geometry.flange?.edge ? flangedBody(gear, px, pz) : null;
+    holder.appendChild(shape ? svg('path', { ...body, x: null, y: null, width: null, height: null, d: shape }) : svg('rect', body));
+    if (!gear.internal) {
+      const teeth = svg('path', {
+        fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75',
+      });
+      holder.appendChild(teeth);
+      if (!gear.geometry.smooth) turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) });
+    }
+    if (!small && !bare && !gear.set && showLabels && gear.width * scale > 15) {
+      names.push(svg('text', {
+        x, y: pz((gear.z0 + gear.z1) / 2) + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600',
+        fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
+      }, gear.node.name || id));
+    }
+  };
+  for (const gear of box.gears.filter(held)) {
+    const holder = svg('g', { class: 'top-shaft', 'data-shaft': gear.set });
+    drawGear(gear, holder, false, false, px(gear.x));
+    root.appendChild(holder);
+  }
+  for (const ring of box.gears.filter((g) => g.member === 'ring')) drawPlanets(ring);
   // Highest last, because from above the highest is the nearest.
   for (const shaft of [...box.shafts].sort((a, b) => a.y - b.y)) {
     const selected = shaft.id === selectedShaft;
@@ -87,35 +142,7 @@ export function buildTopView(model, layout, box, {
       }
     }
 
-    for (const id of shaft.gearIds) {
-      const gear = box.gears.find((g) => g.id === id);
-      const look = strokeFor({
-        selected, driven: shaft.role === 'input', grounded: (model.grounds || []).includes(id),
-      });
-      const alike = !selected && chosen.includes(gear.node.same);
-      const body = {
-        x: px(gear.x0), y: pz(gear.z0), width: gear.r * 2 * scale, height: gear.width * scale,
-        fill: planeFill(layout.planes[id] ?? 0), stroke: alike ? 'var(--accent-strong)' : look.stroke, 'stroke-width': alike ? 2 : look.width, 'stroke-dasharray': alike ? '6 4' : null,
-      };
-      // A ring is hollow: its rim is drawn, and what runs inside shows through.
-      if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });
-      const cut = gear.geometry && !gear.internal ? grooveOf(gear.geometry, gear.width) : null;
-      const shape = cut ? groovedBody(gear, cut, px, pz) : gear.geometry?.flange?.edge ? flangedBody(gear, px, pz) : null;
-      holder.appendChild(shape ? svg('path', { ...body, x: null, y: null, width: null, height: null, d: shape }) : svg('rect', body));
-      if (gear.geometry && !gear.internal) {
-        const teeth = svg('path', {
-          fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75',
-        });
-        holder.appendChild(teeth);
-        if (!gear.geometry.smooth) turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) });
-      }
-      if (!small && !bare && showLabels && gear.width * scale > 15) {
-        names.push(svg('text', {
-          x, y: pz((gear.z0 + gear.z1) / 2) + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600',
-          fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
-        }, gear.node.name || id));
-      }
-    }
+    for (const id of shaft.gearIds) drawGear(box.gears.find((g) => g.id === id), holder, selected, shaft.role === 'input', x);
 
     // Pins go round with their gear, so they are placed in `apply`.
     for (const pin of pins.filter((p) => shaft.gearIds.includes(p.gear.id))) {
@@ -147,6 +174,7 @@ export function buildTopView(model, layout, box, {
 
   const apply = (phases) => {
     for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz, t.cut));
+    for (const { set, x, arm, wide, rects } of orbiting) rects.forEach((rect, i) => rect.setAttribute('x', px(x + arm * Math.cos(phases?.orbits?.[set]?.[i] ?? (i * 2 * Math.PI) / rects.length) - wide / 2).toFixed(1)));
     for (const { gear, f, rects } of going) {
       const turned = -((phases?.angles?.[gear.id] ?? 0) * 180) / Math.PI;
       spotsOf({ ...f, start: f.start + turned }).forEach(({ x }, i) => rects[i].setAttribute('x', px(gear.x + x - f.d / 2).toFixed(1)));

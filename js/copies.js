@@ -15,12 +15,13 @@ import {
   nodeById, childrenOf, subtree, shaftIdOf, removeNode, setGroup, setBelt, setChain, settleChains, isWheel, geometryOf, gearSpec, SHARED,
 } from './train.js';
 import { centreDistance } from './gearmath.js';
+import { MEMBERS } from './stages.js';
 import { MAX_FEATURES } from './holes.js';
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
 /** What is the same in all of them, besides the teeth that whatever meshes with them has too. */
-const PART = ['z', 'x', 'width', 'material', 'fix', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside'];
+const PART = ['z', 'x', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside'];
 /** What of the shaft decides the hole in the gear. */
 const HOLE = ['d', 'hex'];
 
@@ -45,7 +46,10 @@ export const likenessOptions = (model, id) => {
 /* ----------------------------------------------------- what they share -- */
 
 /** The first gear on a shaft that nothing drives. Then the shaft is the same too, and not only its thickness. */
-const leads = (model, id) => shaftIdOf(model, id) === id && !Object.keys(model.drives ?? {}).some((body) => shaftIdOf(model, body.split('.')[0]) === id);
+const leads = (model, id) => shaftIdOf(model, id) === id && !Object.keys(model.drives ?? {}).some((body) => shaftIdOf(model, body) === id);
+/** The shafts a planetary set has of its own, which are those of the parts that do not hang on something else. */
+const ownShafts = (model, id) => (nodeById(model, id)?.kind === 'planetary' ? MEMBERS.filter((member) => shaftIdOf(model, `${id}.${member}`) === `${id}.${member}`) : []);
+const sorted = (setting) => Object.entries(setting ?? {}).filter(([, value]) => value !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
 /** Do two copies share all of their shaft? */
 export const shaftsAlike = (model, a, b) => leads(model, a) && leads(model, b);
 
@@ -67,7 +71,8 @@ function look(model, id, other = id) {
   const shaft = model.shafts?.[shaftIdOf(model, id)] ?? {};
   return JSON.stringify([
     kindOf(node), pick(node, PART), isWheel(node) ? pick(node, ['chain', 'belt', 'beltW']) : pick(node, SHARED), sidesFor(model, id, other),
-    shaftsAlike(model, id, other) ? Object.entries(shaft).sort(([a], [b]) => (a < b ? -1 : 1)) : pick(shaft, HOLE),
+    shaftsAlike(model, id, other) ? sorted(shaft) : pick(shaft, HOLE),
+    ...ownShafts(model, id).filter((member) => ownShafts(model, other).includes(member)).map((member) => sorted(model.shafts?.[`${id}.${member}`])),
   ]);
 }
 const alike = (model, a, b) => look(model, a, b) === look(model, b, a);
@@ -99,6 +104,10 @@ function dress(model, from, to) {
     const kept = shaftsAlike(next, from, to) ? {} : { ...next.shafts?.[theirs], ...Object.fromEntries(HOLE.map((key) => [key, undefined])) };
     next.shafts = { ...next.shafts, [theirs]: clone({ ...kept, ...(shaftsAlike(next, from, to) ? setting : Object.fromEntries(HOLE.map((key) => [key, setting[key]]))) }) };
     if (!Object.keys(next.shafts[theirs]).length) delete next.shafts[theirs];
+  }
+  for (const member of ownShafts(next, from).filter((m) => ownShafts(next, to).includes(m))) {
+    next.shafts = { ...next.shafts, [`${to}.${member}`]: clone(next.shafts?.[`${from}.${member}`]) };
+    if (!next.shafts[`${to}.${member}`]) delete next.shafts[`${to}.${member}`];
   }
   return settleChains(next);
 }

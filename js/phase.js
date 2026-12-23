@@ -17,7 +17,7 @@
  * profile generator.
  */
 
-import { nodeById, planetarySpec, chainEnds, turnsWith } from './train.js';
+import { nodeById, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf } from './train.js';
 
 const TAU = Math.PI * 2;
 
@@ -114,8 +114,11 @@ export function trainPhases(model, layout, speeds, t = 0) {
       const base = ((Number(node.angle) || 0) * Math.PI) / 180;
       const count = Math.max(1, spec.planets);
 
-      const sun = spin(`${node.id}.sun`);
-      const carrier = base + spin(`${node.id}.carrier`);
+      // What is fixed to the shaft it hangs on has turned as far as that has.
+      const shared = parent && bodyOf(model, node);
+      const at = (member) => (shared === `${node.id}.${member}` ? angles[parentBodyOf(model, node)] : undefined);
+      const sun = at('sun') ?? spin(`${node.id}.sun`);
+      const carrier = at('carrier') ?? base + spin(`${node.id}.carrier`);
       angles[`${node.id}.sun`] = sun;
       angles[`${node.id}.carrier`] = carrier;
       angles[node.id] = carrier;

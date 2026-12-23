@@ -2,8 +2,9 @@
  * Everything you have to make or buy, once each, with how many. Pure.
  */
 
-import { nodeById, planetarySpec, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
+import { nodeById, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
 import { boreSpecOf } from './gearbox.js';
+import { partById } from './stages.js';
 import { resolveBore } from './bore.js';
 import { labelOf, stockOf } from './holes.js';
 import { materialOf } from './strength.js';
@@ -32,13 +33,15 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     const { node, geometry } = gear;
     const shaft = box.shafts.find((s) => s.gearIds.includes(node.id));
     const material = materialOf(materialIdOf(model, node)).label;
-    if (node.kind === 'planetary') {
-      const spec = planetarySpec(model, node);
-      const wheel = (z) => `module ${mm(spec.m)}, ${z} teeth, ${mm(widthOf(model, node))} mm wide`;
-      add('gear', 'Sun', wheel(spec.zSun), material, true);
-      add('gear', 'Planet', wheel(spec.zPlanet), material, true, spec.planets);
-      add('gear', 'Ring', `${wheel(spec.zRing)}, teeth inside`, material, true);
-      add('carrier', 'Carrier with pins', `for ${spec.planets} planets, ${mm((spec.m * (spec.zSun + spec.zPlanet)) / 2)} mm from the middle`, 'Steel', true);
+    if (gear.within) continue;
+    const long = gear.tube ? gear.tube.z1 - gear.tube.z0 : gear.width;
+    if (gear.member === 'carrier') {
+      const { pin, planets, arm } = gear.build;
+      const name = nodeById(model, gear.set).name || gear.set;
+      const middle = shaft ? boreSpecOf(node, shaft) : { type: 'plain', diameter: gear.hole };
+      add('carrier', node.name, `plate Ø${mm(geometry.d)} × ${mm(long)} mm, hole ${mm(middle.type === 'hex' ? resolveBore(middle).flats : middle.diameter)} mm${HOLE[middle.type] ?? ''}, ${planets} holes Ø${mm(pin.d)} at ${mm(arm)} mm from the middle`, material, true);
+      add('gear', `${name} planet`, `module ${Number(geometry.m.toFixed(3))}, ${partById(model, `${gear.set}.planet`).z} teeth, ${mm(gear.build.width)} mm wide, hole ${mm(pin.hole)} mm`, material, true, planets);
+      add('dowel', `${name} planet pins`, `Ø${mm(pin.d)} × ${mm(pin.length)} mm rod`, 'Steel', true, planets);
       continue;
     }
     const bore = geometry.internal ? null : boreSpecOf(node, shaft);
@@ -48,7 +51,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
     }
-    const wide = `${geometry.rows ? `${geometry.rows.length} rows side by side, ` : ''}${mm(gear.width)} mm wide`;
+    const wide = `${geometry.rows ? `${geometry.rows.length} rows side by side, ` : ''}${mm(long)} mm ${gear.tube && long > gear.width ? 'long' : 'wide'}`;
     const edges = { slope: ', 45° flanges', square: ', straight flanges' }[geometry.flange?.shape] ?? '';
     if (geometry.pulley && !geometry.smooth) {
       add('gear', node.name, `pulley, ${node.z} teeth for ${BELTS[node.belt].label} belt, ${wide}${edges}${hole}`, material, true);

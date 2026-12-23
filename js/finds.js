@@ -41,7 +41,7 @@ export const FINDS = [
     id: 'idler', name: 'Found the gear that changes nothing', group: 'What gears really do',
     what: 'However big you make the middle gear, the ratio stays the same: it only turns the direction round. It works the hardest, though, because its teeth are bent both ways.',
     hint: 'Put a third gear in between two others, then change its size.',
-    earn: ({ strength }) => Object.values(strength.gears).some((g) => g.idler),
+    earn: ({ strength }) => Object.entries(strength.gears).some(([id, g]) => g.idler && !id.includes('.')),
   },
   {
     id: 'hunting', name: 'Shared out the wear', group: 'What gears really do',
@@ -66,6 +66,12 @@ export const FINDS = [
     what: 'Hold the carrier and the planets can only spin on the spot, so they pass the turning on backwards. This is how an automatic gearbox reverses without a single gear being moved.',
     hint: 'In a planetary set, hold the part that carries the planets.',
     earn: ({ state }) => state.planetary.fixed === 'carrier',
+  },
+  {
+    id: 'stages', name: 'Stacked two stages', group: 'What gears really do',
+    what: 'The carrier of one set turns the sun of the next, so the ratios multiply while the gearbox stays as thin as it was. Every small gearmotor is a row of these inside one long ring.',
+    hint: 'One planetary set can turn the next one.',
+    earn: ({ model, state }) => state.planetary.stages > 1 || model.nodes.some((n) => n.kind === 'planetary' && nodeById(model, n.parent)?.kind === 'planetary'),
   },
   {
     id: 'herringbone', name: 'Cancelled the push', group: 'What gears really do',

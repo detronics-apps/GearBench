@@ -40,6 +40,7 @@ test('each find can be reached, by doing what it says', () => {
     undercut: snap({ train: updateNode(base.train, 'g1', { z: 10 }) }),
     multiplied: snap({ train: PRESETS.compound.build() }),
     reverse: snap({ planetary: { ...base.planetary, fixed: 'carrier' } }),
+    stages: snap({ planetary: { ...base.planetary, stages: 2 } }),
     herringbone: snap({ gear: { ...base.gear, helix: 'double' } }),
     shifted: snap({}, ['shift']),
     swapped: snap({ view: { ...base.view, main: 'box' } }),
