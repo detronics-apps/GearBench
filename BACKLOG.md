@@ -141,6 +141,46 @@ follower last.
 
 ---
 
+## Hexagonal holes and hex shafts
+
+*Asked for on 2026-12-23: "hexagonal cutouts for the center. And then for the
+shafts, using hex bars, or hex cuts on the shaft."*
+
+**Where:** the shaft hole of a gear (Single gear, and "Gears are held by" on
+Shafts and bearings), beside Keyway and Spline. The shaft follows from it.
+
+Six flats turn the gear, so there is no key to make and none to lose. It is quick
+to print, and hex bar can be bought.
+
+Two kinds of shaft, one choice:
+
+- **Hex bar:** six-sided from end to end, with round ends turned on it for the
+  bearings, or bearings with a hexagonal hole.
+- **Hex cut on a round bar:** six flats only where a gear sits. The most that
+  fits in a round bar is `0.866 · d` across the flats.
+
+What it has to do:
+
+- **Hole:** a fifth entry in `BORE_TYPES`, measured across the flats, with a
+  little play of its own for printing. It then turns with the gear and reaches
+  the DXF and the STL the way a keyway does. The wall check has to use the
+  corners, `1.155 ×` the flats.
+- **Shaft:** `js/shaft.js` already has a step that is not round, for splines. A
+  hex step is the same idea with another outline. The corners of a hex bar stand
+  out like splines do, so collars and spacers have to clear them.
+- **Sizes:** offer common bar sizes, and check them against a supplier first.
+- **Strength:** take the round bar that fits inside the flats. That is on the safe
+  side. The flats press on the hole near the corners, which is what gives first
+  in a printed gear, so check that as the key is checked now.
+- **Ends:** a round end for a ball bearing cannot be thicker than the flats, or it
+  keeps traces of them.
+- **Parts list:** "hex bar, 8 mm across the flats" and the length.
+
+Goes well with the holes and pins above: both are shapes cut in the side of a
+gear, and both need the end faces drawn with more than a round hole.
+
+---
+
 ## Smaller, already noted
 
 - **Dismiss-all** for the notifications group, once a screen regularly raises
