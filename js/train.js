@@ -1441,16 +1441,17 @@ export const PRESETS = {
   },
   threeOut: {
     label: 'One in, three out',
-    hint: 'One shaft in from one side, three out of the other, all at the same speed.',
+    hint: 'One shaft in from one side, three out of the other, all at the same speed. With holes to save weight, in a box that stands flat.',
     build: () => ({
       ...createTrain(),
       nodes: [
         { id: 'g1', kind: 'gear', name: 'Input', z: 18, parent: null, link: null, angle: 0 },
-        // A third of a turn apart, which leaves room between them.
-        { id: 'g2', kind: 'gear', name: 'Output A', z: 54, parent: 'g1', link: 'mesh', angle: 90 },
-        { id: 'g3', kind: 'gear', name: 'Output B', z: 54, parent: 'g1', link: 'mesh', angle: -30 },
-        { id: 'g4', kind: 'gear', name: 'Output C', z: 54, parent: 'g1', link: 'mesh', angle: -150 },
+        // A third of a turn apart, which leaves room between them. The holes are the ones "Holes to save weight" gives.
+        ...[['g2', 'Output A', 90], ['g3', 'Output B', -30], ['g4', 'Output C', -150]].map(([id, name, angle]) => ({
+          id, kind: 'gear', name, z: 54, parent: 'g1', link: 'mesh', angle, features: [{ kind: 'hole', d: 33, r: 29.6, count: 4, start: 0 }],
+        })),
       ],
+      box: { ...createTrain().box, mode: 'wrap', base: 10 },
       nextId: 5,
     }),
   },

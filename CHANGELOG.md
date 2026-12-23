@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1
+
+**One in, three out looks like something you would build.** The three output gears
+have holes to save weight, and the box is shrink-wrapped with a flat base to stand on.
+
+Rounding gives the same number in every browser. Nothing on screen was wrong.
+
 ## 2.2.0
 
 **Safer with files and links from other people.** A security check found two ways

@@ -7,7 +7,7 @@ import {
 import { layoutTrain, moveOf, swing, setLock } from '../js/layout.js';
 import { trainPhases } from '../js/phase.js';
 import { gearboxOf, bushOn, sideFacts } from '../js/gearbox.js';
-import { suggestDowels } from '../js/holes.js';
+import { suggestDowels, suggestHoles } from '../js/holes.js';
 import { shaftLoads, shaftDuty, bushWork, bushProblems } from '../js/loads.js';
 import { partsList } from '../js/parts.js';
 import { assemblyOf, printList } from '../js/assembly.js';
@@ -252,7 +252,16 @@ test('one in, three out: all three at one speed, a third of a turn apart', () =>
   assert.deepEqual([speeds.g2, speeds.g3, speeds.g4], Array(3).fill(speeds.g2));
   near(speeds.g1 / speeds.g2, -3);
   assert.deepEqual(layoutTrain(model).collisions, []);
-  assert.deepEqual(boxOf(model).shafts.map((s) => s.role), ['input', 'output', 'output', 'output']);
+  const box = boxOf(model);
+  assert.deepEqual(box.shafts.map((s) => s.role), ['input', 'output', 'output', 'output']);
+  // The holes are what the bench would suggest, the box stands flat, and there is nothing to complain about.
+  for (const node of model.nodes.slice(1)) {
+    const { room } = sideFacts(boxOf({ ...model, nodes: model.nodes.map((n) => ({ ...n, features: [] })) }), node.id);
+    assert.deepEqual(node.features, [suggestHoles(room)]);
+  }
+  const [a, b] = box.side.outer[0].slice(-2);
+  assert.ok(a.y === b.y && Math.abs(b.x - a.x - box.size.length) < 0.1);
+  assert.deepEqual([...box.problems, ...solveTrain(model).problems], []);
 });
 
 test('the drive goes round by the other shaft, not through the free gear', () => {

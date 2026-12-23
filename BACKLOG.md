@@ -118,6 +118,53 @@ formula, the numbers filled in and where it comes from, and what each term means
 
 ---
 
+## Copies that follow one gear
+
+*Asked for on 2026-12-23, about One in, three out: "to add these weight holes, I had to
+select each of the output gears individually and make changes to them. But perhaps I just
+want to design one of those sets, of the shaft and the gear, all of that, and then the
+others are just copies of that. So kind of creating that link that these gears are just a
+copy of this one." The same for planetary gears.*
+
+**The idea:** design one, say how many, and the rest follow. Like a circular pattern in
+CAD, except that every copy is a real gear with a speed and a shaft of its own.
+
+**Where:** select a gear that hangs on another, then *Repeat around Input*: how many,
+evenly spaced or a chosen angle apart. In Interactive it is one of the choices under +.
+
+- **A copy is the whole set:** the gear, its shaft, the other gears on that shaft and
+  whatever hangs on those.
+- **Same in all of them:** teeth, width, material, shaft hole and how it is fixed, holes
+  and pins, the shaft and what it runs in.
+- **Each its own:** its name and its place. Evenly spaced until one is dragged.
+- **Change any of them and all of them change,** so nobody has to remember which was the
+  first. The sheet says so at the top: *One of 3 the same. What you change here changes
+  all three.* Selecting one shows the others with a dashed line round them.
+- **Two ways out and one way in:** *Make this one different* lets a copy go. Deleting one
+  spaces the rest again, and deleting the first makes the next one the first. *Same as…*
+  links gears that are there already.
+
+**How:** one field on the copy, `same: 'g2'`, and one step after every change that writes
+the shared settings to all of the set, the way `setGroup` in `js/train.js` already does for
+the module. The copies stay ordinary gears in the model, so the speeds, the layout, the
+box, the 3D and the files need no change. The parts list already counts equal parts
+together and gives one file to print three times.
+
+**How many fit:** the tips may not touch, which `neighbourClearance` in `js/planetary.js`
+works out already. Round one gear any number that fits will also mesh. It gets stricter
+when the copies touch a second gear in common, such as a ring: then the teeth have to come
+out even, which is `assemblyCondition`. In Gear train a gear hangs on one other gear only,
+so copies that together drive one gear further on have to wait.
+
+**Planetary sets** draw one planet several times already. What is missing is a way to open
+that planet: holes to save weight, its shaft hole and the bush in it. It should be the same
+sheet, with the same line at the top.
+
+In steps, each useful by itself: *Same as…* for gears that are there already, which alone
+would have saved the work above · *Repeat around* · opening the planet.
+
+---
+
 ## Planetary stages, and an output shaft on the carrier
 
 *Asked for on 2026-12-23: "for planetary gears. To be able to make stages. Where
