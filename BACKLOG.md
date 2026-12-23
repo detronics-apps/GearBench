@@ -176,8 +176,8 @@ What it has to do:
   keeps traces of them.
 - **Parts list:** "hex bar, 8 mm across the flats" and the length.
 
-Goes well with the holes and pins above: both are shapes cut in the side of a
-gear, and both need the end faces drawn with more than a round hole.
+Smaller than the holes and pins above, and it does not depend on them: the 3D gear
+already takes a centre hole of any shape, which is how keyways work.
 
 ---
 
