@@ -14,6 +14,7 @@ import { gearOutline, rimRadius } from './involute.js';
 import { DEG, grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
 import { slotOutline } from './shaft.js';
+import { hexagon, cornersOf } from './bore.js';
 
 const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
@@ -271,6 +272,20 @@ function slotted(r, { width, depth, count }) {
   return { whole, cut, lids };
 }
 
+/** A hexagon with a ring groove round it. The groove is shallower than the flats, so it only nicks the corners. */
+function nicked(flats, r) {
+  const a = Math.PI / 6 - Math.acos(Math.min(1, flats / 2 / r));
+  const [whole, cut, lids] = [[], [], []];
+  for (const corner of tidy(hexagon(flats))) {
+    const middle = Math.atan2(corner.y, corner.x);
+    const arc = Array.from({ length: 5 }, (_, k) => { const at = middle - a + (a * k) / 2; return { x: r * Math.cos(at), y: r * Math.sin(at) }; });
+    whole.push(arc[0], corner, arc[4]);
+    cut.push(...arc);
+    lids.push([arc[0], corner, ...arc.slice(1).reverse()]);
+  }
+  return { whole, cut, lids };
+}
+
 /**
  * The bare shaft: its steps, splines, key slots and ring grooves, in one piece.
  * A key slot is square-ended here and round-ended on the drawing, because the
@@ -283,15 +298,16 @@ export function shaftSolid(design) {
       .filter((c) => (c.kind === 'key' || c.kind === 'groove') && c.z0 > step.z0 + 1e-6 && c.z1 < step.z1 - 1e-6)
       .sort((a, b) => a.z0 - b.z0);
     let z = step.z0;
-    const key = inside.find((c) => c.kind === 'key' && !step.spline);
-    const shape = key ? slotted(step.d / 2, key) : null;
-    const body = step.spline ? splineLoop(step.spline) : shape ? shape.whole : circleLoop(step.d / 2);
+    const key = inside.find((c) => c.kind === 'key' && !step.spline && !step.hex);
+    const groove = step.hex && inside.find((c) => c.kind === 'groove' && c.d > step.hex.flats + 1e-3 && c.d < cornersOf(step.hex.flats) - 1e-3);
+    const shape = key ? slotted(step.d / 2, key) : groove ? nicked(step.hex.flats, groove.d / 2) : null;
+    const body = step.spline ? splineLoop(step.spline) : shape ? shape.whole : step.hex ? tidy(hexagon(step.hex.flats)) : circleLoop(step.d / 2);
     for (const cut of inside) {
-      if (cut.z0 < z || (cut.kind === 'key' && !shape)) continue;
+      if (cut.z0 < z || (cut.kind === 'key' && !key)) continue;
       // Every slot on this step has to share its corners, so only equal ones go in.
       if (cut.kind === 'key' && (cut.width !== key.width || cut.count !== key.count)) continue;
       runs.push({ z0: z, z1: cut.z0, loop: body });
-      runs.push(cut.kind === 'key' ? { z0: cut.z0, z1: cut.z1, loop: shape.cut, lids: shape.lids } : { z0: cut.z0, z1: cut.z1, loop: circleLoop(Math.min(cut.d / 2, nearest(body) * 0.98)) });
+      runs.push(cut.kind === 'key' || groove ? { z0: cut.z0, z1: cut.z1, loop: shape.cut, lids: shape.lids } : { z0: cut.z0, z1: cut.z1, loop: circleLoop(Math.min(cut.d / 2, nearest(body) * 0.98)) });
       z = cut.z1;
     }
     runs.push({ z0: z, z1: step.z1, loop: body });
@@ -372,7 +388,7 @@ export function housingSolids(box) {
   const { z0, z1 } = box.outer;
   const { wall } = box;
   const holes = (side) => {
-    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.d / 2 + 0.2 }));
+    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }));
     // A slot is a hole in many places at once.
     const places = (h) => (h.slot ? Array.from({ length: 9 }, (_, i) => ({ x: h.x + h.slot.dx * h.slot.travel * (i / 8 - 0.5), y: h.y + h.slot.dy * h.slot.travel * (i / 8 - 0.5) })) : [h]);
     const apart = (a, b) => Math.min(...places(a).flatMap((p) => places(b).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));

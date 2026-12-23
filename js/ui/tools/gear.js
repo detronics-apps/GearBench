@@ -60,6 +60,8 @@ export function render(ctx) {
     slotDepth: g.boreSlotDepth,
     count: g.boreCount,
     majorDiameter: g.boreMajor,
+    play: g.borePlay,
+    cut: g.boreCut,
   };
   const bore = resolveBore(boreSpec);
   const borePoints = g.bore > 0 ? boreOutline(boreSpec, { steps: 40 }) : null;
@@ -392,10 +394,11 @@ export function render(ctx) {
 function boreSection(g, bore, geometry, patch, onShaft) {
   const key = keyForBore(g.bore);
   const spline = splineForBore(g.bore);
+  const hex = g.boreType === 'hex';
   const fields = [
-    numberField('Bore diameter', g.bore, (value) => patch({ bore: value }), {
+    numberField(!hex ? 'Bore diameter' : g.boreCut ? 'Shaft diameter' : 'Hex bar, across the flats', g.bore, (value) => patch({ bore: value }), {
       min: onShaft ? 1 : 0, max: 400, step: 1, unit: 'mm', key: 'bore-diameter',
-      hint: onShaft ? 'This is the shaft’s size, so every gear on the same shaft gets it.' : 'Zero leaves the gear solid.',
+      hint: onShaft ? `This is the shaft’s size, so every gear on the same shaft gets it.${g.boreCut ? ` The biggest hexagon that fits on it is ${fmtNum(bore.bar, 3)} mm across the flats.` : ''}` : 'Zero leaves the gear solid.',
     }),
     chipField('Fixing', Object.values(BORE_TYPES).map((type) => ({
       value: type.id, label: type.label, title: type.hint,
@@ -444,17 +447,25 @@ function boreSection(g, bore, geometry, patch, onShaft) {
     );
   }
 
+  if (own && hex) {
+    fields.push(numberField('Play in the hole', g.borePlay, (value) => patch({ borePlay: value }), {
+      min: 0, max: 5, step: 0.05, unit: 'mm', key: 'hex-play',
+      hint: `The hole becomes ${fmtNum(bore.flats, 4)} mm across the flats.`,
+      info: 'How much wider the hole is than the shaft. A 3D printer lays its lines a little fat, so a hole made to size does not go on. Print a small test piece first. For a machined gear, set it to almost nothing.',
+    }));
+  }
+
   if (own && g.bore > 0 && g.boreType !== 'plain') {
     const wall = geometry.rf - (bore.radius + bore.slotDepth);
     fields.push(el('dl', { class: 'dims' }, [
-      el('dt', { text: 'Metal to the tooth roots' }),
+      el('dt', { text: hex ? 'Corners to the tooth roots' : 'Metal to the tooth roots' }),
       el('dd', { class: 'value', text: `${fmtNum(wall, 4)} mm` }),
     ]));
   }
 
   return section('Bore and fixing', fields, {
     key: 'bore', group: 'gear',
-    info: 'Keys and splines are cut into the gear, so they are part of the geometry and go out in the DXF on their own layer.',
+    info: 'Keys, splines and hexagons are cut into the gear, so they are part of the geometry and go out in the DXF on their own layer.',
   });
 }
 

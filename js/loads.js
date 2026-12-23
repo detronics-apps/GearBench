@@ -221,7 +221,8 @@ export const SHAFT_LIMIT = FACTORS.bend;
 /** The hardest-worked place on a shaft: its stress, and which step it is in. */
 export function worstStep(design, statics, torque) {
   const all = design.steps.flatMap((step) => {
-    const d = step.spline ? step.spline.radius * 2 : step.d;
+    // The round bar inside the splines or the flats, which is on the safe side.
+    const d = step.spline ? step.spline.radius * 2 : step.hex ? step.hex.flats : step.d;
     const inside = [step.z0, step.z1, statics?.momentZ].filter((z) => z !== null && z !== undefined && z >= step.z0 && z <= step.z1);
     return inside.map((z) => ({ step, z, d, stress: shaftStress(statics?.momentAt(z) ?? 0, torque || 0, d) }));
   });

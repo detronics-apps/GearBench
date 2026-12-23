@@ -57,7 +57,7 @@ export function buildTopView(model, layout, box, {
     const selected = shaft.id === selectedShaft;
     const holder = svg('g', { class: 'top-shaft', 'data-shaft': shaft.id });
     const out = (side) => shaft.exit === side || shaft.exit === 'both';
-    const half = Math.max(1.5, (shaft.d * scale) / 2);
+    const half = Math.max(1.5, (shaft.design.body * scale) / 2);
     const x = px(shaft.x);
     const y0 = shaft.still ? pz(shaft.design.z0) : pz(shaft.z0) - (out('top') ? MARK : 0);
     const y1 = shaft.still ? pz(shaft.design.z1) : pz(shaft.z1) + (out('bottom') ? MARK : 0);

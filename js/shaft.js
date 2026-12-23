@@ -11,14 +11,16 @@
  * The gears slide on from the free side, up against the stop, and a collar or a
  * ring keeps them there. A step down at each end gives the bearing an edge to
  * sit against. Splines run on from the last gear to the free side, because a
- * cutter has to come out somewhere and the gears have to go on over them.
+ * cutter has to come out somewhere and the gears have to go on over them. So do
+ * the flats of a hexagon cut on a round bar. Hex bar is the other way round: it is
+ * never thicker than it was bought, so a second collar takes the place of the stop.
  *
  * Nothing here is typed in twice: it is all worked out from the gears on the
  * shaft and where js/gearbox.js put them. z is along the shaft, as it is there.
  * The top of the box is small z.
  */
 
-import { resolveBore, keyForBore } from './bore.js';
+import { resolveBore, keyForBore, cornersOf } from './bore.js';
 import { shaftForTorque, materialOf } from './strength.js';
 
 export const STOPS = ['top', 'bottom', 'none'];
@@ -105,6 +107,14 @@ export const keyTorque = (key, d, material) => (key.count * materialOf(material)
   * d * (key.height - key.depth) * Math.max(0, key.length - key.width)) / 2000;
 
 /**
+ * The torque a hexagon can pass on before the hole goes round, N·m. Each flat
+ * pushes with the half of it behind the corner, hardest at the corner and not at
+ * all in the middle, which adds up to pressure × width × flats² / 6.
+ * ponytail: a close fit. A loose one starts on a line and beds in as it wears.
+ */
+export const hexTorque = (flats, width, material) => (materialOf(material).crush * width * flats ** 2) / 6000;
+
+/**
  * Lay out one shaft.
  *
  * @param {object} shaft  from `shaftsOf`, with `z0 z1 reach bearings` filled in
@@ -119,7 +129,8 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const first = own[0];
   const last = own[own.length - 1];
   const d = shaft.d;
-  const seat = shaft.bearing?.d ?? d;
+  // With no bearing a hexagon is still turned round where it runs in the wall.
+  const seat = shaft.bearing?.d ?? (shaft.hex ? shaft.flats * 0.9 : d);
   const inWall = shaft.bearing?.B ?? wall;
   // A shaft clamped in a slot has a nut on each end of it, outside the wall.
   const nut = shaft.still ? nutFor(seat) : null;
@@ -127,8 +138,11 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const bores = Object.fromEntries(own.filter((g) => g.held).map((g) => [g.id, resolveBore(g.bore)]));
   const splines = Object.values(bores).filter((b) => b.type === 'spline');
   const spline = splines[0] || null;
+  const hex = shaft.hex ? { flats: shaft.flats, kind: shaft.hex } : null;
   // The teeth of a spline stand out from the shaft, so everything has to clear them.
-  const body = spline ? Math.max(d, spline.majorDiameter) : d;
+  // So do the corners of a hexagon, and a hole for those is rounded up.
+  const body = hex ? cornersOf(hex.flats) : spline ? Math.max(d, spline.majorDiameter) : d;
+  const clear = hex ? Math.ceil(body * 10) / 10 : body;
 
   const problems = [];
   const parts = [];
@@ -138,7 +152,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
 
   // Held at one end only, the gear has to go on from the other.
   const only = shaft.reach.top === shaft.reach.bottom ? null : shaft.reach.top ? 'top' : 'bottom';
-  let stop = STOPS.includes(set.stop) ? set.stop : only || 'top';
+  let stop = hex?.kind === 'bar' ? 'none' : STOPS.includes(set.stop) ? set.stop : only || 'top';
   const edge = {
     top: shaft.reach.top ? shaft.z0 + inWall : first.z0,
     bottom: shaft.reach.bottom ? shaft.z1 - inWall : last.z1,
@@ -154,14 +168,14 @@ export function layShaft(shaft, gears, { wall, twist }) {
     stop = 'none';
   }
   if (stop !== 'none') {
-    const D = Math.max(set.stopD || half(body * 1.3 + 1), body + 1);
+    const D = Math.max(set.stopD || half(body * 1.3 + 1), Math.max(body, d) + 1);
     const wanted = set.stopW || Math.max(2, half(d * 0.2));
     const w = shaft.reach[stop] ? Math.min(wanted, room[stop] - 0.5) : wanted;
     flange = { kind: 'stop', side: stop, D, ...beside(stop, w) };
   }
 
   const holdOn = (side) => {
-    const collar = collarFor(body);
+    const collar = collarFor(clear);
     const ring = snapRingFor(body);
     if (!shaft.reach[side]) return { kind: 'screw', side, D: half(body * 1.5), ...beside(side, 2) };
     const kind = HOLDS.includes(set.hold) ? set.hold
@@ -191,7 +205,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
   }
   const from = Math.min(edge.top, flange?.side === 'top' ? flange.z0 : Infinity);
   const to = Math.max(edge.bottom, flange?.side === 'bottom' ? flange.z1 : -Infinity);
-  const seats = (a, b) => step(spline ? 'spline' : 'seat', a, b, body, spline ? { spline } : {});
+  const seats = (a, b) => step(hex ? 'hex' : spline ? 'spline' : 'seat', a, b, body, hex ? { hex } : spline ? { spline } : {});
   if (flange?.side === 'top') {
     step('gap', from, flange.z0, d);
     step('stop', flange.z0, flange.z1, flange.D);
@@ -236,14 +250,14 @@ export function layShaft(shaft, gears, { wall, twist }) {
     else parts.push({ kind: 'nut', side: b.side, ...(b.side === 'top' ? { z0: b.z0 - nut.t - nut.h, z1: b.z0 } : { z0: b.z1, z1: b.z1 + nut.t + nut.h }), d: seat, D: nut.span, nut });
   }
   own.forEach((gear, i) => {
-    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null, ...(gear.skirt?.length ? { skirt: gear.skirt } : {}) });
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : hex ? body : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null, ...(gear.skirt?.length ? { skirt: gear.skirt } : {}) });
     if (nut) parts.push({ kind: 'bush', z0: gear.z0, z1: gear.z1, d: body, D: gear.bore.diameter });
     const next = own[i + 1];
     if (next && next.z0 - gear.z1 > 0.5) {
-      parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: body, D: half(body * 1.3 + 1) });
+      parts.push({ kind: 'spacer', z0: gear.z1, z1: next.z0, d: clear, D: half(body * 1.3 + 1) });
     }
   });
-  for (const h of holders) parts.push({ kind: h.kind, side: h.side, z0: h.z0, z1: h.z1, d: body, D: h.D, exact: h.exact });
+  for (const h of holders) parts.push({ kind: h.kind, side: h.side, z0: h.z0, z1: h.z1, d: clear, D: h.D, exact: h.exact });
   if (flange) parts.push({ kind: 'stop', side: flange.side, z0: flange.z0, z1: flange.z1, d, D: flange.D });
   parts.sort((a, b) => a.z0 + a.z1 - b.z0 - b.z1);
   parts.forEach((part, i) => { part.n = i + 1; });
@@ -251,7 +265,11 @@ export function layShaft(shaft, gears, { wall, twist }) {
   /* -- what is wrong with it ----------------------------------------------- */
 
   if (loose) problems.push({ level: 'info', text: `${shaft.name}: nothing keeps the gears from sliding back off. Add a collar or a snap ring, or press them on.` });
-  if (spline && splines.length < Object.keys(bores).length) {
+  const flat = Object.keys(bores).filter((id) => bores[id].type === 'hex');
+  if (hex && flat.length < Object.keys(bores).length) {
+    problems.push({ level: 'warn', text: `${shaft.name}: one gear has a hexagonal hole and another does not. The shaft is a hexagon from the first gear to the last, so give every gear on it the same hole.` });
+  }
+  if (!hex && spline && splines.length < Object.keys(bores).length) {
     problems.push({ level: 'warn', text: `${shaft.name}: one gear is on splines and another is not. The splines stand ${mm((body - d) / 2)} proud of the shaft, so the other gear cannot slide over them. Give every gear on this shaft the same fixing.` });
   }
   const T = shaft.torque || 0;
@@ -263,6 +281,11 @@ export function layShaft(shaft, gears, { wall, twist }) {
     const gear = own.find((g) => g.id === cut.for);
     return { ...cut, torque: keyTorque(cut, cut.d, gear?.material || 'steel') };
   });
+  const grips = !hex ? [] : own.filter((g) => flat.includes(g.id)).map((g) => ({ for: g.id, name: g.name, width: g.z1 - g.z0, material: g.material || 'steel', torque: hexTorque(hex.flats, g.z1 - g.z0, g.material || 'steel') }));
+  const slips = grips.filter((g) => T > g.torque).sort((a, b) => a.torque - b.torque)[0];
+  if (slips) {
+    problems.push({ level: 'warn', text: `${shaft.name}: the corners of the shaft would wear the hole in ${slips.name} round. It can pass on about ${Number(slips.torque.toPrecision(2))} N·m and the shaft carries ${Number(T.toPrecision(3))}. Use a thicker shaft, a wider gear or a stronger material.` });
+  }
   const weak = keys.filter((k) => k.for !== 'end' && T > k.torque).sort((a, b) => a.torque - b.torque)[0];
   if (weak) {
     problems.push({ level: 'warn', text: `${shaft.name}: the key in ${own.find((g) => g.id === weak.for).name} would be crushed. It can pass on about ${Number(weak.torque.toPrecision(2))} N·m and the shaft carries ${Number(T.toPrecision(3))}. Use two keys, a wider gear or splines.` });
@@ -271,11 +294,11 @@ export function layShaft(shaft, gears, { wall, twist }) {
   const z0 = steps[0].z0;
   const z1 = steps[steps.length - 1].z1;
   return {
-    steps, cuts, parts, keys, problems, stop, body, seat, spline,
+    steps, cuts, parts, keys, grips, problems, stop, body, seat, spline, hex,
     // One bearing is held and the other is left free to slide, or the shaft jams as it warms up.
     fixed: set.fixed || (stop === 'none' ? 'top' : stop),
     z0, z1, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)),
-    order: assembly({ shaft, parts, cuts, stop, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)) }),
+    order: assembly({ shaft, parts, cuts, stop, seat, length: z1 - z0, thickest: Math.max(...steps.map((s) => s.d)) }),
   };
 }
 
@@ -322,10 +345,17 @@ export function partNote(part, { fixed = null, alone = false } = {}) {
 }
 
 /** The order it goes together in, as instructions. */
-function assembly({ shaft, parts, cuts, stop, length, thickest }) {
+function assembly({ shaft, parts, cuts, stop, seat, length, thickest }) {
   const nut = parts.find((p) => p.kind === 'nut');
   const free = stop === 'top' ? 'bottom' : 'top';
-  const out = [`Turn the shaft from ${Math.ceil(thickest)} mm bar, ${Number(length.toFixed(1))} mm long.`];
+  const long = `${Number(length.toFixed(1))} mm`;
+  const out = shaft.hex === 'bar' ? [
+    `Cut ${long} of hex bar, ${mm(shaft.flats)} across the flats.`,
+    ...(shaft.reach.top || shaft.reach.bottom ? [`Turn ${shaft.reach.top && shaft.reach.bottom ? 'both ends' : 'the end'} down to a round ${mm(seat)}, up to where the bearing${shaft.reach.top && shaft.reach.bottom ? 's stop' : ' stops'}.`] : []),
+  ] : [
+    `Turn the shaft from ${Math.ceil(thickest)} mm bar, ${long} long.`,
+    ...(shaft.hex ? [`Cut six flats on it, ${mm(shaft.flats)} apart, ${stop === 'none' ? 'between the bearings' : 'from the end stop to the free side'}.`] : []),
+  ];
   if (nut) out.push(`Cut an M${nut.d} thread on both ends, up to the wall.`, 'Press the bush into the wheel, and put a drop of oil in it.');
   const row = parts.filter((p) => !['bearing', 'stop', 'bush', 'nut'].includes(p.kind));
   // Nearest the stop goes on first.

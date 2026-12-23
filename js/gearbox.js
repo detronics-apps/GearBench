@@ -22,7 +22,7 @@ import {
   shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, MODEL_VERSION,
 } from './train.js';
 import { layoutTrain } from './layout.js';
-import { boreProblems } from './bore.js';
+import { boreProblems, flatsOf, HEX_BARS, HEX_PLAY } from './bore.js';
 import { rimRadius } from './involute.js';
 import { grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
@@ -140,9 +140,14 @@ export function shaftsOf(model, result = null) {
     const exit = still ? 'none' : SHAFT_EXITS.includes(setting.exit) ? setting.exit : auto;
     const body = result?.bodies.find((b) => gears.some((g) => g.id === b.nodeId) && b.member !== 'planet');
     const torque = Number.isFinite(body?.torque) ? Math.abs(body.torque) : null;
-    const step = setting.ends !== 'straight';
-    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : torque, step, factorsOf(model).twist);
-    const d = setting.d || suggested;
+    // One gear with a hexagonal hole makes the whole shaft a hexagon.
+    const hex = still || !gears.some((g) => g.kind === 'gear' && g.link !== 'internal' && g.fix?.type === 'hex') ? null
+      : setting.hex === 'cut' ? 'cut' : 'bar';
+    // Its ends have to be turned round for the bearings, so they are always a step down.
+    const step = setting.ends !== 'straight' || !!hex;
+    const suggested = suggestedShaft(body?.stands ? Math.abs(body.stands) : torque, step, factorsOf(model).twist, hex);
+    // The smallest bearing is 3 mm, and it has to go on over the corners.
+    const d = Math.max(hex ? { bar: 4, cut: 5 }[hex] : 0, setting.d || suggested);
     return {
       id,
       name: gears.map((g) => g.name || g.id).join(' + '),
@@ -155,7 +160,9 @@ export function shaftsOf(model, result = null) {
       d,
       suggested,
       dAuto: !setting.d,
-      bearing: bearingFor(d, series, step),
+      hex,
+      flats: hex ? flatsOf(d, hex) : null,
+      bearing: bearingFor(hex ? flatsOf(d, hex) : d, series, step),
       bearingSeries: series,
       slots,
       // Clamped in its slot, so it stands still and the wheel turns on it.
@@ -168,11 +175,15 @@ export function shaftsOf(model, result = null) {
 /**
  * A shaft that carries the torque, in sizes bearings come in. The torque leaves
  * by the thin end, so with a step down it is the end that has to be big enough,
- * and the middle is the next size up.
+ * and the middle is the next size up. A hexagon is picked from the bars there are.
  */
-export function suggestedShaft(torque, step = true, tau = undefined) {
-  if (torque === null) return 10;
+export function suggestedShaft(torque, step = true, tau = undefined, hex = null) {
+  if (torque === null) return hex === 'cut' ? 12 : 10;
   const wanted = shaftForTorque(torque, tau);
+  if (hex) {
+    const bars = hex === 'cut' ? BEARINGS.map(([bore]) => bore).filter((bore) => bore >= 5) : HEX_BARS;
+    return bars.find((bar) => bearingFor(flatsOf(bar, hex), 'standard', true).d >= wanted - 1e-9) ?? Math.ceil((wanted * 1.3) / 10) * 10;
+  }
   const i = BEARINGS.findIndex(([bore]) => bore >= wanted - 1e-9);
   const row = BEARINGS[i < 0 ? -1 : i + (step ? 1 : 0)];
   return row ? row[0] : Math.ceil(wanted / 10) * 10 + (step ? 10 : 0);
@@ -195,6 +206,7 @@ export function boreSpecOf(node, shaft) {
     slotDepth: fix.slotDepth || 0,
     count: fix.count || 0,
     majorDiameter: fix.major || 0,
+    ...(fix.type === 'hex' ? { cut: shaft?.hex === 'cut', play: fix.play ?? HEX_PLAY } : {}),
   };
 }
 
@@ -471,7 +483,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
     for (const gear of gears) {
       if (shaft.gearIds.includes(gear.id) || !overlapZ(shaft, gear)) continue;
       const away = Math.hypot(shaft.x - gear.x, shaft.y - gear.y);
-      const reach = shaft.d / 2;
+      const reach = Math.max(shaft.d, shaft.design.body) / 2;
       const hits = gear.internal
         ? away + reach > (gear.geometry.reach ?? gear.geometry.ra) && away - reach < rimRadius(gear.geometry)
         : away < gear.r + reach;
@@ -562,13 +574,13 @@ export function gearSettings(model, nodeId, result = null) {
   return {
     m: spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
-    boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter,
+    boreSlotDepth: bore.slotDepth, boreCount: bore.count, boreMajor: bore.majorDiameter, borePlay: bore.play ?? HEX_PLAY, boreCut: !!bore.cut,
     width: widthOf(model, node), material: materialIdOf(model, node),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
   };
 }
 
-const FIX_KEYS = { boreType: 'type', boreSlotWidth: 'slotWidth', boreSlotDepth: 'slotDepth', boreCount: 'count', boreMajor: 'major' };
+const FIX_KEYS = { boreType: 'type', boreSlotWidth: 'slotWidth', boreSlotDepth: 'slotDepth', boreCount: 'count', boreMajor: 'major', borePlay: 'play' };
 
 /** Put changed settings back where the train keeps them. */
 export function applyGearSettings(model, nodeId, values) {
@@ -596,10 +608,10 @@ export function soloTrain(g) {
     nodes: [{
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
-      fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor },
+      fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor, play: g.borePlay },
     }],
     drives: {}, grounds: [], inputTorque: 0,
-    shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none' } },
+    shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none', ...(g.boreCut ? { hex: 'cut' } : {}) } },
     box: { mode: 'rect', clearance: 4, wall: 1 },
     nextId: 1,
   };

@@ -17,7 +17,7 @@
 
 import { createTrain, createShaft, migrateTrain, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { LEVELS, LAYOUTS } from './levels.js';
-import { BORE_TYPES } from './bore.js';
+import { BORE_TYPES, HEX_PLAY } from './bore.js';
 import { MATERIALS } from './strength.js';
 import { cleanFound } from './finds.js';
 import { VIEWS, INSETS, pickViews } from './views.js';
@@ -74,6 +74,7 @@ export const defaults = () => ({
     boreSlotDepth: 0,
     boreCount: 0,
     boreMajor: 0,
+    borePlay: HEX_PLAY,
     series: 'I',
     width: 20,
     material: 'steel',
@@ -224,6 +225,7 @@ function otherTools(incoming, base) {
       boreSlotDepth: gear('boreSlotDepth', 0, 5000),
       boreCount: gearWhole('boreCount', 0, 60),
       boreMajor: gear('boreMajor', 0, 5000),
+      borePlay: gear('borePlay', 0, 5),
       series: gearPick('series', ['I', 'II', 'any']),
       width: gear('width', 0.1, 5000),
       material: gearPick('material', Object.keys(MATERIALS)),

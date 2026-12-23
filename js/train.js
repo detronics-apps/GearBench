@@ -1010,6 +1010,7 @@ const SHAFT_CHOICES = {
   hold: ['collar', 'ring', 'none'],    // what keeps the gears against it
   tailFix: ['plain', 'keyway'],        // what is cut into an end that sticks out
   fixed: ['top', 'bottom'],            // the bearing that may not slide
+  hex: ['cut'],                        // under hexagonal holes: flats on a round bar, not hex bar
 };
 
 /** A number from outside, held to what the bench can draw. Anything else gives `fallback`. */
@@ -1123,6 +1124,7 @@ export function migrateTrain(incoming) {
         fix: {
           type: raw.fix.type,
           ...Object.fromEntries(['slotWidth', 'slotDepth', 'count', 'major'].map((key) => [key, positive(raw.fix[key], 0.01, key === 'count' ? 60 : 5000)])),
+          ...(within(raw.fix.play, 0, 5, null) === null ? {} : { play: within(raw.fix.play, 0, 5, 0) }),
         },
       } : {}),
     });

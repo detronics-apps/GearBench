@@ -4,6 +4,7 @@
 
 import { nodeById, planetarySpec, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
 import { boreSpecOf } from './gearbox.js';
+import { resolveBore } from './bore.js';
 import { materialOf } from './strength.js';
 import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
@@ -12,7 +13,10 @@ import { grooveOf } from './gearmath.js';
 import { TOOTH_CUTS } from './train.js';
 
 const mm = (value) => String(Number(Number(value).toFixed(1)));
-const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined' };
+const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined', hex: ' across the flats, hexagonal' };
+
+/** What a shaft is made from, in the words you would order it with. */
+export const barOf = (shaft) => (shaft.hex === 'bar' ? `hex bar, ${mm(shaft.flats)} mm across the flats` : `${Math.ceil(shaft.design.thickest)} mm bar`);
 
 export function partsList(model, box, { chains = [], oil = null } = {}) {
   const rows = new Map();
@@ -36,7 +40,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       continue;
     }
     const bore = geometry.internal ? null : boreSpecOf(node, shaft);
-    const hole = bore ? `, hole ${mm(bore.diameter)} mm${HOLE[bore.type] ?? ''}` : ', teeth inside';
+    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}` : ', teeth inside';
     if (node.chain) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
@@ -60,7 +64,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
 
   for (const shaft of box.shafts) {
     const { design } = shaft;
-    add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${Math.ceil(design.thickest)} mm bar`, 'Steel', true);
+    add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${barOf(shaft)}`, 'Steel', true);
     for (const part of design.parts) {
       if (['gear', 'stop'].includes(part.kind)) continue;
       const label = partLabel(part);

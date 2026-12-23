@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PRESETS, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
 import { gearboxOf } from '../js/gearbox.js';
-import { shaftOutline, keyFor, keyTorque, partLabel, collarFor, snapRingFor, COLLARS, SNAP_RINGS } from '../js/shaft.js';
+import { shaftOutline, keyFor, keyTorque, hexTorque, partLabel, collarFor, snapRingFor, COLLARS, SNAP_RINGS } from '../js/shaft.js';
 import { shaftLoads, shaftStatics, shaftStress, bearingHours } from '../js/loads.js';
 import { resolveBore } from '../js/bore.js';
 
@@ -196,4 +196,65 @@ test('stress and life agree with the textbook', () => {
   near(bearingHours(9950, 995, 0, 1000), 16666.67, 0.01);
   assert.ok(bearingHours(9950, 995, 900, 1000) < 16666);
   assert.equal(bearingHours(9950, 0, 0, 1000), Infinity);
+});
+
+const hexed = (model, patch = {}, ids = model.nodes.map((n) => n.id)) => {
+  let next = ids.reduce((m, id) => updateNode(m, id, { fix: { type: 'hex' } }), model);
+  for (const s of boxOf(next).shafts) next = updateShaft(next, s.id, patch);
+  return next;
+};
+
+test('a hexagonal hole makes the shaft hex bar, with round ends thinner than its flats', () => {
+  const { design, ...shaft } = boxOf(hexed(PRESETS.compound.build(), { d: 14 })).shafts.find((s) => s.id === 'g2');
+  assert.deepEqual([shaft.hex, shaft.flats, shaft.bearing.d], ['bar', 14, 12]);
+  assert.equal(design.stop, 'none', 'nothing on hex bar is thicker than the bar');
+  assert.ok(!design.steps.some((s) => ['stop', 'gap', 'seat'].includes(s.kind)));
+  const middle = design.steps.find((s) => s.kind === 'hex');
+  near(middle.d, 14 * 2 / Math.sqrt(3));
+  // Held from both sides instead, and everything loose clears the corners.
+  assert.equal(design.parts.filter((p) => ['collar', 'ring'].includes(p.kind)).length, 2);
+  for (const p of design.parts.filter((q) => ['collar', 'spacer'].includes(q.kind))) assert.ok(p.d >= middle.d, partLabel(p));
+  assert.equal(design.cuts.filter((c) => c.kind === 'key' && c.for !== 'end').length, 0);
+  assert.match(design.order[0], /hex bar, 14 mm across the flats/);
+  assert.match(design.order[1], /both ends down to a round 12 mm/);
+});
+
+test('cut on a round bar, the flats run from the end stop to the free side', () => {
+  const { design, ...shaft } = boxOf(hexed(PRESETS.compound.build(), { d: 20, hex: 'cut' })).shafts.find((s) => s.id === 'g2');
+  assert.deepEqual([shaft.hex, shaft.flats], ['cut', 17]);
+  assert.ok(shaft.bearing.d < 17);
+  const hex = design.steps.find((s) => s.kind === 'hex');
+  assert.ok(hex.d <= 20);
+  near(hex.z0, design.steps.find((s) => s.kind === 'stop').z1);
+  assert.match(design.order[1], /six flats on it, 17 mm apart/);
+});
+
+test('the shaft picks a bar that is sold and strong enough at its ends', () => {
+  for (const kind of [{}, { hex: 'cut' }]) for (const torque of [0, 2, 40, 900]) {
+    const model = hexed({ ...PRESETS.simple.build(), inputTorque: torque }, kind);
+    for (const shaft of boxOf(model).shafts) {
+      assert.ok(shaft.bearing.d < shaft.flats);
+      assert.ok(!shaft.design.problems.some((p) => /ends are/.test(p.text)), `${torque} ${JSON.stringify(kind)}: ${shaft.d}`);
+    }
+  }
+});
+
+test('a hexagon gives at its corners, and one odd gear out is pointed out', () => {
+  // By hand: six flats, each side s = flats/√3, pushing over half of itself from
+  // p at the corner to nothing: 6 · p · s²/12 · width = p · width · flats² / 6.
+  near(hexTorque(10, 10, 'steel'), (100 * 10 * 100) / 6000);
+  const weak = boxOf(hexed({ ...PRESETS.simple.build(), inputTorque: 30, defaults: { ...PRESETS.simple.build().defaults, material: 'pla' } }, { d: 10 }));
+  assert.ok(weak.problems.some((p) => /wear the hole in .* round/.test(p.text)));
+  const mixed = boxOf(hexed(PRESETS.compound.build(), {}, ['g3'])).shafts.find((s) => s.id === 'g2');
+  assert.ok(mixed.design.problems.some((p) => /same hole/.test(p.text)));
+});
+
+test('a hexagon survives being saved, and nothing else gets in', () => {
+  const model = hexed(PRESETS.simple.build(), { hex: 'cut' });
+  const node = updateNode(model, 'g1', { fix: { type: 'hex', play: 0 } });
+  const back = migrateTrain(JSON.parse(JSON.stringify(node)));
+  assert.equal(back.shafts.g1.hex, 'cut');
+  assert.equal(back.nodes[0].fix.play, 0);
+  assert.equal(back.nodes[1].fix.play, undefined);
+  assert.equal(migrateTrain({ ...node, shafts: { g1: { hex: 'constructor' } } }).shafts.g1.hex, undefined);
 });

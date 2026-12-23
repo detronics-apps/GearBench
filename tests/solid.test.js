@@ -19,6 +19,7 @@ const bores = {
   keyway: boreOutline({ type: 'keyway', diameter: 8 }),
   keyway2: boreOutline({ type: 'keyway2', diameter: 8 }),
   spline: boreOutline({ type: 'spline', diameter: 11, majorDiameter: 14, slotWidth: 3, count: 6 }),
+  hex: boreOutline({ type: 'hex', diameter: 10 }),
 };
 const gear = (z, helix = 'spur', betaDeg = 0, extra = {}) => ({ ...gearGeometry({ m: 2, z, ...extra }), helix, betaDeg });
 

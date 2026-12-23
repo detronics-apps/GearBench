@@ -43,7 +43,7 @@ import {
 } from '../../gearbox.js';
 import { MATERIALS, materialOf, FACTORS, FACTOR_RANGE, factorsOf } from '../../strength.js';
 import { nearestHunting, huntingOf } from '../../hunting.js';
-import { boreOutline } from '../../bore.js';
+import { boreOutline, HEX_BARS, HEX_SHAFTS } from '../../bore.js';
 import { MEMBER_LABEL } from '../../planetary.js';
 import { layoutTrain, angleTowards, snapAngle, coordinateTable, originNode, moveOf, swing, setLock } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
@@ -1056,7 +1056,7 @@ export function runsInFields(shaft, patch) {
   const size = b && `${b.d} × ${b.D} × ${b.B} mm`;
   const kind = b ? b.kind ?? 'ball' : 'none';
   const count = shaft.bearings.length === 1 ? 'One' : 'Two';
-  const steps = !b || b.exact ? '' : ` The shaft steps ${b.d < shaft.d ? 'down' : 'up'} to ${b.d} mm at its ends to fit.`;
+  const steps = !b || b.exact ? '' : ` The shaft steps ${b.d < (shaft.flats ?? shaft.d) ? 'down' : 'up'} to ${b.d} mm at its ends to fit.`;
   return [
     chipField('Runs in', [
       { value: 'standard', label: 'Ball bearings', title: 'Turn easily, last long, and hold a push along the shaft' },
@@ -1085,13 +1085,18 @@ export function runsInFields(shaft, patch) {
 /** How thick a shaft is and what it runs in. The Shafts page asks the same two things. */
 export function shaftSizeFields(shaft, patch) {
   return [
-    numberField('Shaft diameter', shaft.d, (d) => patch({ d }), {
-      min: 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
+    numberField(shaft.hex === 'bar' ? 'Hex bar, across the flats' : 'Shaft diameter', shaft.d, (d) => patch({ d }), {
+      min: { bar: 4, cut: 5 }[shaft.hex] ?? 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
       hint: shaft.dAuto
         ? (shaft.torque === null ? 'A starting size. Type your own if you have a shaft already.' : `Picked for the ${fmtNum(shaft.torque, 3)} N·m in it. Type your own if you have a shaft already.`)
         : `${shaft.suggested} mm would carry the torque.`,
+      ...(shaft.hex === 'bar' ? { info: `Sold in ${HEX_BARS.slice(0, 12).join(', ')} mm and thicker. Below 10 mm not everybody has it.` } : {}),
     }),
     shaft.dAuto ? null : buttonRow([button('Size it for me', () => patch({ d: undefined }), { small: true, key: 'shaft-auto' })]),
+    shaft.hex && atLeast('advanced') ? chipField('Hexagon', Object.entries(HEX_SHAFTS).map(([value, label]) => ({ value, label })), shaft.hex, (hex) => patch({ hex: hex === 'cut' ? hex : undefined }), {
+      info: 'Hex bar is six-sided from end to end, and only its ends are turned round, for the bearings. The other way is a round bar with six flats cut where the gears sit, which is what you want if it has to be round somewhere else.',
+    }) : null,
+    shaft.hex === 'cut' ? el('p', { class: 'field__hint', text: `Six flats, ${shaft.flats} mm apart. That is the biggest hexagon this bar has room for.` }) : null,
 
     ...runsInFields(shaft, patch),
   ];
@@ -1505,7 +1510,7 @@ function explainPanels(model, layout, result, output, box, strength, selected, u
       `${layout.planeCount} layer${layout.planeCount === 1 ? '' : 's'}, ${fmtNum(box.clearance, 3)} mm gap to the wall, ${fmtNum(box.wall, 3)} mm wall`,
       `width = ${mm0(box.size.width)} mm`,
       '',
-      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm shaft${shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
+      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm ${shaft.hex === 'bar' ? 'hex bar' : 'shaft'}${shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
     ].join('\n'),
   });
 

@@ -27,7 +27,7 @@ import { partLabel, partKey, partNote, PART_NAME } from '../../shaft.js';
 import { shaftLoads, assumedLoads, shaftDuty, beamOf, PLANES } from '../../loads.js';
 import { bushProblems, BUSH } from '../../loads.js';
 import { showBig, pickViews } from '../../views.js';
-import { factorsOf } from '../../strength.js';
+import { factorsOf, materialOf } from '../../strength.js';
 import { BORE_TYPES } from '../../bore.js';
 import { explainStack } from '../explain.js';
 import { fmtNum, fmtHours } from '../../format.js';
@@ -37,7 +37,7 @@ export const meta = { id: 'shaft', label: 'Shafts and bearings', short: 'Shaft',
 
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 const STEP_NAME = {
-  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat',
+  end: 'End that sticks out', thread: 'Threaded end', slot: 'Part in the slot', bearing: 'Bearing seat', gap: 'Gap', stop: 'End stop', seat: 'Gear seat', spline: 'Splined seat', hex: 'Hexagon',
 };
 
 export function render(ctx) {
@@ -111,7 +111,9 @@ export function render(ctx) {
   const use = duty.worst.stress / limit;
   readout.append(
     stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
-    stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
+    shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
+      note: 'mm hex bar, across the flats', info: 'Hex bar is measured across the flats, like a spanner. From corner to corner it is 15% more.',
+    }) : stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
       note: 'mm round bar', info: 'The thickest place on the shaft is the end stop, so that decides the bar you start with.',
     }),
     stat('Carries', shaft.torque === null ? '—' : fmtNum(shaft.torque, 3), {
@@ -174,12 +176,12 @@ export function render(ctx) {
   });
   const removeLabel = `Remove ${gear.name || gearId}${hung ? ' and what hangs on it' : ''}`;
   // Written once, used where the part is picked and in the list of stops.
-  const stopField = () => chipField('End stop', [
+  const stopField = () => (shaft.hex === 'bar' ? el('p', { class: 'field__hint', text: 'Hex bar is no thicker anywhere, so it has no end stop of its own. Something loose holds the gears from both sides.' }) : chipField('End stop', [
     { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'none', label: 'None' },
   ], design.stop, (stop) => patch({ stop }), {
     info: 'A thick ring turned out of the shaft itself. The gears slide on from the other side until they meet it.',
-  });
-  const holdField = () => chipField('Other side held by', [
+  }));
+  const holdField = () => chipField(shaft.hex === 'bar' ? 'Gears held by' : 'Other side held by', [
     { value: 'collar', label: 'Collar', title: 'Slides on and is held by a grub screw. Easy to move.' },
     { value: 'ring', label: 'Snap ring', title: 'Springs into a groove. Thin and cheap.' },
     { value: 'none', label: 'Nothing' },
@@ -265,7 +267,7 @@ export function render(ctx) {
         min: 1, max: 600, step: 1, unit: 'mm', key: 'stop-d',
       }),
       holdField(),
-      chipField('Ends', [
+      shaft.hex ? null : chipField('Ends', [
         { value: 'stepped', label: 'Stepped down' }, { value: 'straight', label: 'Same all along' },
       ], shaft.settings.ends || 'stepped', (ends) => patch({ ends: ends === 'straight' ? ends : undefined }), {
         info: 'A step gives each bearing an edge to be pressed up against, and lets it slide on without scraping over the gear seat.',
@@ -289,7 +291,7 @@ export function render(ctx) {
     section('Every step', [
       table([
         { key: 'what', label: 'From the top' }, { key: 'd', label: 'Ø mm', num: true }, { key: 'l', label: 'Long, mm', num: true },
-      ], design.steps.map((s) => ({ what: STEP_NAME[s.kind], d: mm(s.d), l: mm(lengthOf(s)) }))),
+      ], design.steps.map((s) => ({ what: STEP_NAME[s.kind], d: s.hex ? `${mm(s.hex.flats)} flats` : mm(s.d), l: mm(lengthOf(s)) }))),
       design.cuts.length ? table([
         { key: 'what', label: 'Cut into it' }, { key: 'size', label: 'mm', num: true }, { key: 'at', label: 'Starts at', num: true },
       ], design.cuts.filter((c) => c.kind !== 'thread').map((c) => ({
@@ -314,6 +316,7 @@ export function render(ctx) {
         ['Worst stress', `${fmtNum(duty.worst.stress, 3)} MPa`],
         ['Push along the shaft', `${fmtNum(duty.statics?.axial ?? 0, 3)} N`],
         ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nodeById(model, k.for)?.name || k.for} takes`, `${fmtNum(k.torque, 3)} N·m`]),
+        ...design.grips.map((g) => [`Hexagon in ${g.name} takes`, `${fmtNum(g.torque, 3)} N·m`]),
       ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
       own ? el('p', { class: 'field__hint', text: 'Taken as if every gear on it passed on all of the torque, pushing the same way. Design it in the gear train to have the real directions.' }) : null,
     ], { key: 'loads', group: 'shaft' }),
@@ -348,7 +351,7 @@ export function render(ctx) {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
     clear,
     touch: {
-      headline: `${mm(design.length)} mm long · Ø${mm(Math.ceil(design.thickest))} bar`,
+      headline: `${mm(design.length)} mm long · ${shaft.hex === 'bar' ? `hex ${mm(shaft.flats)}` : `Ø${mm(Math.ceil(design.thickest))}`} bar`,
       anchor: shown.main === 'box' || !picked ? null : shown.main === 'solid' ? shown.big.node
         : shown.big.node.querySelector(`[data-part="${CSS.escape(partKey(picked))}"]:not(.balloon), [data-shaft="${CSS.escape(shaft.id)}"]`),
       camera: shown.big.camera,
@@ -365,7 +368,7 @@ export function render(ctx) {
           { label: 'Snap ring', note: 'Springs into a groove and keeps the gears on.', run: () => patch({ hold: 'ring' }) },
           { label: 'Collar', note: 'Slides on, held by a grub screw.', run: () => patch({ hold: 'collar' }) },
         ]),
-        ...(design.stop === 'none' ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
+        ...(design.stop === 'none' && shaft.hex !== 'bar' ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
         ...(fixed || !held.length || shaft.still ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
       ],
       remove: !picked || shown.main === 'box' ? null : loose || (!picked.id ? null : removable ? { label: removeLabel, run: removeOne }
@@ -412,8 +415,8 @@ function beamPanel(beam, nameOf) {
 
 function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const { steps } = design;
-  const seat = steps.find((s) => ['seat', 'spline'].includes(s.kind));
-  const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} Ø${mm(s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
+  const seat = steps.find((s) => ['seat', 'spline', 'hex'].includes(s.kind));
+  const chain = steps.map((s) => `${STEP_NAME[s.kind].padEnd(20)} ${s.hex ? ' ' : 'Ø'}${mm(s.hex?.flats ?? s.d).padStart(5)}   ${mm(lengthOf(s)).padStart(6)} mm`);
   const key = design.keys.find((k) => k.for !== 'end') || design.keys[0];
   const { worst, statics } = duty;
   return [
@@ -459,6 +462,16 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
       worked: `This shaft is ${mm(design.length)} mm long.\n40 °C hotter than the box: 0.012 × ${fmtNum(design.length / 1000, 3)} × 40 = ${fmtNum(0.012 * (design.length / 1000) * 40, 2)} mm longer.\n\nA small bearing has only a few hundredths of a millimetre of play to give.\nHeld: ${design.fixed}.  Free: ${design.fixed === 'top' ? 'bottom' : 'top'}.`,
     },
     beam ? beamPanel(beam, nameOf) : null,
+    design.grips.length ? {
+      level: 'advanced',
+      title: 'What a hexagon can take',
+      plain: [
+        'There is no key. The six corners push the gear round, and each pushes with the piece of flat behind it. It pushes hardest right at the corner and not at all in the middle of a flat.',
+        'Too much, and the hole does not break. Its corners crush a little at a time until the shaft turns round in it. A printed gear gives long before a steel shaft does, so the material of the gear decides.',
+      ],
+      formula: 'T = pressure × width of the gear × flats² / 6',
+      worked: `${design.grips.map((g) => `${g.name}: ${mm(g.width)} mm wide, ${mm(shaft.flats)} mm across the flats, up to ${materialOf(g.material).crush} MPa\nIt takes ${fmtNum(g.torque, 3)} N·m.`).join('\n\n')}\n\nThe shaft carries ${fmtNum(shaft.torque ?? 0, 3)} N·m.\n\nThis is for a close fit. With play in the hole only the very corners touch at first.`,
+    } : null,
     key ? {
       level: 'advanced',
       title: 'What the key can take',
@@ -494,7 +507,7 @@ function panels({ shaft, design, duty, own, limit, beam, nameOf }) {
         'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
       ],
       formula: 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
-      worked: `Gear seat Ø${mm(seat?.d ?? shaft.d)}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
+      worked: `${seat?.hex ? `Hexagon ${mm(seat.hex.flats)} mm across the flats` : `Gear seat Ø${mm(seat?.d ?? shaft.d)}`}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
     },
   ].filter(Boolean);
 }

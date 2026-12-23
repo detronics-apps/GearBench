@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { gearGeometry } from '../js/gearmath.js';
 import {
   BORE_TYPES, KEY_TABLE, SPLINE_TABLE,
-  keyForBore, splineForBore, slottedBore, resolveBore, boreOutline, boreProblems,
+  keyForBore, splineForBore, slottedBore, resolveBore, boreOutline, boreProblems, flatsOf, cornersOf, HEX_BARS,
 } from '../js/bore.js';
 
 const TAU = Math.PI * 2;
@@ -196,4 +196,37 @@ test('every bore type is declared, and unknown ones become plain', () => {
   }
   assert.equal(resolveBore({ type: 'nonsense', diameter: 10 }).type, 'plain');
   assert.equal(resolveBore().type, 'plain');
+});
+
+test('a hexagonal hole is as wide across its flats as the bar and the play together', () => {
+  const points = boreOutline({ type: 'hex', diameter: 10, play: 0.2 });
+  assert.equal(points.length, 6);
+  for (const p of points) assert.ok(Math.abs(radius(p) - 10.2 / Math.sqrt(3)) < 1e-9);
+  // A corner straight up, where a keyway would be, so two flats stand upright 10.2 apart.
+  assert.ok(Math.abs(points[0].x) < 1e-9 && points[0].y > 0);
+  assert.ok(Math.abs(Math.max(...points.map((p) => p.x)) - 5.1) < 1e-9);
+
+  const bore = resolveBore({ type: 'hex', diameter: 10 });
+  assert.ok(Math.abs(bore.radius + bore.slotDepth - cornersOf(10.2) / 2) < 1e-9, 'its reach is its corners');
+  assert.equal(resolveBore({ type: 'hex', diameter: 10, play: 0 }).flats, 10, 'no play is a choice too');
+});
+
+test('the biggest hexagon on a round bar still has its corners inside it', () => {
+  assert.equal(flatsOf(12, 'cut'), 10);
+  assert.equal(flatsOf(12), 12);
+  for (let d = 1; d < 120; d += 0.7) {
+    const flats = flatsOf(d, 'cut');
+    assert.ok(flats > 0 && cornersOf(flats) <= d + 1e-9, `${d}: ${flats}`);
+  }
+});
+
+test('a hexagon is checked at its corners, and an odd bar size is pointed out', () => {
+  const g = gearGeometry({ m: 1, z: 12 });          // root radius 4.75 mm: an 8 mm hole fits, its corners do not
+  assert.ok(!boreProblems({ type: 'plain', diameter: 8 }, g).some((p) => p.level === 'error'));
+  assert.ok(boreProblems({ type: 'hex', diameter: 8.3 }, g).some((p) => p.level === 'error' && /hexagonal hole breaks/.test(p.text)));
+  const big = gearGeometry({ m: 2, z: 60 });
+  assert.deepEqual(boreProblems({ type: 'hex', diameter: 10 }, big), []);
+  assert.match(boreProblems({ type: 'hex', diameter: 15.5 }, big)[0].text, /nearest that is: 17 mm|nearest that is: 14 mm/);
+  assert.deepEqual(boreProblems({ type: 'hex', diameter: 11, cut: true }, big), [], 'round bar comes in any size');
+  assert.deepEqual([...HEX_BARS], [...HEX_BARS].sort((a, b) => a - b));
 });

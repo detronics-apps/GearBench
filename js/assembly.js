@@ -122,7 +122,7 @@ export function assemblyOf(model, layout, box) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
     const make = () => { made ??= housingSolids(box); return made; };
-    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.d, s.bearing?.D, s.reach, s.slot])]);
+    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot])]);
     for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
       parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
     }

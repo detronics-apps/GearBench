@@ -132,6 +132,8 @@ export function gearEntities(geometry, outline, {
 /** A bare shaft seen from the side, its key slots as seen from above, and its centre line. */
 export const shaftEntities = (design) => [
   polyline(shaftOutline(design), { layer: DXF_LAYERS.profile.name }),
+  // Seen with a corner of the hexagon at the top, its other two edges are halfway.
+  ...design.steps.filter((s) => s.hex).flatMap((s) => [s.d / 4, -s.d / 4].map((y) => line(s.z0, y, s.z1, y))),
   ...design.cuts.filter((cut) => cut.kind === 'key').map((cut) => polyline(slotOutline(cut), { layer: DXF_LAYERS.bore.name })),
   line(design.z0 - 5, 0, design.z1 + 5, 0),
 ];

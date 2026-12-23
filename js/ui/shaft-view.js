@@ -79,6 +79,11 @@ export function buildShaftView(shaft, {
     }
     root.appendChild(svg('path', { d, stroke: 'var(--accent-strong)', 'stroke-width': 0.8, opacity: '0.7' }));
   }
+  for (const step of design.steps.filter((s) => s.hex)) {
+    // Seen with a corner at the top, the other two edges you can see are halfway.
+    const d = [1, -1].map((s) => `M${px(step.z0)} ${py((s * step.d) / 4).toFixed(1)}H${px(step.z1).toFixed(1)}`).join('');
+    root.appendChild(svg('path', { d, stroke: 'var(--accent-strong)', 'stroke-width': 0.8, opacity: '0.7' }));
+  }
   // The end stop is part of the shaft, so it is marked rather than drawn again.
   for (const part of design.parts.filter((p) => p.kind === 'stop')) {
     root.appendChild(svg('rect', {
@@ -198,7 +203,7 @@ function dimensions(design, { px, W, y }) {
     const wide = px(step.z1) - px(step.z0);
     const x = (px(step.z0) + px(step.z1)) / 2;
     // A step too short to write under is in the list of steps instead.
-    if (wide > 24) out.push(text(x, row - 4, `Ø${mm(step.d)}`), text(x, row + 11, mm(step.z1 - step.z0)));
+    if (wide > 24) out.push(text(x, row - 4, step.hex ? `hex ${mm(step.hex.flats)}` : `Ø${mm(step.d)}`), text(x, row + 11, mm(step.z1 - step.z0)));
   }
   return [svg('path', { d, stroke: 'var(--text-faint)', 'stroke-width': 0.8, fill: 'none' }), ...out,
     text(W / 2, whole - 4, `${mm(design.length)} mm`, { 'font-weight': '600', fill: 'var(--text)' })];

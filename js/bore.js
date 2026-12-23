@@ -8,7 +8,8 @@
  * Every feature here is the same shape underneath — a circle with slots cut
  * radially outward from it. A single keyway is one slot. A double keyway is two
  * at 180°. A straight-sided spline is six or eight of them evenly spaced. So
- * there is one generator, and the standards tables only choose its numbers.
+ * there is one generator, and the standards tables only choose its numbers. The
+ * hexagon is the exception: six corners, and nothing else to work out.
  *
  * Coordinates match `involute.js`: x right, y **up**, origin at the axis.
  */
@@ -20,7 +21,35 @@ export const BORE_TYPES = {
   keyway: { id: 'keyway', label: 'Keyway', hint: 'One parallel key. The usual way of driving a gear from a shaft.' },
   keyway2: { id: 'keyway2', label: 'Two keyways', hint: 'Two keys at 180°. Twice the torque, and balanced.' },
   spline: { id: 'spline', label: 'Spline', hint: 'Straight-sided splines. Much more torque, and the gear can slide along the shaft.' },
+  hex: { id: 'hex', label: 'Hexagon', hint: 'A six-sided hole on a six-sided shaft. No key to make or lose, and easy to print.' },
 };
+
+/* ------------------------------------------------------------ hexagons -- */
+
+/**
+ * Hexagonal bar that is sold, mm across the flats: 10 and up from one stockist's
+ * list (Voss, cold drawn to EN 10278, h11). 6 and 8 are where the ranges of two
+ * others start.
+ */
+export const HEX_BARS = Object.freeze([6, 8, 10, 12, 13, 14, 17, 19, 22, 24, 27, 30, 32, 36, 41, 46, 50, 55, 60, 65]);
+
+/** The two ways to get a hexagon: buy the whole bar six-sided, or cut flats on a round one. */
+export const HEX_SHAFTS = { bar: 'Hex bar', cut: 'Cut on round bar' };
+
+/** How much wider than the shaft the hole is, mm across the flats. A printed one does not go on without it. */
+export const HEX_PLAY = 0.2;
+
+/** Across the flats of the shaft: the bar itself, or the biggest hexagon a round bar has room for, to the half millimetre. */
+export const flatsOf = (d, kind = 'bar') => (kind === 'cut' ? Math.floor(d * Math.sqrt(3)) / 2 || d * 0.8 : d);
+
+/** From corner to corner of a hexagon. */
+export const cornersOf = (flats) => (flats * 2) / Math.sqrt(3);
+
+/** A hexagon with a corner on the +y axis, where a keyway would be. */
+export const hexagon = (flats, phase = 0) => Array.from({ length: 6 }, (_, i) => {
+  const a = phase + TAU / 4 + (TAU * i) / 6;
+  return { x: (cornersOf(flats) / 2) * Math.cos(a), y: (cornersOf(flats) / 2) * Math.sin(a) };
+});
 
 /* ------------------------------------------------------------- keyways -- */
 
@@ -190,6 +219,17 @@ export function resolveBore(spec = {}) {
     return { type, diameter, radius, count: 0, slotWidth: 0, slotDepth: 0, standard: true };
   }
 
+  if (type === 'hex') {
+    const bar = flatsOf(diameter, spec.cut ? 'cut' : 'bar');
+    const play = Number(spec.play ?? HEX_PLAY) || 0;
+    const flats = bar + play;
+    return {
+      // `radius` reaches the flats and `slotDepth` the rest of the way to the corners.
+      type, diameter, radius: flats / 2, slotDepth: (cornersOf(flats) - flats) / 2, slotWidth: 0, count: 6,
+      bar, play, flats, standard: !!spec.cut || HEX_BARS.includes(bar),
+    };
+  }
+
   if (type === 'spline') {
     const table = splineForBore(diameter);
     const count = Math.max(3, Math.round(Number(spec.count) || table.count));
@@ -221,6 +261,7 @@ export function resolveBore(spec = {}) {
 /** The bore outline for a specification, ready to draw or cut. */
 export function boreOutline(spec, { steps = 24 } = {}) {
   const bore = resolveBore(spec);
+  if (bore.type === 'hex') return hexagon(bore.flats, ((Number(spec.phaseDeg) || 0) * Math.PI) / 180);
   return slottedBore({
     radius: bore.radius,
     slotWidth: bore.slotWidth,
@@ -243,7 +284,7 @@ export function boreProblems(spec, geometry) {
   const problems = [];
   const bore = resolveBore(spec);
   if (!geometry) return problems;
-  const what = { plain: 'hole', spline: 'spline' }[bore.type] || 'keyway';
+  const what = { plain: 'hole', spline: 'spline', hex: 'hexagonal hole' }[bore.type] || 'keyway';
 
   const outer = bore.radius + bore.slotDepth;
   const wall = geometry.rf - outer;
@@ -274,7 +315,9 @@ export function boreProblems(spec, geometry) {
   if (bore.type !== 'plain' && !bore.standard) {
     problems.push({
       level: 'info',
-      text: bore.type === 'spline'
+      text: bore.type === 'hex'
+        ? `Hex bar is not usually sold ${Number(bore.bar.toFixed(2))} mm across the flats. The nearest that is: ${HEX_BARS.reduce((a, b) => (Math.abs(b - bore.bar) < Math.abs(a - bore.bar) ? b : a))} mm.`
+        : bore.type === 'spline'
         ? `Not a DIN 5463 size. The nearest standard is ${bore.reference.count}×${bore.reference.d}×${bore.reference.D}, ${bore.reference.B} mm wide.`
         : `Not a DIN 6885 key for this bore. The standard one is ${bore.reference.b} mm wide, ${bore.reference.t2} mm deep.`,
     });

@@ -8,9 +8,9 @@ import { closed } from './closed.js';
 
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 
-const fixes = ['plain', 'keyway', 'keyway2', 'spline'];
+const fixes = ['plain', 'keyway', 'keyway2', 'spline', 'hex'];
 test('every shaft in every preset is one closed piece, however its gears are fixed', () => {
-  for (const [id, preset] of Object.entries(PRESETS)) for (const type of fixes) for (const patch of [{}, { ends: 'straight', stop: 'none' }, { exit: 'both', hold: 'ring' }]) {
+  for (const [id, preset] of Object.entries(PRESETS)) for (const type of fixes) for (const patch of [{}, { ends: 'straight', stop: 'none' }, { exit: 'both', hold: 'ring' }, ...(type === 'hex' ? [{ hex: 'cut' }, { hex: 'cut', hold: 'ring', bearing: 'none' }] : [])]) {
     let model = preset.build();
     for (const n of model.nodes) model = updateNode(model, n.id, { fix: { type, slotWidth: 0, slotDepth: 0, count: 0, major: 0 } });
     for (const s of gearboxOf(model, layoutTrain(model), solveTrain(model)).shafts) model = updateShaft(model, s.id, patch);
@@ -45,4 +45,20 @@ test('the box is a tray and a lid, both closed, for every preset and shape', () 
   }
   const open = PRESETS.bicycle.build();
   assert.equal(housingSolids(gearboxOf(open, layoutTrain(open), solveTrain(open))), null);
+});
+
+test('a hex shaft is as heavy as the hexagon it is, and a ring only nicks its corners', () => {
+  let model = createShaft();
+  for (const n of model.nodes) model = updateNode(model, n.id, { fix: { type: 'hex' } });
+  model = updateShaft(model, 'g1', { d: 10, hold: 'ring' });
+  const { design } = gearboxOf(model, layoutTrain(model), solveTrain(model)).shafts[0];
+  assert.ok(design.cuts.some((c) => c.kind === 'groove'));
+  const volume = (d) => volumeOf(shaftSolid(d));
+  const whole = volume({ ...design, cuts: [] });
+  const hex = design.steps.find((s) => s.kind === 'hex');
+  // A hexagon 10 across its flats is √3/2 · 10² = 86.6 mm² of steel.
+  const ends = volume({ ...design, cuts: [], steps: design.steps.filter((s) => s.z1 <= hex.z0 + 1e-9) }) + volume({ ...design, cuts: [], steps: design.steps.filter((s) => s.z0 >= hex.z1 - 1e-9) });
+  near(whole - ends, (Math.sqrt(3) / 2) * 100 * (hex.z1 - hex.z0), 1e-6);
+  const gone = whole - volume({ ...design, cuts: design.cuts.filter((c) => c.kind === 'groove') });
+  assert.ok(gone > 0 && gone < whole * 0.01, `${gone} of ${whole}`);
 });
