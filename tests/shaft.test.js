@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plainCompound } from './fixtures.js';
-import { PRESETS, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain } from '../js/train.js';
+import { PRESETS, solveTrain, updateShaft, updateNode, migrateTrain, scaleTrain, bringsBack } from '../js/train.js';
 import { layoutTrain } from '../js/layout.js';
 import { gearboxOf } from '../js/gearbox.js';
 import { shaftOutline, keyFor, keyTorque, hexTorque, partLabel, collarFor, snapRingFor, COLLARS, SNAP_RINGS } from '../js/shaft.js';
@@ -150,14 +150,16 @@ test('teeth push each gear the way it turns, with the torque it carries', () => 
     // A belt or a chain pulls straight along the line between the shafts.
     for (const node of model.nodes.filter((n) => ['mesh', 'internal'].includes(n.link))) {
       // The far end of the line: only one mesh, so it carries exactly that.
-      if (model.nodes.some((n) => n.parent === node.id)) continue;
+      // Not the one that is driven: the teeth hold that back.
+      if (model.nodes.some((n) => n.parent === node.id) || bringsBack(model, node) || model.drives[node.id]) continue;
       const [l] = loads.filter((x) => x.gearId === node.id);
       const body = result.bodies.find((b) => b.id === node.id);
       const torque = (l.r * (l.ux * l.fy - l.uy * l.fx)) / 1000;
       near(Math.abs(torque), Math.abs(body.torque), 1e-6);
       assert.equal(Math.sign(torque), Math.sign(body.rpm), `${name} ${node.id}`);
     }
-    // Every push has an equal one back.
+    // Every push has an equal one back. Gears with missing teeth take turns, and only the first of those counts for what they push.
+    if (model.nodes.some((n) => n.also)) continue;
     for (const axis of ['fx', 'fy', 'fz']) near(loads.reduce((sum, l) => sum + l[axis], 0), 0, 1e-6);
   }
 });

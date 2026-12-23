@@ -16,8 +16,9 @@
  */
 
 import { partById } from './stages.js';
-import { createTrain, createShaft, migrateTrain, featuresFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
+import { createTrain, createShaft, migrateTrain, featuresFrom, goneFrom, nodeById, within, MODEL_VERSION, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG } from './train.js';
 import { followCopies } from './copies.js';
+import { settleHalves } from './halves.js';
 import { LEVELS, LAYOUTS } from './levels.js';
 import { partnersOf } from './hunting.js';
 import { BORE_TYPES, HEX_PLAY } from './bore.js';
@@ -84,6 +85,7 @@ export const defaults = () => ({
     boreMajor: 0,
     borePlay: HEX_PLAY,
     features: [],
+    gone: [],
     series: 'I',
     width: 20,
     material: 'steel',
@@ -150,7 +152,7 @@ const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 
 /** A train from outside, with every gear that says it is the same as another made so. */
-const openTrain = (incoming) => followCopies(null, migrateTrain(incoming));
+const openTrain = (incoming) => settleHalves(followCopies(null, migrateTrain(incoming)));
 
 /** Bring any incoming state — old, partial or hostile — up to the current shape. */
 export function migrate(incoming) {
@@ -244,6 +246,7 @@ function otherTools(incoming, base) {
       boreMajor: gear('boreMajor', 0, 5000),
       borePlay: gear('borePlay', 0, 5),
       features: featuresFrom(incoming.gear?.features).filter((f) => f.kind !== 'dowel'),
+      gone: goneFrom(incoming.gear?.gone),
       series: gearPick('series', ['I', 'II', 'any']),
       width: gear('width', 0.1, 5000),
       material: gearPick('material', Object.keys(MATERIALS)),

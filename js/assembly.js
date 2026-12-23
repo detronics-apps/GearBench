@@ -21,7 +21,7 @@ const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
 export function gearPart(geometry, { width, hand = 1, bore = null, features = [], name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.rows, geometry.smooth, geometry.rim, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.rows, geometry.smooth, geometry.rim, geometry.cut?.teeth, geometry.cut?.turn, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     // Pins stand up from the print bed. With pins on both sides one lot has to be supported.

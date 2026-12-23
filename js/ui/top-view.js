@@ -269,13 +269,14 @@ function toothLines(gear, hand, angle, px, pz, cut = null) {
   const runs = helix !== 'double' ? rowsIn(gear.geometry, gear.width).map((row) => [gear.z0 + row.z0 + edge, gear.z0 + row.z1 - edge]) : !cut ? [[gear.z0, middle, gear.z1]]
     : [[gear.z0, middle - cut.width / 2], [middle + cut.width / 2, gear.z1]];
   const pitch = (2 * Math.PI) / count;
+  const missing = gear.geometry.cut;
 
   // More lines than pixels is just grey, so a very fine gear shows every other one.
   const every = Math.max(1, Math.ceil((count * 3) / ((px(gear.x1) - px(gear.x0)) * Math.PI)));
   let d = '';
-  for (let i = 0; i < count; i += every) for (const stops of runs) {
+  for (let i = 0; i < count; i += every) for (const stops of missing && !missing.teeth.includes(i) ? [] : runs) {
     const points = stops.map((z) => {
-      const phi = angle + i * pitch + lean(z);
+      const phi = angle + (missing?.turn ?? 0) + i * pitch + lean(z);
       return { up: Math.sin(phi), x: px(gear.x + ra * Math.cos(phi)), y: pz(z) };
     });
     if (points.some((p) => p.up < 0)) continue;

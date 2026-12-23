@@ -14,7 +14,8 @@
  * the pinion. Drawn on its own its teeth point up, so there x is `s` and y is -`n`.
  */
 
-import { nodeById, geometryOf, turnsWith, widthOf } from './train.js';
+import { nodeById, geometryOf, turnsWith, widthOf, missesTeeth } from './train.js';
+import { swungBy } from './halves.js';
 import { screwOf, rimOf } from './mount.js';
 import { rpmToRadPerSecond } from './phase.js';
 
@@ -35,7 +36,7 @@ export const HOLES_AT = { all: 'All along it', start: 'At one end', end: 'At the
 /* --------------------------------------------------------------- the list -- */
 
 /** Only a gear with ordinary teeth on the outside can push one. */
-export const canRack = (model, node) => node?.kind === 'gear' && !node.chain && !node.belt && !['internal', 'tension', 'belt', 'chain'].includes(node.link);
+export const canRack = (model, node) => node?.kind === 'gear' && !node.chain && !node.belt && !missesTeeth(node) && !['internal', 'tension', 'belt', 'chain'].includes(node.link);
 
 export const racksOf = (model) => (model.racks ?? []).filter((r) => canRack(model, nodeById(model, r.parent)));
 export const racksOn = (model, id) => racksOf(model).filter((r) => r.parent === id);
@@ -159,7 +160,9 @@ export const opening = (place, play = SLIDE) => corners(place.at, place.reach + 
  *          the time it would take at full speed; `seconds` has the slowing down in it.
  */
 export function strokeOf(model, speeds) {
-  const racks = racksOf(model).map((rack) => {
+  // One that is brought back by missing teeth never needs the motor to turn round.
+  const swung = swungBy(model);
+  const racks = racksOf(model).filter((rack) => !swung.has(rack.parent)).map((rack) => {
     const { travel, perTurn, name } = rackSpec(model, rack);
     const rpm = speeds?.[rack.parent];
     const speed = Number.isFinite(rpm) ? (Math.abs(rpm) / 60) * perTurn : 0;

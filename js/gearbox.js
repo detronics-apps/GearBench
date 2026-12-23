@@ -19,7 +19,7 @@
 
 import {
   nodeById, geometryOf, gearSpec, planetarySpec, widthOf, rowsOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, MODEL_VERSION,
 } from './train.js';
 import { MEMBERS, ringMount, partById, partName, sidesOf, throughOf, torquesOf, buildOf, discGeometry, carrierProblems, sideProblems as setProblems, setStrength, setFix } from './stages.js';
 import { layoutTrain } from './layout.js';
@@ -29,6 +29,7 @@ import { grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
 import { wrapOutline, standOn, cutOut } from './wrap.js';
 import { racksOf, opening, crossed, SLIDE, strokeOf } from './rack.js';
+import { swungBy, setGone } from './halves.js';
 import { mountOf, mountProblems, screwOver, LENGTHS } from './mount.js';
 import { trainPhases } from './phase.js';
 import { layShaft, partLabel } from './shaft.js';
@@ -134,6 +135,8 @@ export function shaftsOf(model, result = null) {
   const feeds = new Set([...model.nodes, ...racksOf(model)]
     .filter((n) => n.parent && n.link !== 'shaft' && n.link !== 'tension')
     .map((n) => shaftIdOf(model, n.parent)));
+  // The second half gear works inside the box, and so does the second gear in a half ring.
+  for (const n of model.nodes.filter((x) => x.also)) feeds.add(shaftIdOf(model, n.link === 'internal' ? n.also : n.id));
 
   const together = turnsWith(model);
 
@@ -499,9 +502,9 @@ export function gearboxOf(model, layout, result = null) {
    * the pinion inside it can only be held from the open one.
    */
   for (const shaft of shafts) {
-    // The ring of a set is fixed to its shaft by its floor, and inside it are the planets.
+    // A ring is fixed to its shaft by its floor, and what is inside it needs the room there.
     const floor = cupFloor(clearance);
-    const own = shaft.gearIds.map(gearOf).map((g) => (g.member !== 'ring' ? g : { ...g, ...(builds[g.set].sides.ring === 'top' ? { z0: g.z0 - floor, z1: g.z0 } : { z0: g.z1, z1: g.z1 + floor }) }));
+    const own = shaft.gearIds.map(gearOf).map((g) => (!g.internal && g.member !== 'ring' ? g : { ...g, ...((g.set ? builds[g.set].sides.ring : cupSide(shaft)) === 'top' ? { z0: g.z0 - floor, z1: g.z0 } : { z0: g.z1, z1: g.z1 + floor }) }));
     const here = shaft.spans;
     const low = Math.min(...here.map((r) => r.z0));
     const high = Math.max(...here.map((r) => r.z1));
@@ -897,9 +900,9 @@ function bridges(model, set) {
 
 const cupSide = (shaft) => (shaft?.exit === 'bottom' ? 'bottom' : 'top');
 
-/** The ring gear a pinion runs inside, whichever of the two was drawn first. */
+/** The ring gear a pinion runs inside, whichever of the two was drawn first. A half-toothed ring can have a second one in it. */
 function ringAroundPinion(model, id) {
-  return model.nodes.find((n) => n.link === 'internal' && n.parent === id)?.id ?? null;
+  return model.nodes.find((n) => n.link === 'internal' && (n.parent === id || n.also === id))?.id ?? null;
 }
 
 /* ------------------------------------------------------------ problems -- */
@@ -991,16 +994,29 @@ export function fitScale(size, fit) {
   return factors.length ? Math.min(...factors) : null;
 }
 
-/** The train, resized so its box fits the space it was given. More than once, because screws and feet keep the size they are. */
+/**
+ * The train, resized so its box fits the space it was given. More than once, because screws,
+ * feet and a motor keep the size they are. When those alone are too big it stays as it was.
+ */
 export function fitTrain(model) {
-  let next = model;
-  for (let i = 0; i < 8; i += 1) {
+  let [next, scale, was, fits, big] = [model, 1, null, null, Infinity];
+  for (let i = 0; i < 14; i += 1) {
     const factor = fitScale(gearboxOf(next, layoutTrain(next), solveTrain(next)).size, model.fit);
     // Never over it, and near enough under it.
-    if (!factor || (factor >= 1 && factor < 1.0005)) break;
-    next = scaleTrain(next, factor);
+    if (!factor || (factor >= 1 && factor < 1.0005)) return next;
+    if (factor < 1) big = Math.min(big, scale); else if (!fits || scale > fits.scale) fits = { scale, next };
+    // Two sizes say how much of it scales and how much does not. Aim a hair under what was asked.
+    const over = 1 / factor - 0.9998;
+    const slope = was && (over - was.over) / (scale - was.scale);
+    let to = slope > 0 ? scale - over / slope : scale * factor;
+    // The number of screws and the size of the bearings go in steps, so that can miss. It is in between somewhere.
+    if (fits && big < Infinity && !(to > fits.scale && to < big)) to = (fits.scale + big) / 2;
+    if (!(to > 0.02)) break;
+    was = { scale, over };
+    scale = to;
+    next = scaleTrain(model, scale);
   }
-  return next;
+  return fits?.next ?? model;
 }
 
 /* ------------------------------------------------- one gear at a time -- */
@@ -1105,6 +1121,7 @@ export function gearSettings(model, nodeId, result = null) {
     features: node.features ?? [],
     width: widthOf(model, node), material: materialIdOf(model, node),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
+    ...(missesTeeth(node) ? { left: node.left, gone: node.gone, from: node.from } : {}),
   };
 }
 
@@ -1129,6 +1146,7 @@ export function applyGearSettings(model, nodeId, values) {
     };
   }
   if (Object.keys(own).length) next = updateNode(next, nodeId, own);
+  if ('gone' in values) next = setGone(next, nodeId, values.gone);
   if ('backlash' in values) next = { ...next, defaults: { ...next.defaults, backlash: values.backlash } };
   if ('bore' in values) next = updateShaft(next, shaftIdOf(next, nodeId), { d: values.bore });
   return next;
@@ -1143,7 +1161,7 @@ export function soloTrain(g) {
       id: 'solo', kind: 'gear', name: 'Gear', z: g.z, x: g.x, parent: null,
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
       fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor, play: g.borePlay },
-      features: g.features,
+      features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}),
     }],
     drives: {}, grounds: [], inputTorque: 0,
     shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none', ...(g.boreCut ? { hex: 'cut' } : {}) } },
@@ -1164,9 +1182,13 @@ export function soloTrain(g) {
  */
 export function trainStrength(model, result) {
   const body = (id) => result?.bodies.find((b) => b.id === id);
-  const meshes = model.nodes.filter((n) => {
+  const meshes = model.nodes.flatMap((n) => {
     const parent = n.parent && nodeById(model, n.parent);
-    return parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal'].includes(n.link);
+    return [
+      ...(parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal'].includes(n.link) ? [n] : []),
+      // The second gear that one with missing teeth pushes.
+      ...(n.also ? [{ ...n, link: 'mesh', parent: n.also }] : []),
+    ];
   });
   const input = Object.keys(model.drives || {})[0]?.split('.')[0];
   const steps = stepsFromInput(model);
@@ -1177,6 +1199,7 @@ export function trainStrength(model, result) {
   const racks = racksOf(model);
   // A train that goes back and forth bends every tooth both ways.
   const swings = !!strokeOf(model, result?.speeds);
+  const swung = swungBy(model);
   for (const mesh of [...meshes, ...racks]) {
     const pair = [nodeById(model, mesh.parent), ...(mesh.link ? [mesh] : [])];
     const [driver, follower] = !mesh.link || (steps[pair[0].id] ?? 0) <= (steps[pair[1].id] ?? 0) ? pair : [pair[1], pair[0]];
@@ -1193,7 +1216,7 @@ export function trainStrength(model, result) {
       const able = toothCapacity(spec, {
         width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
       });
-      const both = idler || swings;
+      const both = idler || swings || swung.has(node.id);
       const factor = (both ? factorsOf(model).idler : 1) / factorsOf(model).margin;
       gears[node.id] = {
         ...able, idler, both,

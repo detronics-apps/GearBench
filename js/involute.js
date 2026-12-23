@@ -283,14 +283,18 @@ export function gearOutline(geometry, options = {}) {
 
   // -- repeat it around the gear ----------------------------------------
   const points = [];
-  for (let k = 0; k < z; k += 1) {
-    const a = k * pitchAngle;
+  const { teeth, turn } = geometry.cut ?? { teeth: Array.from({ length: z }, (_, k) => k), turn: 0 };
+  teeth.forEach((k, i) => {
+    const a = turn + k * pitchAngle;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     for (const p of tooth) {
       points.push({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos });
     }
-  }
+    // Where teeth are taken out it is round, as deep as the gaps, with a point as often as elsewhere.
+    const bare = (i + 1 < teeth.length ? teeth[i + 1] : teeth[0] + z) - k - 1;
+    for (let s = 1; s < bare * rootSteps; s += 1) points.push(polar(rootR, a + rootEnd + (s / rootSteps) * pitchAngle));
+  });
   return points;
 }
 

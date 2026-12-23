@@ -17,7 +17,8 @@
  * profile generator.
  */
 
-import { nodeById, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf } from './train.js';
+import { nodeById, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf, bringsBack } from './train.js';
+import { movesOf, standing } from './halves.js';
 import { racksOf, strokeOf, shuttle, rackShift } from './rack.js';
 
 const TAU = Math.PI * 2;
@@ -94,10 +95,35 @@ export const beltAngle = (zDriver, zDriven, driverAngle) => (zDriver / zDriven) 
  * Where two parts are merely bolted to the same shaft the phase between them is
  * arbitrary — they are separate parts — so it is simply left at zero.
  *
- * @returns {{ angles: Record<string, number>, planets: Record<string, number[]>, racks: Record<string, number>, way: 1|-1 }}
+ * What is behind a gear with missing teeth goes in steps, or back and forth, while the rest
+ * just turns. It gets a time of its own (js/halves.js), and `ways` says which way each of those
+ * gears goes at the moment: 1, -1, or 0 while it stands still.
+ *
+ * @returns {{ angles: Record<string, number>, planets: Record<string, number[]>, racks: Record<string, number>, way: 1|-1, ways: Record<string, 1|0|-1> }}
  */
 export function trainPhases(model, layout, speeds, seconds = 0) {
   const { t, way } = shuttle(seconds, strokeOf(model, speeds)?.full);
+  const phases = { ...anglesAt(model, layout, speeds, t), way, ways: {} };
+  const clock = {};
+  for (const move of movesOf(model, layout, speeds).filter((m) => m.goes)) {
+    const now = standing(move, t);
+    const own = anglesAt(model, layout, speeds, now.t);
+    for (const id of move.ids) {
+      for (const key of Object.keys(own.angles)) if (key.split('.')[0] === id) phases.angles[key] = own.angles[key];
+      for (const list of ['planets', 'orbits']) if (own[list][id]) phases[list][id] = own[list][id];
+      phases.ways[id] = now.way * way;
+      // One that never quite comes back is drawn from the start again, or its racks would leave the page.
+      // One that cannot work stands still, in the middle.
+      clock[id] = now.t - now.walked - (move.mid ?? 0);
+    }
+  }
+  phases.racks = Object.fromEntries(racksOf(model).filter((r) => layout.racks?.[r.id])
+    .map((r) => [r.id, rackShift(layout.racks[r.id], phases.angles[r.parent], speeds?.[r.parent], clock[r.parent] ?? t)]));
+  return phases;
+}
+
+/** Every angle at time `t`, as if no gear missed any teeth. */
+export function anglesAt(model, layout, speeds, t) {
   const angles = {};
   const planets = {};
   const orbits = {};
@@ -156,7 +182,10 @@ export function trainPhases(model, layout, speeds, seconds = 0) {
     const there = layout.positions[parent.id];
     const theta = here && there ? Math.atan2(here.y - there.y, here.x - there.x) : 0;
 
-    if (node.link === 'internal') {
+    if (bringsBack(model, node, together)) {
+      // It is one with the gear inside it, whatever the gear between them does.
+      if (angles[node.over] === undefined) pending.push(node); else angles[node.id] = angles[node.over];
+    } else if (node.link === 'internal') {
       angles[node.id] = internalMeshAngle(parent.z, node.z, theta, parentAngle);
     } else if (node.link === 'tension') {
       const [, rear] = chainEnds(model, parent);
@@ -172,9 +201,7 @@ export function trainPhases(model, layout, speeds, seconds = 0) {
   }
   for (const node of pending) angles[node.id] = angles[node.id] ?? 0;
 
-  const racks = Object.fromEntries(racksOf(model).filter((r) => layout.racks?.[r.id])
-    .map((r) => [r.id, rackShift(layout.racks[r.id], angles[r.parent], speeds?.[r.parent], t)]));
-  return { angles, planets, orbits, racks, way };
+  return { angles, planets, orbits };
 }
 
 const memberOf = (node) =>

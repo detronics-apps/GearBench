@@ -11,6 +11,7 @@
 
 import { nodeById, geometryOf } from './train.js';
 import { gcd } from './format.js';
+import { swungBy } from './halves.js';
 
 const touching = (model) => model.nodes.filter((n) => ['mesh', 'internal'].includes(n.link) && nodeById(model, n.parent)?.kind === 'gear');
 const did = (what) => ({ events }) => events.includes(what);
@@ -41,7 +42,7 @@ export const FINDS = [
     id: 'idler', name: 'Found the gear that changes nothing', group: 'What gears really do',
     what: 'However big you make the middle gear, the ratio stays the same: it only turns the direction round. It works the hardest, though, because its teeth are bent both ways.',
     hint: 'Put a third gear in between two others, then change its size.',
-    earn: ({ strength }) => Object.entries(strength.gears).some(([id, g]) => g.idler && !id.includes('.')),
+    earn: ({ model, strength }) => Object.entries(strength.gears).some(([id, g]) => g.idler && !id.includes('.')) && !swungBy(model).size,
   },
   {
     id: 'hunting', name: 'Shared out the wear', group: 'What gears really do',
@@ -90,6 +91,12 @@ export const FINDS = [
     what: 'A rack is a gear so big that its edge is straight. Turning becomes sliding, π times the pitch diameter for every turn, until the teeth run out. That is why it always has to come back.',
     hint: 'Every gear here goes round. One kind of gear goes along.',
     earn: ({ model }) => (model.racks ?? []).length > 0,
+  },
+  {
+    id: 'halves', name: 'Went back without turning back', group: 'What gears really do',
+    what: 'The motor only ever goes one way, and still something goes there and back. Where a gear has no teeth it lets go, so two of them can take turns: one pushes it there, and the other brings it back.',
+    hint: 'Take teeth out of two gears that both push the same one.',
+    earn: ({ model }) => swungBy(model).size > 0,
   },
 
   /* ------------------------------------------------------- worth finding -- */

@@ -18,6 +18,7 @@ import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
 import { racksOf, placeRack } from './rack.js';
 import { ringMount } from './stages.js';
+import { closingOf } from './halves.js';
 import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
 
 const DEG = Math.PI / 180;
@@ -80,7 +81,8 @@ export function planeOf(model, node, planes) {
   if (!node.parent) return 0;
   const parentPlane = planes[node.parent] ?? 0;
   if (node.link !== 'shaft') return parentPlane + rowOf(model, node, node.parent);
-  return parentPlane + (node.side === 'below' ? -rowsOf(model, node) : 1);
+  // `skip` leaves the place in between free, for gears that sit beside this shaft and not on it.
+  return parentPlane + (node.side === 'below' ? -rowsOf(model, node) - (node.skip ? 1 : 0) : 1 + (node.skip ? 1 : 0));
 }
 
 /**
@@ -121,6 +123,7 @@ export function layoutTrain(model) {
 
   // Parent-first, and tolerant of a list that is not already in that order.
   const pending = model.nodes.filter((n) => n.link !== 'tension');
+  const closing = closingOf(model);
   let guard = pending.length * pending.length + 8;
   while (pending.length && guard > 0) {
     guard -= 1;
@@ -128,11 +131,12 @@ export function layoutTrain(model) {
     if (!node.parent) { planes[node.id] = 0; place(node, 0, 0); take(node); continue; }
     const anchor = positions[node.parent];
     const host = hostOf(model, node);
-    if (!anchor || (host && !positions[host.id])) { pending.push(node); continue; }
+    const closes = closing.find((c) => c.id === node.id);
+    if (!anchor || (host && !positions[host.id]) || (closes && !positions[closes.to])) { pending.push(node); continue; }
 
     planes[node.id] = planeOf(model, node, planes);
     const distance = linkDistance(model, node);
-    const angle = (Number(node.angle) || 0) * DEG;
+    const angle = closes ? closes.angle(anchor, positions[closes.to], distance, (Number(node.angle) || 0) * DEG) : (Number(node.angle) || 0) * DEG;
     // Back on a shaft that is already there, its place is not a choice any more.
     if (host) place(node, positions[host.id].x, positions[host.id].y);
     else place(node, anchor.x + distance * Math.cos(angle), anchor.y + distance * Math.sin(angle));
@@ -211,6 +215,7 @@ export function collisionsIn(model, positions, radii, planes = {}) {
   const related = new Set();
   for (const node of model.nodes) {
     if (node.parent && node.link !== 'tension') related.add(key(node.parent, node.id));
+    if (node.also) related.add(key(node.also, node.id));
   }
 
   for (let i = 0; i < model.nodes.length; i += 1) {
@@ -228,6 +233,8 @@ export function collisionsIn(model, positions, radii, planes = {}) {
       const gap = Math.hypot(pa.x - pb.x, pa.y - pb.y);
       // One shaft, and one layer: only a gear that came back to a shaft can end up there.
       if (gap < 1e-6 && !hostOf(model, a) && !hostOf(model, b)) continue;
+      // Inside a ring there is room, as long as it stays clear of the teeth.
+      if ([[a, b], [b, a]].some(([ring, other]) => ring.link === 'internal' && gap + (radii[other.id] || 0) < geometryOf(model, ring).ra - 1e-6)) continue;
       const reach = (radii[a.id] || 0) + (radii[b.id] || 0);
       if (gap < reach - 1e-6) out.push({ a: a.id, b: b.id, overlap: reach - gap, gap });
     }

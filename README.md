@@ -38,6 +38,9 @@ screen.
 - **Internal mesh** — a pinion inside a ring gear. Keeps direction.
 - **Rack** — a straight bar with teeth, `π·d` of travel for every turn. It has an end, so the train goes
   back and forth over the shortest travel in it, slowing down at both ends.
+- **Missing teeth** — any tooth of a straight gear can be left out. What it drives then goes in steps, or there
+  and back when two such gears take turns, with a motor that only turns one way. When each tooth comes in and
+  lets go follows from the outlines of the teeth.
 - **Shaft (compound)** — two gears on one shaft. Same speed, and a step to the next axial
   plane, which is why compound gears that overlap on a flat drawing do not touch in reality.
 - **Free on the shaft** — a gear on a bush, with a speed of its own, such as the hour hand of a
@@ -112,7 +115,7 @@ runner with nothing to install:
 npm test
 ```
 
-More than 400 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
+More than 650 cases, including the ones that matter most: the **drawn** tooth polygon is measured on
 its pitch circle and checked against the tooth thickness the formula predicts; the animation
 is checked to turn every gear at exactly the speed the solver worked out; and every mesh is
 checked to be phased tooth-against-space at several instants.
@@ -169,6 +172,7 @@ js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat b
 js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/rack.js            racks: their teeth, their travel, and going back and forth
+js/halves.js          gears with missing teeth: what they move, when, and which teeth can stay
 js/mount.js           screws in the lid and feet: where they go, and what the box needs for them
 js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
 js/sprocket.js        chain sizes and sprocket teeth
@@ -264,6 +268,10 @@ Where the figures are indicative rather than authoritative:
   only correct while that shaft is the sole output. It is labelled as such on screen.
 - **A rack speeds up and slows down over a tenth of its travel at each end.** That is there to look right. The time
   for one way has it in it, but the push needed to stop and start the weight is not worked out.
+- **Gears with missing teeth start and stop in no time.** The knock that gives is not worked out, only said. How far
+  they push is: the first tooth comes in ahead of the line of action and the last one leaves after it, so a gear with
+  six teeth left moves the other by more than seven. While no tooth is in, the gear is drawn standing still. In a
+  real one friction has to do that, or something that holds it.
 - **The root fillet is a true tangent arc of 0.38·m**, the tip radius of a standard hob, not
   the trochoid a hob actually cuts. The difference is a few hundredths of a millimetre at the
   root and does not affect any dimension reported. It is fitted only where the profile runs

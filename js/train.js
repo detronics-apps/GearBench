@@ -221,10 +221,29 @@ export function geometryOf(model, node) {
   if (spec.sprocket || spec.pulley) return spec;
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
   const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
+  if (missesTeeth(node)) {
+    const [teeth, from] = [teethOf(node), (node.from || 0) * DEG];
+    geometry.cut = { teeth, left: teeth.length, from, turn: from - (node.gone ? 0 : ((node.left - 1) * Math.PI) / node.z) };
+  }
   const { d, r } = geometry;
   if (node.rim) geometry.rim = node.rim;
   return isSmooth(node) ? { ...geometry, smooth: true, da: d, ra: r, df: d, rf: r, undercut: false } : geometry;
 }
+
+/**
+ * Is any of its teeth taken out? Either `gone` names the ones that are, counted from 0, with
+ * the middle of tooth 0 at `from` degrees. Or `left` is how many there still are, in one run
+ * with its middle at `from`, and js/halves.js sees to it that two such gears take turns.
+ */
+export const missesTeeth = (node) => (node?.gone?.length > 0 || (node?.left > 0 && node.left < node.z)) && node.kind === 'gear' && !isWheel(node) && node.link !== 'tension';
+/** The teeth it still has. There is always one, or it would be no gear. */
+export const teethOf = (node) => {
+  if (!missesTeeth(node)) return Array.from({ length: node.z }, (_, k) => k);
+  if (!node.gone) return Array.from({ length: node.left }, (_, k) => k);
+  const out = new Set(node.gone);
+  const teeth = Array.from({ length: node.z }, (_, k) => k).filter((k) => !out.has(k));
+  return teeth.length ? teeth : [0];
+};
 
 /** A loose wheel pressed on the back of a toothed belt has nothing to put teeth in. */
 const isSmooth = (node) => node.link === 'tension' && !node.chain && !node.inside;
@@ -292,7 +311,7 @@ export function shaftIdOf(model, id) {
 
 const meshDistance = (model, node, z = node.z) => {
   const parent = nodeById(model, node.parent);
-  return centreDistance({ m: gearSpec(model, parent).m, z1: parent.z, z2: z });
+  return centreDistance({ m: gearSpec(model, parent).m, z1: parent.z, z2: z, internal: node.link === 'internal' });
 };
 
 /** The mesh that joins one shaft straight to another, if there is one. */
@@ -304,7 +323,7 @@ const meshBetween = (model, a, b) => model.nodes.find((n) => {
 
 /** The shaft this gear asks to sit on, and how far that is from the gear it meshes with. */
 function askedHost(model, node) {
-  if (!node?.over || node.kind !== 'gear' || node.link !== 'mesh') return null;
+  if (!node?.over || node.kind !== 'gear' || !['mesh', 'internal'].includes(node.link)) return null;
   const host = homeOf(model, node.over);
   // One step only: a shaft that is itself somewhere else's guest has none.
   if (!host || host === node || host.kind !== 'gear' || host.over) return null;
@@ -322,14 +341,14 @@ export function hostOf(model, node) {
 /** The teeth a gear needs to sit on the shaft `far` away, or null if no whole number does it. */
 function teethToReach(model, node, far) {
   const parent = nodeById(model, node.parent);
-  const z = Math.round((2 * far) / gearSpec(model, parent).m - parent.z);
+  const z = Math.round((2 * far) / gearSpec(model, parent).m + (node.link === 'internal' ? parent.z : -parent.z));
   return z >= 6 && z <= TEETH[1] && Math.abs(meshDistance(model, node, z) - far) < 0.005 ? z : null;
 }
 
 /** The shafts a gear could sit on besides one of its own, and the teeth it needs for each. */
 export function shaftsInReach(model, id) {
   const node = nodeById(model, id);
-  if (node?.kind !== 'gear' || node.link !== 'mesh' || model.nodes.some((n) => n.over && homeOf(model, n.over) === node)) return [];
+  if (node?.kind !== 'gear' || !['mesh', 'internal'].includes(node.link) || model.nodes.some((n) => n.over && homeOf(model, n.over) === node)) return [];
   const homes = [...new Set(model.nodes.map((n) => homeOf(model, n.id)))];
   return homes.map((host) => {
     const asked = askedHost(model, { ...node, over: host.id });
@@ -343,7 +362,8 @@ export function shareShaft(model, id, hostId) {
   const next = copy(model);
   const node = nodeById(next, id);
   const there = shaftsInReach(model, id).find((s) => s.id === hostId);
-  if (there) Object.assign(node, { over: there.id, z: there.z, loose: true });
+  // A ring is made in one with what is inside it, so that turns with it.
+  if (there) Object.assign(node, { over: there.id, z: there.z, ...(node.link === 'internal' ? {} : { loose: true }) });
   else { delete node.over; delete node.loose; }
   return next;
 }
@@ -563,10 +583,12 @@ export function meshGroup(model, id, links = ['mesh', 'internal', 'belt', 'tensi
   for (let grew = true; grew;) {
     grew = false;
     for (const node of model.nodes) {
-      if (!node.parent || !links.includes(node.link)) continue;
-      if (group.has(node.id) === group.has(node.parent)) continue;
-      group.add(node.id).add(node.parent);
-      grew = true;
+      // A gear with missing teeth can push two gears, and the second one is in `also`.
+      for (const other of [links.includes(node.link) && node.parent, links.includes('mesh') && node.also]) {
+        if (!other || group.has(node.id) === group.has(other)) continue;
+        group.add(node.id).add(other);
+        grew = true;
+      }
     }
   }
   return group;
@@ -755,6 +777,9 @@ export function buildSystem(model) {
     const parent = nodeById(model, node.parent);
     if (!parent) continue;
 
+    // The ring that brings a gear back is not at work on the way there. The speeds are those of the way there.
+    if (bringsBack(model, node, together)) continue;
+
     const childBody = bodyOf(model, node);
     const parentBody = parentBodyOf(model, node);
     const i = index.get(parentBody);
@@ -838,6 +863,14 @@ export function buildSystem(model) {
 
   return { ids, bodies: list, A, b, rows };
 }
+
+/** A ring on one shaft with the gear inside it, both with teeth missing, so that they take turns on the gear between them. */
+export const bringsBack = (model, node, together = turnsWith(model)) => {
+  if (node.link !== 'internal' || !missesTeeth(node) || !node.over) return false;
+  const host = hostOf(model, node);
+  const mate = host && nodeById(model, node.over);
+  return !!mate && missesTeeth(mate) && mate.link === 'mesh' && mate.parent === node.parent && together[mate.id] === together[node.id];
+};
 
 function label(model, bodyId) {
   const short = bodyId.includes('.') ? bodyId.split('.')[1] : bodyId;
@@ -980,7 +1013,7 @@ export function trainProblems(model, solution, standing = []) {
   if (jam) {
     problems.push({
       level: 'error', nodeId: jam.id,
-      text: `${named(jam.id)} and ${named(together[jam.id])} are both fixed to one shaft, and their teeth would turn it at two speeds, so nothing can move. Let one of them turn freely.`,
+      text: `${named(jam.id)} and ${named(together[jam.id])} are both fixed to one shaft, and their teeth would turn it at two speeds, so nothing can move. ${jam.link === 'internal' ? 'Take teeth out of both, so that they take turns.' : 'Let one of them turn freely.'}`,
     });
   } else if (solution.status === 'inconsistent') {
     problems.push({
@@ -1099,6 +1132,7 @@ export function removeNode(model, id) {
   const doomed = new Set(subtree(model, id).map((n) => n.id));
   const next = copy(model);
   next.nodes = next.nodes.filter((n) => !doomed.has(n.id));
+  for (const n of next.nodes) for (const key of ['also', 'over']) if (doomed.has(n[key])) delete n[key];
   // Pins that went into a gear that is gone have nothing left to do.
   for (const n of next.nodes) if (n.features) n.features = n.features.filter((f) => !doomed.has(f.into));
   next.grounds = (next.grounds || []).filter((bodyId) => !doomed.has(bodyId.split('.')[0]));
@@ -1281,6 +1315,8 @@ const TEETH = [3, 1000];
 const inTable = (table, word) => typeof word === 'string' && Object.hasOwn(table, word);
 /** The bench names its own gears, so no other name is one: `__proto__` is not a gear. */
 const ownId = (id) => typeof id === 'string' && /^[a-z]{1,8}\d{1,9}$/i.test(id);
+/** The teeth that are taken out, from outside. */
+export const goneFrom = (list) => [...new Set((Array.isArray(list) ? list : []).slice(0, TEETH[1]).filter((k) => Number.isInteger(k) && k >= 0 && k < TEETH[1]))].sort((a, b) => a - b);
 /** What is on the side of a gear, from outside: the entries js/holes.js describes. */
 export const featuresFrom = (list) => (Array.isArray(list) ? list : [])
   // A dowel joins two gears, so without the other one it is nothing.
@@ -1404,6 +1440,11 @@ export function migrateTrain(incoming) {
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
       ...(ownId(raw.over) ? { over: raw.over } : {}),
+      ...(goneFrom(raw.gone).length ? { gone: goneFrom(raw.gone) } : positive(raw.left) ? { left: Math.round(positive(raw.left, 1, TEETH[1])) } : {}),
+      ...(within(raw.from, -1e9, 1e9, 0) % 360 ? { from: within(raw.from, -1e9, 1e9, 0) % 360 } : {}),
+      ...(ownId(raw.also) ? { also: raw.also } : {}),
+      ...(raw.skip === 1 ? { skip: 1 } : {}),
+      ...(raw.way === 1 ? { way: 1 } : {}),
       ...(raw.loose === true ? { loose: true } : {}),
       ...(ownId(raw.same) ? { same: raw.same, ...(raw.around === true ? { around: true } : {}) } : {}),
       ...(inTable(CHAINS, raw.chain) ? { chain: raw.chain } : {}),
@@ -1599,21 +1640,59 @@ export const PRESETS = {
   },
   rack: {
     label: 'Rack gripper',
-    hint: 'One motor, two racks. They slide opposite ways, so a finger on each makes a hand that opens and closes. There are holes to screw the fingers on. At the end of the racks everything turns back, the motor as well.',
+    hint: 'A hand that opens and closes while the motor just keeps turning one way. Two gears with missing teeth take turns on the middle gear, one each way. The racks slide opposite ways, with holes to screw a finger on, and steel pins lock the gears together that sit on one shaft.',
     build: () => ({
       ...createTrain(),
-      defaults: { m: 1.5, alphaDeg: 20, width: 12, material: 'pla', backlash: 0.1 },
-      box: { mode: 'wrap', clearance: 5, wall: 4, base: null },
+      // Narrow, with little room round it, so that the shaft of the motor reaches both of the gears on it.
+      defaults: { m: 1.5, alphaDeg: 20, width: 8, material: 'pla', backlash: 0.1 },
+      box: { mode: 'wrap', clearance: 4, wall: 4, base: null },
       inputTorque: 0.1,
+      // What js/halves.js makes of the gear with the racks and a motor, with names that say what they do here.
       nodes: [
-        { id: 'g1', kind: 'gear', name: 'Motor', z: 18, parent: null, link: null, angle: 0 },
-        { id: 'g2', kind: 'gear', name: 'Middle gear', z: 36, parent: 'g1', link: 'mesh', angle: 0 },
+        { id: 'g1', kind: 'gear', name: 'Rack gear', z: 28, parent: null, link: null, angle: 0, features: [{ kind: 'dowel', d: 3, r: 7.5, count: 3, start: 0, stock: 'dowel', into: 'g2' }] },
+        { id: 'g2', kind: 'gear', name: 'Middle gear', z: 18, parent: 'g1', link: 'shaft', angle: 0, skip: 1 },
+        { id: 'g3', kind: 'gear', name: 'Half gear 1', z: 18, parent: 'g2', link: 'mesh', angle: -35.69, left: 6, same: 's1', features: [{ kind: 'dowel', d: 3, r: 7.5, count: 3, start: 0, stock: 'dowel', into: 'g4' }] },
+        { id: 'g4', kind: 'gear', name: 'Full gear 1', z: 21, parent: 'g3', link: 'shaft', angle: 0, side: 'below', same: 's2' },
+        { id: 'g5', kind: 'gear', name: 'Full gear 2', z: 21, parent: 'g4', link: 'mesh', angle: 90, same: 's2' },
+        { id: 'g6', kind: 'gear', name: 'Half gear 2', z: 18, parent: 'g5', link: 'shaft', angle: 0, left: 6, from: -171.42857, also: 'g2', same: 's1', features: [{ kind: 'dowel', d: 3, r: 7.5, count: 3, start: 0, stock: 'dowel', into: 'g5' }] },
       ],
-      nextId: 5,
+      drives: { g4: DEFAULT_RPM },
+      shafts: { g3: { exit: 'bottom', motor: { type: 'nema17', turn: 45 } } },
+      nextId: 9,
       racks: [
-        { id: 'r3', name: 'Upper finger', parent: 'g2', angle: 90, travel: 40, solid: true, holes: { d: 3, count: 2, at: 'end' } },
-        { id: 'r4', name: 'Lower finger', parent: 'g2', angle: 270, travel: 40, solid: true, holes: { d: 3, count: 2, at: 'start' } },
+        { id: 'r7', name: 'Upper finger', parent: 'g1', angle: 90, travel: 53.786, solid: true, holes: { d: 3, count: 2, at: 'end' } },
+        { id: 'r8', name: 'Lower finger', parent: 'g1', angle: 270, travel: 53.786, solid: true, holes: { d: 3, count: 2, at: 'start' } },
       ],
+    }),
+  },
+  halfRing: {
+    label: 'Half ring',
+    hint: 'The ring keeps turning one way, and the two gears in it go there and back. It only has teeth on a part of it, and pushes the one gear and then the other. Click its teeth away under Missing teeth, and see what they do then.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Gear 1', z: 20, parent: null, link: null, angle: 0, same: 's1' },
+        { id: 'g2', kind: 'gear', name: 'Half ring', z: 40, parent: 'g1', link: 'internal', angle: 0, left: 14, also: 'g3' },
+        { id: 'g3', kind: 'gear', name: 'Gear 2', z: 20, parent: 'g1', link: 'mesh', angle: 0, same: 's1' },
+      ],
+      box: { ...createTrain().box, mode: 'none' },
+      drives: { g2: DEFAULT_RPM },
+      nextId: 4,
+    }),
+  },
+  ringAndGear: {
+    label: 'Ring and gear',
+    hint: 'A gear and the ring round it are one part, and both miss teeth. The gear pushes the middle gear one way, and the ring brings it back, faster than it went. So one part that only turns one way moves the other there and back.',
+    build: () => ({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Middle gear', z: 21, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Half gear', z: 24, parent: 'g1', link: 'mesh', angle: 0, left: 15 },
+        { id: 'g3', kind: 'gear', name: 'Half ring', z: 66, parent: 'g1', link: 'internal', angle: 0, over: 'g2', left: 13, from: -180 },
+      ],
+      box: { ...createTrain().box, mode: 'none' },
+      drives: { g2: DEFAULT_RPM },
+      nextId: 4,
     }),
   },
   hunting: {

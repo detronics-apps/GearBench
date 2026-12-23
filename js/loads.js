@@ -9,7 +9,7 @@
  * Forces are in newtons on the shaft, x and y as in js/layout.js, z along it.
  */
 
-import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf } from './train.js';
+import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf, bringsBack } from './train.js';
 import { torquesOf } from './stages.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
@@ -50,10 +50,12 @@ export function shaftLoads(model, box, result) {
     }
   }
 
-  for (const node of model.nodes) {
+  // Gears with missing teeth take turns, so two of them never push at the same time. What both of them
+  // push gets the first. The ring that comes back pushes less than the gear in it does, and on the same shaft.
+  for (const node of [...model.nodes.filter((n) => !bringsBack(model, n)), ...model.nodes.filter((n) => n.also).map((n) => ({ ...n, parent: n.also, second: true }))]) {
     const parent = node.parent && nodeById(model, node.parent);
-    if (!parent || node.link === 'tension' || node.link === 'shaft' || node.kind === 'planetary' || parent.kind === 'planetary') continue;
-    const [a, b] = (steps[parent.id] ?? 0) <= (steps[node.id] ?? 0) ? chainEnds(model, node) : chainEnds(model, node).reverse();
+    if (!parent || node.link === 'tension' || (node.link === 'shaft' && !node.second) || node.kind === 'planetary' || parent.kind === 'planetary') continue;
+    const [a, b] = node.second ? [node, parent] : (steps[parent.id] ?? 0) <= (steps[node.id] ?? 0) ? chainEnds(model, node) : chainEnds(model, node).reverse();
     const [driver, follower] = [gearAt(a.id), gearAt(b.id)];
     const torque = Math.abs(body(b.id)?.torque ?? NaN);
     if (!Number.isFinite(torque) || !driver || !follower) continue;
@@ -89,8 +91,8 @@ export function shaftLoads(model, box, result) {
     const fx = tx * tangential + ux * radial * apart;
     const fy = ty * tangential + uy * radial * apart;
     const along = axial * spin * handOf(model, a);
-    push(follower, fx, fy, -along, internal ? (follower.internal ? -1 : 1) : -1);
-    push(driver, -fx, -fy, along, out);
+    if (!node.second || driver.internal) push(follower, fx, fy, -along, internal ? (follower.internal ? -1 : 1) : -1);
+    if (!node.second || !driver.internal) push(driver, -fx, -fy, along, out);
   }
 
   // A rack pushes back at its gear the way a mating gear would, but it has no shaft of its own to push on.
@@ -224,7 +226,9 @@ export function beamOf(shaft, loads, plane = 'worst') {
 
   // Whatever the gears do not pass to each other goes in or out at an end.
   const turns = loads.map((l) => ({ z: l.z, turn: l.turn || 0 }));
-  const { z0, z1 } = shaft.design;
+  // A ring sits on the end of its shaft like a cup, so its teeth push past that end.
+  const z0 = Math.min(shaft.design.z0, ...loads.map((l) => l.z));
+  const z1 = Math.max(shaft.design.z1, ...loads.map((l) => l.z));
   turns.push({ z: ['top', 'both'].includes(shaft.exit) || shaft.shut?.bottom ? z0 : z1, turn: -turns.reduce((s, t) => s + t.turn, 0) });
 
   const left = (list, key) => (z) => list.reduce((s, p) => (p.z < z ? s + p[key] : s), 0);

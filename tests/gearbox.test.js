@@ -133,7 +133,8 @@ test('scaling to fit lands on the size asked for, never over it', () => {
     // Sprockets and pulleys come in the size their chain or belt does.
     if (preset.build().nodes.some((n) => n.chain || n.belt)) continue;
     for (const mode of ['rect', 'wrap']) {
-      const model = { ...preset.build(), box: { mode, clearance: 8, wall: 6, base: mode === 'wrap' ? 12 : null } };
+      // A motor does not scale, so that is a test of its own.
+      const model = { ...preset.build(), shafts: {}, box: { mode, clearance: 8, wall: 6, base: mode === 'wrap' ? 12 : null } };
       for (const fit of [{ length: 100, height: 0, width: 0 }, { length: 100, height: 50, width: 0 }, { length: 0, height: 0, width: 30 }]) {
         const { size } = boxOf(fitTrain({ ...model, fit }));
         const tightest = Math.max(...Object.keys(fit).filter((k) => fit[k]).map((k) => size[k] / fit[k]));
@@ -142,6 +143,15 @@ test('scaling to fit lands on the size asked for, never over it', () => {
     }
   }
   assert.equal(fitScale({ length: 10, height: 10, width: 10 }, { length: 0 }), null);
+});
+
+test('scaling to fit goes round a motor, and leaves the train alone when the motor by itself is too big', () => {
+  const gripper = PRESETS.rack.build();
+  const small = fitTrain({ ...gripper, fit: { length: 70, height: 0, width: 0 } });
+  const { length } = boxOf(small).size;
+  assert.ok(length <= 70 && length > 69, String(length));
+  const never = { ...gripper, fit: { length: 40, height: 0, width: 0 } };
+  assert.equal(fitTrain(never), never);
 });
 
 test('scaling changes no tooth count and no speed', () => {

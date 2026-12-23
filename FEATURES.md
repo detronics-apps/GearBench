@@ -121,6 +121,13 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### Missing teeth            (v2.11.0, 2026-12-23)
+**What it does:** any tooth of a gear can be taken out, and the app works out what the gear next to it then does: go in steps, go there and back, or jam.
+**Why it is there:** "I just wanted you to add the capability of removing teeth so that I can alter those 3 examples." And: "we can have an input from a constant motor spinning in one direction to a gear set that alternates direction going left and right, which we can then connect to a rack gear."
+**How it was decided:** you click the teeth on the gear itself, because that is where you see them. What moves is worked out from the real shape of the teeth: from the moment one can touch the other gear until the moment it cannot. That is longer than the teeth that are left, which nobody guesses right by hand, so the app says which teeth can stay instead of only that it jams. A second gear to push needs its shafts in a triangle, and the app swings them there. For who does not want to think about any of that there is Back and forth, which puts in the gears and picks the teeth.
+**What it says out loud:** it turns round with a knock, and nothing holds the gear for a moment each time. So slow and light only.
+**Show it:** Start from → Half ring → select the ring → Missing teeth. Then Rack gripper, with a motor that never turns back.
+
 ### A motor on the wall            (v2.10.0, 2026-12-23)
 **What it does:** a motor screwed to the outside of the box, with its own shaft in the first gear, and screw holes in the ring of a planetary set.
 **Why it is there:** "adding mounting holes to the gearbox… it can be on like the ring, where we add a flange of like mounting holes that matches the motor." And: "we just start from a motor."

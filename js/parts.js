@@ -12,6 +12,7 @@ import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
 import { BELTS, beltWidthOf } from './pulley.js';
 import { grooveOf } from './gearmath.js';
+import { teethText } from './halves.js';
 import { TOOTH_CUTS } from './train.js';
 import { screwText } from './motor.js';
 
@@ -66,9 +67,12 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
     const gap = grooveOf(geometry, gear.width);
     const groove = gap ? `, ${mm(gap.width)} mm ${gap.shape === 'vee' ? 'V' : 'square'} groove round the middle` : '';
+    // Two halves with holes in them are not the same part if the teeth stand differently to those holes.
+    const skew = geometry.cut && Math.round((geometry.cut.from * 180) / Math.PI);
+    const missing = geometry.cut ? `, only ${geometry.cut.left} of them there${node.gone ? ` (${teethText(geometry.cut.teeth)}, counted anticlockwise)` : ''}${skew && (gear.features.length || (bore && bore.type !== 'plain')) ? ` and turned ${Math.abs(skew)}°` : ''}` : '';
     const shift = geometry.xn ? `, shift ${Number(geometry.xn.toFixed(3))}` : '';
     const angle = geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : '';
-    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
+    add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth${missing}, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 
   for (const { name, parent, place, width } of box.racks) {

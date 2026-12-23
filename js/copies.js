@@ -21,7 +21,7 @@ import { MAX_FEATURES } from './holes.js';
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
 /** What is the same in all of them, besides the teeth that whatever meshes with them has too. */
-const PART = ['z', 'x', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside', 'ringHoles'];
+const PART = ['z', 'x', 'left', 'gone', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside', 'ringHoles'];
 /** What of the shaft decides the hole in the gear. */
 const HOLE = ['d', 'hex'];
 
@@ -123,7 +123,7 @@ const shape = (model, id, angles = false) => JSON.stringify(childrenOf(model, id
   n.same ?? n.id, n.kind, PLACE.map((key) => n[key] ?? null), heldOn(model, n.id), !!n.around, angles ? n.angle : 0, shape(model, n.id, angles),
 ]).sort());
 
-const freshWord = (model) => { for (let k = 1; ; k += 1) if (!model.nodes.some((n) => n.same === `s${k}`)) return `s${k}`; };
+export const freshWord = (model) => { for (let k = 1; ; k += 1) if (!model.nodes.some((n) => n.same === `s${k}`)) return `s${k}`; };
 const turnedTo = (angle) => Math.round((((angle % 360) + 540) % 360 - 180) * 1000) / 1000;
 
 /** The gears set round the same one as this, itself included, or none. */

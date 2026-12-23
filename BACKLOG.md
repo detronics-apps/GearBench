@@ -33,68 +33,22 @@ Racks shipped in 2.8.0 (js/rack.js), holes and solid ends in 2.9.0. What is left
 - **Its own width and material.** Now both are its gear's.
 - **A groove in a double helical rack**, as its gear has.
 - **A place for a switch** at each end, on the box. Solid ends only save it when the motor does not stop.
-- **For a motor that only goes one way**: a crank, or a gear with teeth on part of it
-  between two racks. That comes after hidden teeth, below.
+- **A crank**, as another way to go back and forth with a motor that only turns one way.
 - **Racks in copies.** *Same as* skips them.
 
 ---
 
-## Hiding individual teeth (intermittent / mutilated gears)
+## More for missing teeth
 
-**Where:** Single gear, and carried through to the train.
+Shipped in 2.11.0 (js/halves.js, js/ui/teeth-panel.js). What is left:
 
-Let the user remove a chosen run of teeth, so a 24-tooth gear can have four
-consecutive teeth missing and a plain gap in their place. This is a **Geneva-ish
-/ intermittent drive**: the output turns while the teeth are engaged and stands
-still while the gap passes, which is how indexers, counters and film mechanisms
-work.
-
-What it has to do:
-
-- **Model:** a set of suppressed tooth indices on the gear — `{ hidden: [3,4,5,6] }`
-  — rather than a count, so a gap can be anywhere and there can be more than one.
-- **Profile:** `gearOutline()` already builds one tooth and rotates it `z` times.
-  A hidden tooth is replaced by an arc at the **root** radius spanning that
-  tooth's pitch angle, so the blank is continuous and the outline stays a single
-  closed path. The step-length invariant (pitfall 18) still has to hold across
-  the join.
-- **Simulation:** while a gap is in mesh, the pair is *not* engaged. The honest
-  behaviour is that the driven gear's speed is undefined — it coasts or is held
-  by a detent — so the solver should report the mesh as intermittent rather than
-  pretending the ratio holds. Simplest first version: mark the engagement state
-  per frame from the phase, and say in the readout when the pair is out of mesh.
-- **Warnings:** a gap wide enough that the pair can disengage without a detent
-  will not re-engage cleanly; say so.
-
-**What it is for first: the gripper with a motor that only turns one way.** Asked for on
-2026-12-23: "we can have one gear that spins as the input. From the motor, but then there's
-2 gears, each with only half of their teeth. That changes the direction of the middle gear.
-So the motor gear can rotate constantly."
-
-Two gears that turn opposite ways, joined by a full pair, each with teeth on a little less
-than half of its rim, both on the same middle gear. One pushes it there, the other pushes it
-back. The teeth left on them set the travel, both must have as many, and they may never both
-be in the middle gear at once, so the teeth of the one end a tooth or two before those of
-the other begin. The app has to say that it turns round with a jolt, so slowly only, and that
-nothing holds the middle gear for a moment at each change.
-
-**The goal, in the owner's words (2026-12-23, with three pictures):** "just using missing teeth,
-we can have an input from a constant motor spinning in one direction to a gear set that
-alternates direction going left and right, which we can then connect to a rack gear. [...]
-That we just start from a motor and we end up with a rack gear that moves back and forth."
-So a train like this may not turn its motor round at the ends, as trains with a rack do now.
-The three ways in the pictures, all of which should be possible to build:
-
-1. **A ring and a gear as one part**, each with half of their teeth, on the motor. A full gear
-   between them is pushed one way by the gear and the other way by the ring. Smallest, but the
-   ring has more teeth, so it goes back faster than it came.
-2. **A ring with half of its teeth round two full gears that mesh.** It pushes the one and then
-   the other, and those turn opposite ways. The same speed both ways.
-3. **Two full gears that mesh, each with a half-toothed gear on top**, and one small gear between
-   those two. The same speed both ways. This is the one for the gripper example.
-
-Deliberately not a Geneva mechanism proper (that needs a locking plate and a
-driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
+- **Something that holds it at the gap.** Now it is drawn standing still and the app says that nothing
+  holds it. A round edge on the one and hollows in the other do that in a real one, as in a Geneva drive.
+- **A softer turn round.** A longer first tooth, or a pin and a slot, so that it does not start with a knock.
+- **How hard the knock is**, from the weight of what moves and the speed. Now it only says "slow and light".
+- **One behind the other.** What is turned in steps cannot itself have missing teeth yet, nor go through a planetary set
+  with a rack on it.
+- **A trade with the racks**: a gear with teeth on part of it between two racks on one bar.
 
 ---
 
@@ -151,6 +105,58 @@ opened often. A hole of another size, and room for the nut.
 
 js/gearbox.js holds the box and js/wrap.js its outline, js/solid.js cuts holes already, and
 `spotsOf` in js/holes.js spaces a circle of holes. Bolts and pins go through js/parts.js.
+
+---
+
+## Show in red what runs into what
+
+**In the owner's words (2026-12-23):** "if any gears while rotating interferes with another part,
+it should turn red. [...] I would have liked to see all the gears that interfered with each other
+turn like a subtle red color, or at least get a red line around them [...] So I can still test stuff.
+So the app should not prevent me from testing and designing, but it should indicate to me when
+there's mistakes. And where, so that I know where to start fixing."
+
+What brought it up: a planetary set goes from 7 planets to 8, the planets run into each other, and
+all you get is a line of text under the drawing.
+
+- **Nothing gets blocked.** The train keeps turning and can be changed as before. The red is only
+  a pointer to where to start.
+- **How it looks.** A red line round the part and a light red tint over it, in every picture: face
+  on, from above and in 3D. Not by colour alone: the line is also thicker, and the message
+  names the same parts. Clicking the message picks the part.
+- **What is known already.** `collisionsIn` in js/layout.js has the pairs of gears that overlap,
+  `neighbourClearance` in js/planetary.js the planets, and the messages about shafts, racks, pins and
+  the box carry a `nodeId`. What is missing is one list of *parts* that clash, for the drawings.
+  Each message would name both of its parts, not just one.
+- **While it turns.** Pins and gears with missing teeth only clash at some moments. The first
+  step marks the part all the time. After that it could light up only at the moment itself.
+- In a planetary set the planets are drawn by one part of the code for all of them, so it is
+  the whole lot of planets that turns red, or only the pairs that touch when they are not even.
+
+## Servos as motors, with the servo's own head in the gear
+
+*Asked for on 2026-12-23: "add to backlog is also to add different servos. As motors, of the
+servo head mounting to a gear. As this can also do the back and forth movement that we want
+for rack gear."*
+
+**Where:** Gear train → Motor, beside the NEMA and geared motors (js/motor.js).
+
+A hobby servo turns to an angle and back by itself, usually through half a turn. So a rack
+driven by one needs no missing teeth, and no switch at its ends. What it has to do:
+
+- **Sizes to choose from**: the micro servo (9 g), the standard one, and your own. Off the maker's
+  drawing, as with the other motors. They are held by two ears with screws, and the shaft is
+  not in the middle of the body, which `motorOf` can already say.
+- **How the gear sits on it.** Either on the plastic or metal arm that comes with it (the "horn"):
+  a pocket in the side of the gear in the shape of the arm, with small screws through it. Or
+  straight on its splined shaft. A spline that small does not print well, so the arm comes first.
+  The pocket is new: js/holes.js only knows round holes. The arms differ from make to make, so
+  the sizes have to be yours to change, with a note to measure.
+- **How far it turns**: 180° by default, yours to change. Then the train goes back and forth over that
+  angle, and the travel of a rack follows from it: `shuttle` in js/rack.js, with the angle setting
+  the ends and not the rack. A gear train in between makes the rack go further, or push harder.
+- **What to say**: the force it can give is in its datasheet at a voltage, and it needs something
+  to tell it where to go. A servo that turns all the way round is an ordinary geared motor.
 
 ---
 

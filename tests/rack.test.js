@@ -13,7 +13,7 @@ import { shaftLoads, shaftStatics } from '../js/loads.js';
 import { cutOut } from '../js/wrap.js';
 import { trainEntities } from '../js/dxf.js';
 import { reportOf } from '../js/report.js';
-import { planetaryTrain } from './fixtures.js';
+import { turningGripper, planetaryTrain } from './fixtures.js';
 
 const near = (a, b, off = 1e-6, why = '') => assert.ok(Math.abs(a - b) < off, `${why} ${a} is not ${b}`);
 const inside = (p, loop) => loop.reduce((o, a, i) => { const b = loop[(i + 1) % loop.length]; return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y) ? !o : o; }, false);
@@ -73,7 +73,7 @@ test('the teeth of a rack and its gear never run into each other, wherever they 
     helical: withRack(setGroup(createTrain(), 'g1', { helix: 'helical', betaDeg: 25 }), 'g2', { angle: 90 }),
     play: withRack({ ...createTrain(), defaults: { ...createTrain().defaults, backlash: 0.2 } }, 'g1', { angle: 200 }),
     planetary: withRack(addGear(planetaryTrain(), 'p1', 'shaft', { z: 25 }).model, 'g2', { angle: 100 }),
-    example: PRESETS.rack.build(),
+    example: turningGripper(),
   };
   for (const [name, model] of Object.entries(trains)) {
     const { layout, result } = workOut(model);
@@ -147,7 +147,7 @@ test('a rack from a file is checked, and comes back as it was', () => {
 });
 
 test('the push on a rack and the push on its gear are the same, and the shaft holds it', () => {
-  const model = PRESETS.rack.build();
+  const model = turningGripper();
   const { result, box } = workOut(model);
   const forces = rackForces(model, result);
   // Two racks on one gear share what it has.
@@ -251,7 +251,7 @@ test('what is in the way of a rack is named', () => {
 });
 
 test('it is on the parts list, in the DXF and in the report, and it scales with the rest', () => {
-  const model = PRESETS.rack.build();
+  const model = turningGripper();
   // Holes for screws stay as big as the screws are, so this is about a rack without them.
   model.racks = model.racks.map(({ solid, holes, ...rack }) => rack);
   const work = workOut(model);

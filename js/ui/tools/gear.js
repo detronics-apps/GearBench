@@ -22,6 +22,8 @@ import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts, shaftOf } from '../../gearbox.js';
 import { sideProblems } from '../../holes.js';
 import { holesSection, sideChoices, putOn } from '../holes-panel.js';
+import { teethFields, teethButtons } from '../teeth-panel.js';
+import { canMiss } from '../../halves.js';
 import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength.js';
 import { renderSingleGear } from '../gear-svg.js';
 import { explainStack } from '../explain.js';
@@ -83,7 +85,7 @@ export function render(ctx) {
     boreProfile: borePoints, features, small: room.small,
     showGrid: state.view.showGrid && !room.small,
     width: Math.min(520, room.width, room.height),
-    caption: room.canvas || room.small ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
+    caption: room.canvas || room.small ? '' : `${node ? `${node.name || node.id} · ` : ''}${g.internal ? 'ring gear' : `${TOOTH_CUTS[g.helix].label.toLowerCase()} teeth`} · module ${fmtNum(g.m, 4)} · ${g.z} teeth${geometry.cut ? `, ${geometry.cut.left} of them there` : ''} · ${fmtNum(g.alphaDeg, 4)}° pressure angle${g.x ? ` · shift ${fmtNum(g.x, 3)}` : ''}`,
   });
 
   const flat = layoutTrain(solo);
@@ -286,6 +288,14 @@ export function render(ctx) {
       el('p', { class: 'muted', text: `It turns freely on its shaft, so it has a plain round hole of ${fmtNum(g.bore, 3)} mm for a brass bush.` }),
       buttonRow([button('Fix it to its shaft', () => update((draft) => { draft.train = updateNode(draft.train, node.id, { loose: undefined }); }), { small: true, key: 'bore-fix' })]),
     ], { key: 'bore', group: 'gear' }) : boreSection(g, bore, geometry, patch, !!node, node && shaftOf(box.shafts, node.id)?.motor),
+    atLeast('advanced') || geometry.cut ? section('Missing teeth', !node || canMiss(state.train, node) ? [
+      ...teethFields(geometry, (gone) => patch({ gone })),
+      node && geometry.betaDeg ? el('p', { class: 'field__hint', text: 'In a train only straight teeth can be left out: a slanted one never lets go all at once.' }) : null,
+      buttonRow(teethButtons(g.z, !!geometry.cut, (gone) => patch({ gone }))),
+    ] : [el('p', { class: 'muted', text: 'This one needs all of its teeth: a rack hangs on them.' })], {
+      key: 'missing', group: 'gear',
+      info: 'With teeth missing a gear lets go of the other one for a part of every turn, which then stands still.',
+    }) : null,
     side ? holesSection(side, {
       group: 'gear', name: node?.name || 'this gear', geometry, width: g.width, bore: g.bore > 0 ? boreSpec : null, material: g.material,
       materialFor: (other) => materialIdOf(state.train, other.node), onChange: putSides,

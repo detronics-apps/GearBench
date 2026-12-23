@@ -10,7 +10,7 @@
  */
 
 import { gcd } from './format.js';
-import { nodeById, stepsFromInput } from './train.js';
+import { nodeById, stepsFromInput, missesTeeth } from './train.js';
 
 const TAU = Math.PI * 2;
 
@@ -36,8 +36,9 @@ export function toothHits(z1, z2, turns) {
 export function partnersOf(model, id) {
   const node = nodeById(model, id);
   const meshes = (n) => n.link === 'mesh' || n.link === 'internal';
-  if (node?.kind !== 'gear') return [];
-  return model.nodes.filter((n) => n.kind === 'gear' && ((n.parent === id && meshes(n)) || (node.parent === n.id && meshes(node))))
+  // Teeth that are not there meet nothing.
+  if (node?.kind !== 'gear' || missesTeeth(node)) return [];
+  return model.nodes.filter((n) => n.kind === 'gear' && !missesTeeth(n) && ((n.parent === id && meshes(n)) || (node.parent === n.id && meshes(node))))
     .map((n) => ({ id: n.id, z: n.z, ring: (n.parent === id ? n : node).link === 'internal' ? (n.parent === id ? n.id : id) : null }));
 }
 
@@ -58,7 +59,7 @@ export function followMark(model, layout, phases, speeds, id, was = null) {
   const z = nodeById(model, id).z;
   const of = [id, z, ...pairs.flatMap((p) => [p.id, p.z])].join();
   const wear = was?.of === of ? was : { of, id, hits: Object.fromEntries(pairs.map((p) => [p.id, new Array(p.z).fill(0)])), last: {} };
-  const way = Math.sign(speeds?.[id] ?? 0) * (phases.way ?? 1);
+  const way = Math.sign(speeds?.[id] ?? 0) * (phases.ways?.[id] ?? phases.way ?? 1);
   const steps = stepsFromInput(model);
   const here = layout.positions[id];
   if (!way) return wear;

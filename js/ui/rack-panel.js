@@ -11,6 +11,7 @@ import { SCREWS } from '../mount.js';
 import { workOut } from '../bench.js';
 import { fmtNum } from '../format.js';
 import { note } from './moments.js';
+import { rackSwings } from './swing-panel.js';
 
 const mm = (value) => fmtNum(Math.round(value * 100) / 100, 5);
 const turnsOf = (n) => `${fmtNum(n, 3)} ${Math.abs(n - 1) < 0.005 ? 'turn' : 'turns'}`;
@@ -41,7 +42,11 @@ export function rackSection(model, rack, result, force, update) {
   const own = stroke?.racks.find((r) => r.id === id);
   const { holes } = place;
   const drill = (values) => set({ holes: { d: 4, count: 2, at: 'all', ...rack.holes, ...values } });
+  // Missing teeth bring this one back, so they say how far it goes.
+  const swings = rackSwings(model, rack);
   const facts = [
+    swings && ['Travel', `${mm(place.travel)} mm`],
+    swings && ['Teeth', `${place.teeth}, of which ${place.spare} at each end are spare`],
     ['Length', `${mm(place.length)} mm`],
     ['Room it needs, end to end', `${mm(place.reach * 2)} mm`],
     [`For every turn of ${nameOf(model, parent)}`, `${mm(place.perTurn)} mm`],
@@ -61,12 +66,13 @@ export function rackSection(model, rack, result, force, update) {
       el('div', { class: 'field__label', text: 'Name' }),
       el('input', { class: 'input', type: 'text', value: rack.name, style: { fontFamily: 'var(--font)' }, on: { change: (event) => set({ name: event.target.value.slice(0, 28) || id }) } }),
     ]),
-    numberField('Travel', Math.round(place.travel * 100) / 100, (travel) => set({ travel }), {
+    swings && el('p', { class: 'field__hint', text: 'How far it goes follows from the teeth that are left on the gears that push it. Change that under Back and forth.' }),
+    !swings && numberField('Travel', Math.round(place.travel * 100) / 100, (travel) => set({ travel }), {
       min: TRAVEL[0], max: TRAVEL[1], step: 5, unit: 'mm', key: 'rack-travel',
       info: 'How far it goes from one end to the other. It may take many turns of the gear. Choose this and the number of teeth follows.',
       hint: own && own.moves < own.travel * 0.999 ? `It gets ${mm(own.moves)} mm, because ${stroke.racks.find((r) => r.id === stroke.limit).name} is at its end first and everything turns round together.` : null,
     }),
-    numberField('Teeth', place.teeth, (teeth) => set({ teeth }), {
+    !swings && numberField('Teeth', place.teeth, (teeth) => set({ teeth }), {
       min: RACK_TEETH[0], max: RACK_TEETH[1], step: 1, integer: true, key: 'rack-teeth',
       hint: `${place.spare} of them at each end are spare, so it cannot run off.`,
       info: 'Choose this instead and the travel follows. The teeth are as big as those of its gear, or they would not fit.',
@@ -125,7 +131,8 @@ export function rackPanels(model, box, result, picked) {
     title: 'From round to straight',
     plain: [
       'Make a gear bigger and bigger and its rim gets flatter and flatter. A rack is where that ends: a gear so big that its rim is a straight line. So it does not turn, it slides, just as far as the rim of its gear moves.',
-      'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. That is why this whole train goes back and forth, and why a real one needs a motor that can turn both ways and something that says when, such as a switch at each end.',
+      stroke ? 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. That is why this whole train goes back and forth, and why a real one needs a motor that can turn both ways and something that says when, such as a switch at each end.'
+        : 'But a straight line has an end. Before the last tooth is reached the gear has to stop and turn back. Here gears with missing teeth see to that, so the motor can just keep turning one way.',
     ],
     formula: 'travel for one turn = π · m · z\n\n  m  module, mm\n  z  teeth on the gear, not on the rack',
     worked: [

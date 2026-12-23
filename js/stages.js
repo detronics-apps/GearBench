@@ -22,6 +22,7 @@ import { PIN_PLAY } from './holes.js';
 import { screwOf, rimOf } from './mount.js';
 import { motorOf } from './motor.js';
 import { rimRadius } from './involute.js';
+import { swungBy, wayOf } from './halves.js';
 
 export const MEMBERS = ['sun', 'carrier', 'ring'];
 
@@ -164,7 +165,11 @@ export function throughOf(model, set) {
 
 /** The shaft whose numbers to show. Of a whole set that is the one the drive leaves by. */
 export function outputBody(model, result, id = null) {
-  const body = outputOf(result, id);
+  let body = outputOf(result, id);
+  // With missing teeth that bring something back, that something is what it is all for, and not a gear that helps to do it.
+  const way = id ? null : wayOf(model);
+  const own = body?.id.split('.')[0];
+  if (way && (own === way.second || !swungBy(model).has(own))) body = result.bodies.find((b) => b.id === way.middle) ?? body;
   if (!body?.member || body.id === id) return body;
   return result.bodies.find((b) => b.id !== result.referenceId && b.id === `${body.nodeId}.${throughOf(model, nodeById(model, body.nodeId)).to}`) ?? body;
 }

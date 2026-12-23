@@ -14,6 +14,7 @@ import { upkeepOf } from './upkeep.js';
 import { partsList } from './parts.js';
 import { partName } from './stages.js';
 import { rackProblems } from './rack.js';
+import { halvesProblems } from './halves.js';
 import { fmtNum } from './format.js';
 
 export function workOut(model) {
@@ -31,7 +32,7 @@ export function workOut(model) {
     text: `${partName(model, clash.a)} and ${partName(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. ${[clash.a, clash.b].some((id) => nodeById(model, id).link === 'tension') ? 'Slide the tensioner along, or make it smaller.' : 'Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.'}`,
   }));
   const problems = [
-    ...result.problems, ...clashes, ...box.problems, ...rackProblems(model, layout, box, result), ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts),
+    ...result.problems, ...clashes, ...box.problems, ...rackProblems(model, layout, box, result), ...halvesProblems(model, layout, result), ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts),
     ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box),
   ];
   return { model, layout, result, box, strength, chains, belts, upkeep, parts, problems };
@@ -52,6 +53,6 @@ function fitProblems(model, box) {
   return Object.keys(names).filter((key) => model.fit?.[key] > 0 && box.size[key] > model.fit[key] * 1.0001).map((key) => ({
     level: 'warn',
     text: `The gearbox is ${mm(box.size[key])} mm ${names[key]} and you asked for ${mm(model.fit[key])}. ${model.nodes.some(isWheel)
-      ? 'Chains and belts come in fixed sizes, so their wheels do not scale: use a smaller size or fewer teeth, or move the shafts closer.' : 'Press “Scale to fit” under Gearbox.'}`,
+      ? 'Chains and belts come in fixed sizes, so their wheels do not scale: use a smaller size or fewer teeth, or move the shafts closer.' : `Press “Scale to fit” under Gearbox.${box.shafts.some((s) => s.motor) ? ' The motor stays as big as it is, so if that does nothing, use a smaller one.' : ''}`}`,
   }));
 }

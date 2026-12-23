@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.11.0
+
+**Take teeth out of a gear.** Any of them: click one away on the gear, drag over more, or write
+their numbers. *Missing teeth*, at Advanced, and the same on the Single gear page. The gear it
+drives then goes in steps, and stands still at the gap. The drawings, 3D, the DXF and STL files,
+the parts list and the report all leave the same teeth out.
+
+**A motor that turns one way, and something that goes back and forth.** Two gears with missing
+teeth can take turns: one pushes, and the other pushes back. A gear with teeth missing can turn a
+second gear as well, under *Also turns*, and the app swings the gears round until they touch. It
+works out from the shape of the teeth when each of them comes in and lets go. If they would jam
+it says which teeth can stay, and if the racks would creep it says which gear has one too many.
+
+**Or let the app do it.** *Back and forth*, under Add, puts the gears in and picks their teeth, in
+one of three ways: two half gears, a half ring round two gears, or a ring and a gear in one part.
+Set how far it should go, and take it all out again with one button.
+
+**Two new examples**, *Half ring* and *Ring and gear*, without a box or a motor. And *Rack gripper*
+has two half gears and a NEMA 17 now, so its motor never has to turn round.
+
+**Racks that are moved like this** are exactly as long as they are moved, and nothing in the
+train turns back at the ends any more.
+
+**Fixed:** *Scale to fit* could end up a little too big with a motor, screws or feet, and now keeps
+their real sizes in mind.
+
 ## 2.10.0
 
 **A motor on the wall.** Choose one under *Motor*, at Advanced: NEMA 14, 17 or 23, a small geared

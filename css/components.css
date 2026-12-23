@@ -559,6 +559,15 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
 .section__lock[aria-pressed="true"] { opacity: 1; color: var(--accent-strong); }
 .section__title::after { margin-left: 0; }
 
+/* One gear with every tooth a button. */
+.teeth-dial { display: block; width: 100%; max-width: 320px; margin: 0 auto; touch-action: none; user-select: none; cursor: pointer; }
+.teeth-dial__whole { fill: none; stroke: var(--border-strong); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.teeth-dial__gear { fill: var(--accent-soft); stroke: var(--accent-strong); fill-rule: evenodd; vector-effect: non-scaling-stroke; }
+.teeth-dial text { fill: var(--text-dim); font-family: var(--font); pointer-events: none; }
+.teeth-dial__tooth { fill: transparent; }
+.teeth-dial__tooth.is-gone { fill: color-mix(in srgb, var(--danger) 16%, transparent); }
+@media (hover: hover) { .teeth-dial__tooth:hover { fill: color-mix(in srgb, var(--accent) 30%, transparent); } }
+
 /* Derived dimensions: what the typed numbers actually produced. */
 .dims {
   display: grid;

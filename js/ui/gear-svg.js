@@ -37,9 +37,12 @@ import { racksOn, rackOutline } from '../rack.js';
 
 const cache = new Map();
 
+/** Which way something goes at the moment: 1, -1, or 0 while it waits for the next tooth. */
+const wayAt = (phases, body) => phases.ways?.[String(body ?? '').split('.')[0]] ?? phases.way ?? 1;
+
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -649,11 +652,12 @@ export function buildTrainScene(model, layout, result, {
       );
 
       const rpm = solved?.speeds?.[part.bodyId];
-      const spinning = Number.isFinite(rpm) && Math.abs(rpm) > 1e-9;
+      const way = wayAt(phases, part.bodyId);
+      const spinning = Number.isFinite(rpm) && Math.abs(rpm) > 1e-9 && way !== 0;
       part.arrow.setAttribute('opacity', spinning ? '0.9' : '0.2');
       // The arrow is drawn anticlockwise, which is what a positive speed does.
       // Mirroring it in x gives the clockwise one.
-      part.arrow.setAttribute('transform', spinning && turnsClockwise(rpm * (phases.way ?? 1)) ? 'scale(-1 1)' : 'scale(1 1)');
+      part.arrow.setAttribute('transform', spinning && turnsClockwise(rpm * way) ? 'scale(-1 1)' : 'scale(1 1)');
       if (part.speedText) {
         part.speedText.textContent = Number.isFinite(rpm) ? `${fmtNum(rpm, 4)} rpm` : '— rpm';
       }
@@ -701,7 +705,7 @@ function rackGroup(place, { px, py, scale, selected, fill, small, label, rpm }) 
     const at = (n) => `translate(${px(place.x + along.x * s + dir.x * n).toFixed(2)} ${py(place.y + along.y * s + dir.y * n).toFixed(2)})`;
     body.setAttribute('transform', `${at(0)} scale(${scale.toFixed(5)}) rotate(${screenRotationDeg(turn).toFixed(3)})`);
     // It goes along the way its gear turns, so an arrow drawn that way turns round with it.
-    const way = Math.sign(rpm || 0) * (phases.way ?? 1);
+    const way = Math.sign(rpm || 0) * wayAt(phases, place.parent);
     arrow.setAttribute('transform', `${at(middle)} rotate(${screenRotationDeg(turn).toFixed(1)}) scale(${way < 0 ? -1 : 1} 1)`);
     arrow.setAttribute('opacity', way ? '0.9' : '0.2');
     if (text) text.setAttribute('transform', `${at(outside)} translate(0 ${dir.y > 0.5 ? 0 : dir.y < -0.5 ? 9 : 4})`);

@@ -43,9 +43,9 @@ export const defaultLayout = ({ coarse = false, minSide = Infinity } = {}) =>
  * nobody thought about is Advanced, so Simple cannot slowly become everything.
  */
 export const SIMPLE = {
-  // 'mark' and 'motor' are only there at Simple while there is one, so it can be taken off again.
-  train: ['presets', 'gears', 'chain', 'mark', 'selected', 'rack', 'shaft', 'motor', 'add', 'box', 'export'],
-  gear: ['which', 'gear', 'make', 'bore', 'export'],
+  // 'mark', 'teeth', 'swing' and 'motor' are only there at Simple while there is one, so it can be taken off again.
+  train: ['presets', 'gears', 'chain', 'mark', 'selected', 'teeth', 'swing', 'rack', 'shaft', 'motor', 'add', 'box', 'export'],
+  gear: ['which', 'gear', 'make', 'bore', 'missing', 'export'],
   shaft: ['which', 'on', 'shaft', 'export'],
   planetary: ['teeth', 'members', 'export'],
   ratio: ['target', 'candidates', 'use'],
@@ -70,6 +70,8 @@ export const CONNECTS = {
   'train:chain': 'The two wheels the chain is on set the ratio. Every other wheel still goes on the parts list, and the chain gets a line of its own in the upkeep plan.',
   'train:belt': 'The pitch of the belt sets how big its pulleys are, and its width how wide, so the box and the shafts follow. The belt gets a line of its own on the parts list.',
   'train:selected': 'The teeth set the diameter, the diameter sets where the next shaft goes, and that sets the size of the box. Gears that touch share a module and a tooth cut. A gear that is the same as others takes those along.',
+  'train:teeth': 'Which teeth there are decides how far the next gear goes, and when it stands still. That sets the travel of any rack behind it. The drawing, the files for cutting and printing and the parts list all leave the same teeth out.',
+  'train:swing': 'The teeth that are left decide how far it goes, and that sets the travel of any rack behind it. The speed decides how hard it knocks as it turns round. Everything behind it bends its teeth both ways, so those may carry less.',
   'train:rack': 'Its teeth, width and material are those of the gear that moves it. The push goes into the shaft of that gear, and the ends go out through the walls. Because the train turns back, every tooth in it may carry less.',
   'train:mark': 'Only the picture: nothing in the design or the files changes. Which teeth meet follows from the two tooth counts and from nothing else, not the module, the speed or the angle.',
   'train:holes': 'They are cut into this gear alone, except the holes that lock it to the gear beside it, which both get. Pins take up room beside the gear: the box, the shafts and the gears next to it are checked against them as they go round.',
@@ -89,6 +91,7 @@ export const CONNECTS = {
   'gear:gear': 'A gear from the train takes the gears it touches along when its module changes, and the shafts move apart to suit.',
   'gear:make': 'Width and material set what the gear can carry. In a train the width also sets how long its shaft is.',
   'gear:bore': 'The hole is the shaft. In a train, changing it here changes the shaft, its bearings and the hole in every other gear on it.',
+  'gear:missing': 'The drawing, the DXF and the STL leave the same teeth out. In a train, the gear next to it stands still while there are none, and that is worked out on the Gear train tab.',
   'gear:holes': 'A bigger shaft hole or fewer teeth leaves less flat to put them on. In a train, locking it to the next gear makes the same holes in both.',
   'gear:export': 'The file has the hole, the slot and the play in it. The other gears of a train are under Export on the Gear train tab.',
   'shaft:on': 'These are the gears of the train itself. A wider gear makes this shaft longer, and the box with it.',

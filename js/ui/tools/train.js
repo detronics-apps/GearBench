@@ -26,13 +26,16 @@ import { partById, partName, stagesOf, addStage, sendOut, canFlip, outputBody } 
 import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
 import { huntingPanel } from '../wear-map.js';
 import { addRackTo, takeRackOff, rackSection, rackStats, rackPanels } from '../rack-panel.js';
+import { swingSection, swingStats, swingPanels, swingHeadline, inWay, takeWayOut, canSwing, putWay } from '../swing-panel.js';
+import { canMiss, movesOf, moveOn } from '../../halves.js';
+import { teethSection } from '../teeth-panel.js';
 import { motorSection, motorShafts, setMotor, addMotor, ringHoleFields } from '../motor-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
 import { explainStack } from '../explain.js';
 import {
   LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
-  nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
+  nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain, missesTeeth,
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, setMember, reparentOptions, setGroup, updateShaft, scaleTrain,
   widthOf, materialIdOf, handOf, isWheel, canSprocket, shiftChain, setChain, setBelt, beltStopper,
@@ -140,6 +143,8 @@ export function render(ctx) {
 
   const output = outputBody(model, result, selectedId && partById(model, state.selectedId)?.of ? state.selectedId : selectedId);
   const reference = result.bodies.find((b) => b.id === result.referenceId);
+  // Behind a gear with missing teeth that is the speed while it moves.
+  const goes = output && moveOn(movesOf(model, layout, result.speeds).filter((m) => m.goes && !m.error), output.id);
 
   readout.append(...[
     statInput('Input', model.drives?.[result.referenceId] ?? reference?.rpm ?? 0, (rpm) => update((draft) => {
@@ -151,14 +156,15 @@ export function render(ctx) {
       info: 'The speed the train is driven at. Every other speed follows from it. Negative runs it backwards.',
     }),
     stat('Output', output && Number.isFinite(output.rpm) ? `${fmtNum(output.rpm, 4)}` : '—', {
-      note: output ? `${output.label} · rpm · ${fmtDirection(output.rpm)}` : '—',
+      note: !output ? '—' : goes ? `${output.label} · rpm while it moves · ${goes.swings ? 'there and back' : 'in steps'}` : `${output.label} · rpm · ${fmtDirection(output.rpm)}`,
     }),
     stat('Overall ratio', output?.ratio ? fmtRatio(output.ratio) : '—', {
       accent: true,
-      note: output?.reverses ? 'output turns the other way' : 'output turns the same way',
+      note: goes ? 'while it moves' : output?.reverses ? 'output turns the other way' : 'output turns the same way',
       info: 'Input speed divided by output speed. Above 1 is a reduction: slower, and stronger by the same factor.',
     }),
     ...rackStats(model, result),
+    ...swingStats(model, layout, result),
     stat('Output torque', output?.torque ? `${fmtNum(Math.abs(output.torque), 4)}` : '—', {
       level: 'advanced',
       note: `N·m from ${fmtNum(model.inputTorque, 3)} N·m in`,
@@ -195,6 +201,8 @@ export function render(ctx) {
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
     selected ? selectedSection(model, selected, layout, shaft, result, box, update) : null,
+    selected ? teethSection(model, selected, layout, result, update) : null,
+    swingSection(model, layout, result, update),
     rack ? rackSection(model, rack, result, rackForces(model, result)[rack.id], update) : null,
     side ? holesSection(side, {
       group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: side.width,
@@ -218,7 +226,7 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack([...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
+  explainHost.append(...explainStack([...swingPanels(model, layout, result), ...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
 
   const shift = selected ? shiftTo(model, selectedId) : null;
   const stroke = strokeOf(model, result.speeds);
@@ -237,7 +245,7 @@ export function render(ctx) {
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
     touch: {
-      headline: stroke ? `${fmtNum(reference?.rpm ?? 0, 3)} rpm → ${mm0(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s` : output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
+      headline: swingHeadline(model, layout, result, reference?.rpm ?? 0) ?? (stroke ? `${fmtNum(reference?.rpm ?? 0, 3)} rpm → ${mm0(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s` : output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet'),
       anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(boxPicked ? '[data-box]' : `[data-node="${CSS.escape(selectedId || rack?.id || '')}"], [data-shaft="${CSS.escape(shaft?.id || rack?.id || '')}"]`),
       camera: shown.big.camera,
       actions: boxPicked ? [
@@ -251,6 +259,8 @@ export function render(ctx) {
         { label: nameOf(model, rack.parent), run: () => pick(rack.parent) },
       ] : selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
+        missesTeeth(selected) ? { label: 'Missing teeth', sheet: 'teeth' } : null,
+        inWay(model, selectedId) && !missesTeeth(selected) ? { label: 'Back and forth', sheet: 'swing' } : null,
         shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
         shaft?.motor ? { label: 'Motor', sheet: 'motor' } : { label: 'Shaft', sheet: 'shaft' },
         // Whichever of the two you are looking at is the one to take away and work on.
@@ -278,12 +288,14 @@ export function render(ctx) {
         .concat(marked ? [{ label: 'Take the mark off', note: 'The painted tooth, and every tooth it has met.', run: () => markTooth(update, null) }]
           : atLeast('advanced') && partnersOf(model, aboutId).length ? [{ label: 'Mark a tooth', note: 'Paints one tooth red, and colours every tooth it meets on the other gear.', run: () => markTooth(update, aboutId) }] : [])
         .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. A pin makes a handle. Pins through it and the gear beside it lock the two together.', run: () => ctx.openSheet?.('holes') }] : [])
+        .concat(selected && aboutId === selectedId && atLeast('advanced') && canMiss(model, selected) && !missesTeeth(selected) && !gearSpec(model, selected).betaDeg ? [{ label: 'Take teeth out', note: 'With teeth missing it lets go of the other gear for a while. You choose which ones.', run: () => ctx.openSheet?.('teeth') }] : [])
+        .concat(atLeast('advanced') && canSwing(model) ? [{ label: 'Back and forth', note: 'Two gears with missing teeth in front of it, so that it goes there and back while the motor only turns one way.', run: () => { putWay(update, 'pair'); ctx.openSheet?.('swing'); } }] : [])
         .concat(selected && aboutId === selectedId && shaft?.gearIds.length > 1 && canTurnFree(model, selected) && atLeast('advanced') ? [isLoose(model, selected)
           ? { label: 'Fix it to its shaft', note: 'It turns freely now. Fixed, it turns with the shaft and everything else that is fixed to it.', run: () => update((draft) => { draft.train = updateNode(draft.train, selectedId, { loose: undefined }); }) }
           : { label: 'Let it turn freely', note: 'On a brass bush, so the shaft holds it up but does not turn it.', run: () => update((draft) => { draft.train = updateNode(draft.train, selectedId, { loose: true }); }) }] : []),
       remove: boxPicked && !box.open ? {
         label: 'Take the box away', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'none' } }; draft.selectedId = null; }),
-      } : rack ? { label: `Remove ${rack.name}`, run: () => takeRackOff(update, rack) } : selected?.parent ? {
+      } : rack ? { label: `Remove ${rack.name}`, run: () => takeRackOff(update, rack) } : selected && inWay(model, selectedId) ? { label: 'Take “Back and forth” out', run: () => removeGear(update, selectedId) } : selected?.parent ? {
         label: `Remove ${nameOf(model, selectedId)}${childrenOf(model, selectedId).length ? ' and what hangs on it' : ''}`,
         run: () => removeGear(update, selectedId),
       } : null,
@@ -378,6 +390,7 @@ function addTo(update, parentId, link) {
 
 function removeGear(update, id) {
   update((draft) => {
+    if (inWay(draft.train, id)) { takeWayOut(draft); return; }
     const parent = nodeById(draft.train, id)?.parent;
     draft.train = removeNode(draft.train, id);
     if (!nodeById(draft.train, draft.gearOf)) draft.gearOf = null;
@@ -1113,7 +1126,8 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
       info: 'A locked gear stays where it is, and so does everything on its shaft. Lock one, move the next one round it with the handle, lock that, and work your way along.',
     }));
   }
-  if (parent && more && node.link !== 'tension') {
+  // How the gears hang together that make it go back and forth is settled: it only works like that.
+  if (parent && more && node.link !== 'tension' && !inWay(model, node.id)) {
     const options = reparentOptions(model, node.id);
     if (options.length) {
       fields.push(selectField('Hangs off', options.map((other) => ({
@@ -1181,7 +1195,7 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
 
   if (node.parent) {
     fields.push(buttonRow([
-      button('Remove this gear and anything on it', () => removeGear(update, node.id), { danger: true, small: true }),
+      button(inWay(model, node.id) ? 'Take “Back and forth” out' : 'Remove this gear and anything on it', () => removeGear(update, node.id), { danger: true, small: true }),
     ]));
   }
 
