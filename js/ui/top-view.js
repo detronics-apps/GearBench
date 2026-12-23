@@ -24,6 +24,7 @@ const MARK = 24;          // how far a shaft is drawn sticking out, px
 const EDGE = 14;
 
 const nutsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === 'nut');
+const motorsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === 'motor');
 
 export function buildTopView(model, layout, box, {
   selectedShaft = null, selectedRack = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
@@ -41,12 +42,13 @@ export function buildTopView(model, layout, box, {
   // Loose pins between two gears are only seen where they cross the gap.
   for (const p of box.dowels.filter((d) => d.length)) pins.push({ gear: box.gears.find((g) => g.id === p.owner), f: p, look: 'var(--accent)', ...p.at });
   // And so may a handle that stands out of the end of it all.
-  const proud = Math.max(0, ...box.shafts.flatMap(nutsOn).map((p) => p.z1 - p.z0), ...pins.flatMap((p) => [box.outer.z0 - p.z0, p.z1 - box.outer.z1]));
-  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, proud ? (height - EDGE * 2) / (box.size.width + proud * 2) : Infinity, 9);
-  const STUB = Math.max(MARK, proud * scale);
+  const bits = [...box.shafts.flatMap((s) => [...nutsOn(s), ...motorsOn(s)]), ...pins];
+  const proud = { top: Math.max(0, ...bits.map((p) => box.outer.z0 - p.z0)), bottom: Math.max(0, ...bits.map((p) => p.z1 - box.outer.z1)) };
+  const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, (height - EDGE * 2) / (box.size.width + proud.top + proud.bottom), 9);
+  const STUB = Math.max(MARK, proud.top * scale);
   const W = (x1 - x0) * scale + EDGE * 2;
   const bar = small ? 0 : 26;
-  const H = box.size.width * scale + (STUB + EDGE) * 2 + bar;
+  const H = box.size.width * scale + STUB + Math.max(MARK, proud.bottom * scale) + EDGE * 2 + bar;
   const px = (x) => EDGE + (x - x0) * scale;
   const pz = (z) => EDGE + STUB + (z - box.outer.z0) * scale;
 
@@ -150,15 +152,24 @@ export function buildTopView(model, layout, box, {
     const out = (side) => shaft.exit === side || shaft.exit === 'both';
     const half = Math.max(1.5, (shaft.design.body * scale) / 2);
     const x = px(shaft.x);
-    const y0 = shaft.still ? pz(shaft.design.z0) : pz(shaft.z0) - (out('top') ? MARK : 0);
-    const y1 = shaft.still ? pz(shaft.design.z1) : pz(shaft.z1) + (out('bottom') ? MARK : 0);
+    const asMade = shaft.still || shaft.motor;
+    const y0 = asMade ? pz(shaft.design.z0) : pz(shaft.z0) - (out('top') ? MARK : 0);
+    const y1 = asMade ? pz(shaft.design.z1) : pz(shaft.z1) + (out('bottom') ? MARK : 0);
 
     holder.appendChild(svg('rect', {
       x: x - half, y: y0, width: half * 2, height: Math.max(1, y1 - y0), rx: Math.min(2, half),
       fill: selected ? 'var(--accent-soft)' : 'var(--panel-2)',
       stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': selected ? 1.6 : 1,
     }));
-    if (!shaft.still) for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
+    if (!asMade) for (const b of shaft.bearings) holder.append(...bearingMarks(shaft, b, px, pz));
+    for (const part of motorsOn(shaft)) {
+      const [left, right] = [Math.min, Math.max].map((most) => px(shaft.x + most(...shaft.motor.face.map((p) => p.x))));
+      const [y, tall] = [pz(part.z0), (part.z1 - part.z0) * scale];
+      holder.appendChild(svg('rect', { x: left.toFixed(1), y: y.toFixed(1), width: (right - left).toFixed(1), height: tall.toFixed(1), rx: 2, fill: 'var(--border-strong)', stroke: selected ? 'var(--accent-strong)' : 'var(--text-dim)', 'stroke-width': selected ? 1.6 : 1 }));
+      if (!small && showLabels && tall > 16) names.push(svg('text', {
+        x: (left + right) / 2, y: y + tall / 2 + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': '600', fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
+      }, shaft.motor.type === 'own' ? 'Motor' : shaft.motor.label));
+    }
     for (const part of nutsOn(shaft)) {
       const [from, way] = part.side === 'top' ? [part.z1, -1] : [part.z0, 1];
       for (const shape of nutOutline(part.nut)) {
@@ -181,7 +192,7 @@ export function buildTopView(model, layout, box, {
       going.push({ ...pin, rects });
     }
 
-    for (const side of ['top', 'bottom']) if (out(side) && !bare) holder.append(...exitMark(shaft, side, x, side === 'top' ? y0 : y1, half));
+    for (const side of ['top', 'bottom']) if (out(side) && !bare && !shaft.motor) holder.append(...exitMark(shaft, side, x, side === 'top' ? y0 : y1, half));
     root.appendChild(holder);
   }
 

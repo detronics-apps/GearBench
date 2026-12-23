@@ -22,7 +22,7 @@ export const SCREWS = Object.freeze([
   { d: 5, hole: 5.5, tap: 4.2, head: 8.5, washer: 10 }, { d: 6, hole: 6.6, tap: 5, head: 10, washer: 12 },
   { d: 8, hole: 9, tap: 6.8, head: 13, washer: 16 }, { d: 10, hole: 11, tap: 8.5, head: 16, washer: 20 },
 ]);
-const LENGTHS = [4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120];
+export const LENGTHS = [4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100, 110, 120];
 export const screwOf = (d) => SCREWS.reduce((best, s) => (Math.abs(s.d - d) < Math.abs(best.d - d) ? s : best));
 /** A size that looks right for a box this big. */
 export const suggestScrew = (size, least = 3) => screwOf(Math.max(least, Math.min(10, Math.max(size.length, size.height) / 50))).d;
@@ -31,6 +31,8 @@ export const MOST_SCREWS = 40;
 export const MOST_FEET = 8;
 /** What has to be left of the wall on either side of a screw. */
 export const rimOf = ({ d }) => Math.max(1.2, 0.4 * d);
+/** The shortest screw that is at least this long, or null. */
+export const screwOver = (length) => LENGTHS.find((l) => l >= length - 1e-9) ?? null;
 /** How far apart screws may be before a lid bows between them. A rule of thumb, for a box that only has to stay shut. */
 const APART = 20;
 

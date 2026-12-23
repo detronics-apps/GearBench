@@ -33,8 +33,10 @@ export function buildShaftView(shaft, {
   const most = Math.max(others, ...gears.map((p) => p.D / 2));
   // A handle can stand out past the end of the shaft it is on.
   const pins = gears.flatMap((p) => (p.features ?? []).filter((f) => f.kind === 'pin').map((f) => (f.side === 'bottom' ? p.z1 + f.height : p.z0 - f.height)));
-  const from = Math.min(design.z0, ...pins);
-  const long = Math.max(design.z1, ...pins) - from;
+  // The shaft of a motor can end inside the gear, and the motor itself is behind it.
+  const motor = shaft.motor ? design.parts : [];
+  const from = Math.min(design.z0, ...pins, ...motor.map((p) => p.z0));
+  const long = Math.max(design.z1, ...pins, ...motor.map((p) => p.z1)) - from;
   const scale = Math.min(room.w / long, room.h / Math.min(most, others * 1.5), 14);
   const reach = Math.min(most, room.h / scale);
 
@@ -82,6 +84,11 @@ export function buildShaftView(shaft, {
       d += `M${px(step.z0)} ${y.toFixed(1)}H${px(step.z1).toFixed(1)}`;
     }
     root.appendChild(svg('path', { d, stroke: 'var(--accent-strong)', 'stroke-width': 0.8, opacity: '0.7' }));
+  }
+  for (const step of design.steps.filter((s) => s.flat)) {
+    // The flat is on top, so what you see of it from the side is where it ends.
+    const y = py(step.flat - step.d / 2).toFixed(1);
+    root.appendChild(svg('path', { d: `M${px(step.z0)} ${y}H${px(step.z1).toFixed(1)}`, stroke: 'var(--accent-strong)', 'stroke-width': 1.6 }));
   }
   for (const step of design.steps.filter((s) => s.hex)) {
     // Seen with a corner at the top, the other two edges you can see are halfway.
@@ -154,7 +161,7 @@ export function buildShaftView(shaft, {
         holder.appendChild(k);
       }
     } else {
-      holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong)', ...edge }));
+      holder.append(...ring(part.z0, part.z1, ['screw', 'motor'].includes(part.kind) ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong)', ...edge }));
     }
     root.appendChild(holder);
   }
@@ -220,8 +227,8 @@ function dimensions(design, { px, W, y }) {
     const wide = px(step.z1) - px(step.z0);
     const x = (px(step.z0) + px(step.z1)) / 2;
     // A step too short to write under is in the list of steps instead.
-    if (wide > 24) out.push(text(x, row - 4, step.hex ? `hex ${mm(step.hex.flats)}` : `Ø${mm(step.d)}`), text(x, row + 11, mm(step.z1 - step.z0)));
+    if (wide > 24) out.push(text(x, row - 4, step.hex ? `hex ${mm(step.hex.flats)}` : `Ø${mm(step.d)}${step.flat ? ', flat' : ''}`), text(x, row + 11, mm(step.z1 - step.z0)));
   }
   return [svg('path', { d, stroke: 'var(--text-faint)', 'stroke-width': 0.8, fill: 'none' }), ...out,
-    text(W / 2, whole - 4, `${mm(design.length)} mm`, { 'font-weight': '600', fill: 'var(--text)' })];
+    text((px(design.z0) + px(design.z1)) / 2, whole - 4, `${mm(design.length)} mm`, { 'font-weight': '600', fill: 'var(--text)' })];
 }

@@ -17,6 +17,7 @@ import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
 import { racksOf, placeRack } from './rack.js';
+import { ringMount } from './stages.js';
 import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
 
 const DEG = Math.PI / 180;
@@ -54,7 +55,7 @@ export function linkDistance(model, node) {
 export function outerRadius(model, node) {
   if (node.kind === 'planetary') {
     const spec = planetarySpec(model, node);
-    return rimRadius({ rf: (spec.m * spec.zRing) / 2 + 1.25 * spec.m, m: spec.m });
+    return rimRadius({ rf: (spec.m * spec.zRing) / 2 + 1.25 * spec.m, m: spec.m, rim: ringMount(model, node)?.rim });
   }
   const geometry = geometryOf(model, node);
   return geometry.internal ? rimRadius(geometry) : geometry.reach ?? geometry.ra;

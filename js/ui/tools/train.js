@@ -26,6 +26,7 @@ import { partById, partName, stagesOf, addStage, sendOut, canFlip, outputBody } 
 import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
 import { huntingPanel } from '../wear-map.js';
 import { addRackTo, takeRackOff, rackSection, rackStats, rackPanels } from '../rack-panel.js';
+import { motorSection, motorShafts, setMotor, addMotor, ringHoleFields } from '../motor-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
 import { explainStack } from '../explain.js';
@@ -193,7 +194,7 @@ export function render(ctx) {
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
-    selected ? selectedSection(model, selected, layout, shaft, result, box.gears.find((g) => g.id === selected.id), update) : null,
+    selected ? selectedSection(model, selected, layout, shaft, result, box, update) : null,
     rack ? rackSection(model, rack, result, rackForces(model, result)[rack.id], update) : null,
     side ? holesSection(side, {
       group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: side.width,
@@ -203,6 +204,7 @@ export function render(ctx) {
     shaft ? shaftSection(model, shaft, strength, update, selected.kind === 'planetary' ? box.shafts.filter((s) => s.members.some((m) => m.setId === selectedId)) : []) : null,
     addSection(model, aboutId, update),
     boxSection(model, box, update),
+    motorSection(model, box, result, update, (s) => exitField(model, s, (fn) => update((draft) => { draft.train = fn(draft.train); }))),
     mountSection(model, box, update),
     strengthSection(model, strength, update),
     geometrySection(model, layout, selectedId, update),
@@ -220,6 +222,8 @@ export function render(ctx) {
 
   const shift = selected ? shiftTo(model, selectedId) : null;
   const stroke = strokeOf(model, result.speeds);
+  // The shaft a motor is on, or could be on: the one that is picked, or any if it is the box.
+  const forMotor = boxPicked ? motorShafts(box)[0] : shaft?.canMotor ? shaft : null;
   return {
     frame: (seconds) => {
       const phases = trainPhases(model, layout, result.speeds, seconds);
@@ -239,6 +243,7 @@ export function render(ctx) {
       actions: boxPicked ? [
         { label: 'Design', sheet: 'box' },
         !box.open && atLeast('advanced') ? { label: 'Screws', sheet: 'mount' } : null,
+        forMotor?.motor ? { label: 'Motor', sheet: 'motor' } : null,
         // What it would become, so one tap shows the other shape.
         { label: model.box.mode === 'wrap' ? 'Rectangle' : 'Shrink-wrap', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: model.box.mode === 'wrap' ? 'rect' : 'wrap' } }; }) },
       ].filter(Boolean) : rack ? [
@@ -247,7 +252,7 @@ export function render(ctx) {
       ] : selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
         shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
-        { label: 'Shaft', sheet: 'shaft' },
+        shaft?.motor ? { label: 'Motor', sheet: 'motor' } : { label: 'Shaft', sheet: 'shaft' },
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft && !shaft.slot ? { label: 'Design', run: () => designShaft(update, shaft.id) }
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
@@ -260,7 +265,9 @@ export function render(ctx) {
           : { label: 'Screws in the lid', note: 'All round, in the wall, with a thicker place where the wall is thin.', run: () => setMount(update, { screws: screwsFor(box) }) },
         model.box.feet ? { label: 'Take the feet off', note: 'The box itself stays as it is.', run: () => setMount(update, { feet: null }) }
           : { label: 'Feet to bolt it down', note: 'A strip on both sides of a flat bottom, with holes in it.', run: () => setMount(update, { feet: feetFor(box) }) },
-      ] : []).concat(Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
+      ] : []).concat(forMotor && atLeast('advanced') && (!boxPicked || !box.open) ? [forMotor.motor
+        ? { label: 'Take the motor off', note: 'Then its shaft comes out of the box, for a handle or a coupling.', run: () => setMotor(update, forMotor.id, null) }
+        : { label: 'A motor on the wall', note: 'Screwed to the outside, with its own shaft straight into the gear. No bearings needed.', run: () => { addMotor(update, box, forMotor); ctx.openSheet?.('motor'); } }] : []).concat(Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
       }))).concat(canRack(model, nodeById(model, aboutId)) ? { label: RACK.label, note: RACK.summary, run: () => addRackTo(update, aboutId) } : []).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
         .concat(atLeast('advanced') && canRepeat(model, aboutId) && roomAround(model, aboutId) > Math.max(1, ringOf(model, aboutId).length) ? [{
@@ -996,7 +1003,8 @@ function aroundField(model, id, update) {
   });
 }
 
-function selectedSection(model, node, layout, shaft, result, gear, update) {
+function selectedSection(model, node, layout, shaft, result, box, update) {
+  const gear = box.gears.find((g) => g.id === node.id);
   const isSet = node.kind === 'planetary';
   const parent = nodeById(model, node.parent);
   const patch = (values) => update((draft) => { draft.train = updateNode(draft.train, node.id, values); });
@@ -1035,6 +1043,7 @@ function selectedSection(model, node, layout, shaft, result, gear, update) {
         }),
         selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
           materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
+        ...ringHoleFields(model, node, box, update),
       ] : []),
       atLeast('expert')
         ? numberField('Module override', node.m ?? model.defaults.m, (m) => patch({ m }), { min: 0.1, max: 50, step: 0.25, unit: 'mm' })
@@ -1214,7 +1223,7 @@ function shaftSection(model, shaft, strength, update, ofSet = []) {
       }
     }), { info: 'A gearbox can have one input and as many outputs as you like. An idler only carries the drive from one gear to the next, so its shaft never leaves the box.' }),
 
-    stuck ? null : shaft.axle ? el('p', { class: 'field__hint', text: 'No gear is fixed to it, so it stands still and they turn on it. It needs no bearings.' }) : shaft.still ? el('p', { class: 'field__hint', text: 'It is clamped and stands still. The wheel turns on it.' }) : shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
+    stuck || shaft.motor ? null : shaft.axle ? el('p', { class: 'field__hint', text: 'No gear is fixed to it, so it stands still and they turn on it. It needs no bearings.' }) : shaft.still ? el('p', { class: 'field__hint', text: 'It is clamped and stands still. The wheel turns on it.' }) : shaft.role === 'idler' ? el('p', { class: 'field__hint', text: 'It stays inside. Make it an output to bring it through the wall.' })
       : exitField(model, shaft, (fn) => update((draft) => { draft.train = fn(draft.train); })),
 
     ...(atLeast('advanced') ? shaftSizeFields(shaft, patch) : []),
@@ -1245,16 +1254,20 @@ export function sameShaftLine(model, shaft) {
 /** Which side of the box a shaft leaves by. Asked on both pages. */
 export function exitField(model, shaft, change, more = []) {
   if (shaft.floats || shaft.fast) return null;
+  // A motor sits on one side of the box, and that is where its shaft goes in.
+  if (shaft.motor) more = [];
+  const [label, info] = shaft.motor ? ['The motor is at the', 'Top and bottom as you see them from above. The top is the side the lid is on.'] : ['Comes out at the', 'Top and bottom as you see them from above.'];
   const options = [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }, ...more];
-  if (!shaft.members.length) return chipField('Comes out at the', options, shaft.exit, (exit) => change((m) => updateShaft(m, shaft.id, { exit })), { info: 'Top and bottom as you see them from above.' });
+  if (!shaft.members.length) return chipField(label, options.filter((o) => !shaft.motor || o.value !== 'both'), shaft.exit, (exit) => change((m) => updateShaft(m, shaft.id, { exit })), { info });
   if (!canFlip(model, shaft.id)) return el('p', { class: 'field__hint', text: `It can only leave at the ${shaft.shut.top ? 'bottom' : 'top'}, because the planets are on its other side. To turn the set round, change “Sits” of the gear or stage it is joined to.` });
-  return chipField('Comes out at the', options.filter((o) => o.value !== 'both'), shaft.exit, (exit) => change((m) => sendOut(m, shaft.id, exit)), {
+  return chipField(label, options.filter((o) => o.value !== 'both'), shaft.exit, (exit) => change((m) => sendOut(m, shaft.id, exit)), {
     info: 'Top and bottom as you see them from above. In a planetary set the sun’s shaft and the carrier’s leave on opposite sides, because the planets are between them. Move one and the other goes too.',
   });
 }
 
 /** What a shaft runs in: balls, brass, or a slot with a nut on each end. Asked wherever the shaft or its wheel is. */
 export function runsInFields(shaft, patch) {
+  if (shaft.motor) return [el('p', { class: 'field__hint', text: 'This is the shaft of the motor itself, so its size comes with the motor. It runs in the motor’s own bearings and needs none in the box. Take the motor off, under Motor in the gear train, to have a shaft of your own here.' })];
   const b = shaft.bearing;
   const size = b && `${b.d} × ${b.D} × ${b.B} mm`;
   const kind = b ? b.kind ?? 'ball' : 'none';
@@ -1292,6 +1305,7 @@ export function runsInFields(shaft, patch) {
 
 /** How thick a shaft is and what it runs in. The Shafts page asks the same two things. */
 export function shaftSizeFields(shaft, patch) {
+  if (shaft.motor) return runsInFields(shaft);
   return [
     numberField(shaft.hex === 'bar' ? 'Hex bar, across the flats' : 'Shaft diameter', shaft.d, (d) => patch({ d }), {
       min: { bar: 4, cut: 5 }[shaft.hex] ?? 1, max: 500, step: 1, unit: 'mm', key: 'shaft-d',
@@ -1656,7 +1670,8 @@ function exportSection(drawn, model, layout, result, box) {
         featuresFor: (node) => box.gears.find((g) => g.id === node.id)?.features,
         setFor: (id) => setCuts(model, box, id),
         enclosure: [...box.side.outer, ...box.side.inner],
-        drills: box.drills,
+        // Also those for a motor and a ring, on whichever side they are.
+        drills: [...box.drills, ...box.fixings, ...box.shafts.filter((s) => s.motor && !box.open).map((s) => ({ x: s.x, y: s.y, r: s.motor.hole / 2 }))],
       }), { small: true, primary: true, title: 'Every gear at its real centre, full size in millimetres' }),
       button('Report (PDF)', drawn.report, { small: true, key: 'report', title: 'Every gear and shaft on a page of its own, with the parts list and how to put it together' }),
       button('Picture (PNG)', () => downloadPng(drawn.gears(), 'gear-train'), { small: true }),
@@ -1781,7 +1796,7 @@ export function explainPanels(model, layout, result, output, box, strength, sele
       `${layout.planeCount} layer${layout.planeCount === 1 ? '' : 's'}, ${fmtNum(box.clearance, 3)} mm gap to the wall, ${fmtNum(box.wall, 3)} mm wall`,
       `width = ${mm0(box.size.width)} mm`,
       '',
-      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm ${shaft.hex === 'bar' ? 'hex bar' : 'shaft'}${shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
+      ...box.shafts.map((shaft) => `${shaft.name}: ${shaft.role}, ${fmtNum(shaft.d, 4)} mm ${shaft.hex === 'bar' ? 'hex bar' : 'shaft'}${shaft.motor ? ', in the bearings of the motor' : shaft.bearing ? `, ${shaft.bearing.d} × ${shaft.bearing.D} × ${shaft.bearing.B} bearings` : ''}`),
     ].join('\n'),
   });
 

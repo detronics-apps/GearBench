@@ -13,12 +13,15 @@
  */
 
 import {
-  nodeById, childrenOf, planetarySpec, geometryOf, widthOf, materialIdOf, bodyOf, parentBodyOf, stepsFromInput, updateNode, outputOf,
+  nodeById, childrenOf, planetarySpec, geometryOf, widthOf, materialIdOf, bodyOf, parentBodyOf, stepsFromInput, updateNode, outputOf, shaftIdOf,
 } from './train.js';
 import { torqueSplit, MEMBER_LABEL } from './planetary.js';
 import { toothCapacity, meshForces, factorsOf } from './strength.js';
 import { resolveBore } from './bore.js';
 import { PIN_PLAY } from './holes.js';
+import { screwOf, rimOf } from './mount.js';
+import { motorOf } from './motor.js';
+import { rimRadius } from './involute.js';
 
 export const MEMBERS = ['sun', 'carrier', 'ring'];
 
@@ -44,6 +47,65 @@ export function partById(model, id) {
     parent: null, link: member === 'ring' ? 'internal' : null, angle: 0, m: spec.m, alphaDeg: spec.alphaDeg,
     ...(set.width ? { width: set.width } : {}), ...(set.material ? { material: set.material } : {}),
     ...(set.fixes?.[member] ? { fix: set.fixes[member] } : {}),
+    ...(member === 'ring' && ringMount(model, set) ? { rim: ringMount(model, set).rim } : {}),
+  };
+}
+
+/* --------------------------------------------------- holes in the ring -- */
+
+export const MOST_RING_HOLES = 12;
+
+/** The motor that drives this row of stages, with `side` left out because that is for js/gearbox.js to say. Null without one. */
+export function motorOn(model, set) {
+  const driven = Object.keys(model.drives ?? {}).map((id) => shaftIdOf(model, id));
+  for (const stage of stagesOf(model, set.id)) for (const member of MEMBERS) {
+    const id = shaftIdOf(model, `${stage.id}.${member}`);
+    const motor = driven.includes(id) && motorOf(model.shafts?.[id]?.motor);
+    if (motor) return motor;
+  }
+  return null;
+}
+
+/**
+ * The holes in a ring that is held, to screw it to the wall, or to have the screws of the
+ * motor go through it as well. The rim gets as thick as they need. Stages with the same
+ * ring are one tube, so one of them asking is enough.
+ *
+ * @returns {?object} the screw, `spots` seen from the middle, `rim`, whether they are the
+ *   motor's, and `least`: with a pattern this ring is too big for, how far out it should be.
+ */
+export function ringMount(model, set) {
+  if (!heldIn(model, set, 'ring')) return null;
+  const { m, zRing } = planetarySpec(model, set);
+  const asked = [set, ...stagesOf(model, set.id)].filter((s) => s.ringHoles).find((s) => { const other = planetarySpec(model, s); return other.m === m && other.zRing === zRing; })?.ringHoles;
+  if (!asked) return null;
+  const root = (m * zRing) / 2 + 1.25 * m;
+  const plain = rimRadius({ rf: root, m });
+  const motor = asked.motor ? motorOn(model, set) : null;
+  const screw = motor?.screw ?? screwOf(asked.d);
+  const side = screw.hole / 2 + rimOf(screw);
+  if (motor) {
+    const away = motor.spots.map((p) => Math.hypot(p.x, p.y));
+    if (Math.min(...away) < root + side - 1e-6) return { ...screw, motor: true, spots: [], rim: plain, least: root + side, far: Math.min(...away), root };
+    return { ...screw, motor: true, spots: motor.spots, rim: Math.max(plain, Math.max(...away) + side) };
+  }
+  // In the middle of the rim if that is thick enough already.
+  const r = Math.max(root + side, (root + plain) / 2);
+  const most = Math.floor(Math.PI / Math.asin(Math.min(1, side / r)) + 1e-9);
+  const count = Math.max(2, Math.min(asked.count, most));
+  return { ...screw, motor: false, spots: Array.from({ length: count }, (_, i) => { const a = Math.PI / 2 + (2 * Math.PI * i) / count; return { x: r * Math.cos(a), y: r * Math.sin(a) }; }), rim: Math.max(plain, r + side) };
+}
+/** Ask for holes in the ring of a set, or for none. The rings behind it that are the same are one tube with it, so they follow. */
+export function setRingHoles(model, setId, ringHoles) {
+  const own = planetarySpec(model, nodeById(model, setId));
+  const same = stagesOf(model, setId).filter((s) => { const other = planetarySpec(model, s); return other.m === own.m && other.zRing === own.zRing; }).map((s) => s.id);
+  return {
+    ...model,
+    nodes: model.nodes.map((n) => {
+      if (n.id !== setId && !same.includes(n.id)) return n;
+      const { ringHoles: old, ...rest } = n;
+      return n.id === setId && ringHoles ? { ...rest, ringHoles } : rest;
+    }),
   };
 }
 export const partName = (model, id) => partById(model, id)?.name || id;

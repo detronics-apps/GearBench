@@ -21,7 +21,7 @@ import { MAX_FEATURES } from './holes.js';
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
 /** What is the same in all of them, besides the teeth that whatever meshes with them has too. */
-const PART = ['z', 'x', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside'];
+const PART = ['z', 'x', 'width', 'material', 'fix', 'fixes', 'loose', 'flange', 'zSun', 'zPlanet', 'zRing', 'planets', 'run', 'along', 'push', 'inside', 'ringHoles'];
 /** What of the shaft decides the hole in the gear. */
 const HOLE = ['d', 'hex'];
 

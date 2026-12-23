@@ -19,7 +19,7 @@ import { gearPart } from '../../assembly.js';
 import { helicalPanel, playField, grooveFields, sameFields, FILE } from './train.js';
 import { TOOTH_CUTS, isWheel, isLoose, geometryOf, nodeById, updateNode, solveTrain, handOf, materialIdOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
-import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts } from '../../gearbox.js';
+import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength, sideFacts, shaftOf } from '../../gearbox.js';
 import { sideProblems } from '../../holes.js';
 import { holesSection, sideChoices, putOn } from '../holes-panel.js';
 import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength.js';
@@ -285,7 +285,7 @@ export function render(ctx) {
     g.internal ? null : loose ? section('Bore and fixing', [
       el('p', { class: 'muted', text: `It turns freely on its shaft, so it has a plain round hole of ${fmtNum(g.bore, 3)} mm for a brass bush.` }),
       buttonRow([button('Fix it to its shaft', () => update((draft) => { draft.train = updateNode(draft.train, node.id, { loose: undefined }); }), { small: true, key: 'bore-fix' })]),
-    ], { key: 'bore', group: 'gear' }) : boreSection(g, bore, geometry, patch, !!node),
+    ], { key: 'bore', group: 'gear' }) : boreSection(g, bore, geometry, patch, !!node, node && shaftOf(box.shafts, node.id)?.motor),
     side ? holesSection(side, {
       group: 'gear', name: node?.name || 'this gear', geometry, width: g.width, bore: g.bore > 0 ? boreSpec : null, material: g.material,
       materialFor: (other) => materialIdOf(state.train, other.node), onChange: putSides,
@@ -335,7 +335,7 @@ export function render(ctx) {
       ].filter(Boolean),
       addTitle: g.internal || fixed ? 'Put on this gear' : 'Fix it to its shaft with',
       adds: [
-        ...(g.internal || fixed || loose ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({
+        ...(g.internal || fixed || loose ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain' && (!node || !shaftOf(box.shafts, node.id)?.motor || t.id === 'flat')).map((t) => ({
           label: t.label, note: t.hint, run: () => fix(t.id),
         }))),
         ...(side && atLeast('advanced') ? sideChoices(side).map((c) => ({ label: c.label, note: c.note, run: () => putOn(side, c, node?.name || 'this gear', putSides) })) : []),
@@ -423,16 +423,16 @@ export function gearPanels(geometry, { name, load }) {
  * chosen from the bore size — right without being asked, and overridable when
  * the shaft in your hand disagrees with the standard.
  */
-function boreSection(g, bore, geometry, patch, onShaft) {
+function boreSection(g, bore, geometry, patch, onShaft, motor) {
   const key = keyForBore(g.bore);
   const spline = splineForBore(g.bore);
   const hex = g.boreType === 'hex';
   const fields = [
-    numberField(!hex ? 'Bore diameter' : g.boreCut ? 'Shaft diameter' : 'Hex bar, across the flats', g.bore, (value) => patch({ bore: value }), {
+    motor ? el('p', { class: 'field__hint', text: `It sits on the shaft of the motor, Ø${fmtNum(motor.d, 4)} mm, so the hole follows that. Change the motor under Motor, in the gear train.` }) : numberField(!hex ? 'Bore diameter' : g.boreCut ? 'Shaft diameter' : 'Hex bar, across the flats', g.bore, (value) => patch({ bore: value }), {
       min: onShaft ? 1 : 0, max: 400, step: 1, unit: 'mm', key: 'bore-diameter',
       hint: onShaft ? `This is the shaft’s size, so every gear on the same shaft gets it.${g.boreCut ? ` The biggest hexagon that fits on it is ${fmtNum(bore.bar, 3)} mm across the flats.` : ''}` : 'Zero leaves the gear solid.',
     }),
-    chipField('Fixing', Object.values(BORE_TYPES).map((type) => ({
+    chipField('Fixing', Object.values(BORE_TYPES).filter((type) => !motor || type.id === 'plain' || (type.id === 'flat' && motor.flat)).map((type) => ({
       value: type.id, label: type.label, title: type.hint,
     })), g.boreType, (value) => patch({
       // Clearing the overrides puts the standard back for the new type.
@@ -479,10 +479,18 @@ function boreSection(g, bore, geometry, patch, onShaft) {
     );
   }
 
-  if (own && hex) {
+  const flat = g.boreType === 'flat';
+  if (own && flat && !motor) {
+    fields.push(numberField('Flat side, to the other side', bore.flat, (value) => patch({ boreSlotDepth: Math.max(0.05, g.bore - value) }), {
+      min: g.bore * 0.55, max: g.bore - 0.05, step: 0.1, unit: 'mm', key: 'flat-over',
+      hint: 'Of the shaft, measured with a caliper from the flat to the round side opposite.',
+    }));
+  }
+
+  if (own && (hex || flat)) {
     fields.push(numberField('Play in the hole', g.borePlay, (value) => patch({ borePlay: value }), {
       min: 0, max: 5, step: 0.05, unit: 'mm', key: 'hex-play',
-      hint: `The hole becomes ${fmtNum(bore.flats, 4)} mm across the flats.`,
+      hint: hex ? `The hole becomes ${fmtNum(bore.flats, 4)} mm across the flats.` : `The hole becomes Ø${fmtNum(2 * bore.radius, 4)} mm, and ${fmtNum(bore.flat + bore.play, 4)} mm at the flat.`,
       info: 'How much wider the hole is than the shaft. A 3D printer lays its lines a little fat, so a hole made to size does not go on. Print a small test piece first. For a machined gear, set it to almost nothing.',
     }));
   }

@@ -100,7 +100,7 @@ export function buildForceView(shaft, beam, { width = 860, height = 516, small =
       }
       root.append(
         text(xs[i], y, `${named ? `${named} · ` : ''}${fmtNum(Math.abs(p.f), 3)} N`, { 'text-anchor': 'middle', 'font-size': 12, 'font-weight': '600', fill: 'var(--text)' }),
-        text(xs[i], y + 13, p.kind === 'bearing' ? `${p.side} ${{ bush: 'bush', slot: 'nut', bolt: 'nut', press: 'wall' }[p.in] ?? 'bearing'}` : nameOf(p.id), { 'text-anchor': 'middle', 'font-size': 10.5 }),
+        text(xs[i], y + 13, p.kind === 'bearing' ? `${p.side} ${{ bush: 'bush', motor: 'motor', slot: 'nut', bolt: 'nut', press: 'wall' }[p.in] ?? 'bearing'}` : nameOf(p.id), { 'text-anchor': 'middle', 'font-size': 10.5 }),
       );
     });
   }

@@ -22,6 +22,7 @@ export const BORE_TYPES = {
   keyway2: { id: 'keyway2', label: 'Two keyways', hint: 'Two keys at 180°. Twice the torque, and balanced.' },
   spline: { id: 'spline', label: 'Spline', hint: 'Straight-sided splines. Much more torque, and the gear can slide along the shaft.' },
   hex: { id: 'hex', label: 'Hexagon', hint: 'A six-sided hole on a six-sided shaft. No key to make or lose, and easy to print.' },
+  flat: { id: 'flat', label: 'Flat side', hint: 'A round hole with one flat side, for a shaft with a flat on it. Many small motors have one, and it is easy to print.' },
 };
 
 /* ------------------------------------------------------------ hexagons -- */
@@ -50,6 +51,18 @@ export const hexagon = (flats, phase = 0) => Array.from({ length: 6 }, (_, i) =>
   const a = phase + TAU / 4 + (TAU * i) / 6;
   return { x: (cornersOf(flats) / 2) * Math.cos(a), y: (cornersOf(flats) / 2) * Math.sin(a) };
 });
+
+/**
+ * A circle with one side cut off flat, at height `y` above its middle: the shaft of
+ * many small motors, and the hole for it. The flat is on top, where a keyway would be.
+ */
+export const flatted = (r, y, { phase = 0, steps = 48 } = {}) => {
+  const end = Math.asin(Math.max(-1, Math.min(1, y / r)));
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const a = phase + TAU / 2 - end + ((TAU / 2 + 2 * end) * i) / steps;
+    return { x: r * Math.cos(a), y: r * Math.sin(a) };
+  });
+};
 
 /* ------------------------------------------------------------- keyways -- */
 
@@ -230,6 +243,14 @@ export function resolveBore(spec = {}) {
     };
   }
 
+  if (type === 'flat') {
+    // `slotDepth` is what was filed off the shaft. Past the middle there would be nothing left to hold.
+    const deep = Math.min(Number(spec.slotDepth) || diameter / 10, diameter * 0.45);
+    const play = Number(spec.play ?? HEX_PLAY) || 0;
+    // `flat` is measured the way a caliper does: from the flat to the other side of the shaft.
+    return { type, diameter, radius: (diameter + play) / 2, slotDepth: 0, slotWidth: 0, count: 0, play, flat: diameter - deep, standard: true };
+  }
+
   if (type === 'spline') {
     const table = splineForBore(diameter);
     const count = Math.max(3, Math.round(Number(spec.count) || table.count));
@@ -261,7 +282,9 @@ export function resolveBore(spec = {}) {
 /** The bore outline for a specification, ready to draw or cut. */
 export function boreOutline(spec, { steps = 24 } = {}) {
   const bore = resolveBore(spec);
-  if (bore.type === 'hex') return hexagon(bore.flats, ((Number(spec.phaseDeg) || 0) * Math.PI) / 180);
+  const phase = ((Number(spec.phaseDeg) || 0) * Math.PI) / 180;
+  if (bore.type === 'hex') return hexagon(bore.flats, phase);
+  if (bore.type === 'flat') return flatted(bore.radius, bore.flat + bore.play - bore.radius, { phase, steps: Math.max(24, steps * 2) });
   return slottedBore({
     radius: bore.radius,
     slotWidth: bore.slotWidth,

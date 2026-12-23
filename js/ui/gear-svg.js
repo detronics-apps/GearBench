@@ -21,7 +21,7 @@
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
 import { geometryOf, planetarySpec, chainEnds, nodeById } from '../train.js';
-import { partById } from '../stages.js';
+import { partById, ringMount } from '../stages.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
@@ -127,6 +127,8 @@ export function gearGroup(geometry, {
       d: `M ${-rim} 0 A ${rim} ${rim} 0 1 0 ${rim} 0 A ${rim} ${rim} 0 1 0 ${-rim} 0 Z ${path}`,
       fill, stroke, 'stroke-width': strokeWidth, 'fill-rule': 'evenodd', 'stroke-linejoin': 'round',
     }));
+    // Screw holes in the rim, to fix it to the wall or to a motor.
+    for (const f of features) for (const { x, y } of spotsOf(f)) group.appendChild(svg('circle', { cx: x.toFixed(4), cy: (-y).toFixed(4), r: f.d / 2, fill: 'var(--panel)', stroke, 'stroke-width': strokeWidth * 0.8 }));
   } else {
     group.appendChild(svg('path', {
       d: path, fill, stroke, 'stroke-width': strokeWidth, 'stroke-linejoin': 'round',
@@ -433,6 +435,15 @@ export function buildTrainScene(model, layout, result, {
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
   if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked, box.drills));
   root.append(belts, stack, chains, overlay);
+  // What is behind the wall is dashed: a motor, its big hole and its screws.
+  for (const { x, y, motor, id } of showBox ? box?.shafts.filter((s) => s.motor) ?? [] : []) {
+    const at = (p) => ({ x: px(x + p.x), y: py(y + p.y) });
+    const line = { fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1, 'stroke-dasharray': '5 3' };
+    overlay.appendChild(svg('g', { class: 'motor', 'data-shaft': id, 'pointer-events': 'none' }, [
+      svg('path', { ...line, d: `${motor.face.map((p, i) => `${i ? 'L' : 'M'}${at(p).x.toFixed(2)} ${at(p).y.toFixed(2)}`).join('')}Z` }),
+      ...[{ x: 0, y: 0, r: motor.hole / 2 }, ...motor.spots.map((p) => ({ ...p, r: motor.screw.hole / 2 }))].map((h) => svg('circle', { ...line, 'stroke-dasharray': '3 2', cx: at(h).x.toFixed(2), cy: at(h).y.toFixed(2), r: (h.r * scale).toFixed(2) })),
+    ]));
+  }
 
   const drives = model.drives || {};
   const grounds = new Set(model.grounds || []);
@@ -746,7 +757,7 @@ function planetaryParts(model, node, layout, ctx, host) {
       fill: planeFill(plane + (extra.planetIndex === undefined ? 0 : 1)),
       stroke: look.stroke,
       strokeWidth: look.width / scale,
-      halo: extra.planetIndex !== undefined,
+      halo: extra.planetIndex !== undefined, features: extra.features,
       boreProfile: holes[bodyId.split('.')[1]] ?? null,
       steps, showPitch,
     }));
@@ -770,11 +781,11 @@ function planetaryParts(model, node, layout, ctx, host) {
    * screen pixels because that is what keeps them legible at any zoom, and the
    * scene adds matching padding so nothing lands outside the viewBox.
    */
-  const ringGeometry = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true });
+  const ringGeometry = { ...gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true }), rim: ringMount(model, node)?.rim };
   const rimPx = rimRadius(ringGeometry) * scale;
 
   add(ringGeometry, `${node.id}.ring`, {
-    label: `${name} ring`,
+    label: `${name} ring`, features: box?.gears.find((g) => g.id === `${node.id}.ring`)?.features,
     labelOffset: { x: 0, y: -(rimPx + CONCENTRIC_LABEL_GAP) },
   });
 

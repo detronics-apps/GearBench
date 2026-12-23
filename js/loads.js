@@ -249,7 +249,7 @@ export const SHAFT_LIMIT = FACTORS.bend;
 export function worstStep(design, statics, torque) {
   const all = design.steps.flatMap((step) => {
     // The round bar inside the splines or the flats, which is on the safe side.
-    const d = step.spline ? step.spline.radius * 2 : step.hex ? step.hex.flats : step.d;
+    const d = step.spline ? step.spline.radius * 2 : step.hex ? step.hex.flats : step.flat || step.d;
     const inside = [step.z0, step.z1, statics?.momentZ].filter((z) => z !== null && z !== undefined && z >= step.z0 && z <= step.z1);
     return inside.map((z) => ({ step, z, d, stress: shaftStress(statics?.momentAt(z) ?? 0, torque || 0, d) }));
   });
@@ -310,7 +310,7 @@ export function shaftDuty(shaft, loads) {
   });
   const push = (key) => loads.reduce((sum, l) => sum + l[key], 0);
   // Nothing rubs where a shaft is fixed in the wall.
-  const rub = !statics || shaft.bearing.C || ['press', 'bolt'].includes(shaft.bearing.kind) ? null
+  const rub = !statics || shaft.bearing.C || ['press', 'bolt', 'motor'].includes(shaft.bearing.kind) ? null
     : wheel ? bushWork(Math.hypot(push('fx'), push('fy')), shaft.rpm, wheel.d, wheel.z1 - wheel.z0)
       : bushWork(Math.max(...bearings.map((b) => b.radial)), shaft.rpm, shaft.bearing.d, shaft.bearing.B);
   return {

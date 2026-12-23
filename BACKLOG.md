@@ -78,6 +78,21 @@ be in the middle gear at once, so the teeth of the one end a tooth or two before
 the other begin. The app has to say that it turns round with a jolt, so slowly only, and that
 nothing holds the middle gear for a moment at each change.
 
+**The goal, in the owner's words (2026-12-23, with three pictures):** "just using missing teeth,
+we can have an input from a constant motor spinning in one direction to a gear set that
+alternates direction going left and right, which we can then connect to a rack gear. [...]
+That we just start from a motor and we end up with a rack gear that moves back and forth."
+So a train like this may not turn its motor round at the ends, as trains with a rack do now.
+The three ways in the pictures, all of which should be possible to build:
+
+1. **A ring and a gear as one part**, each with half of their teeth, on the motor. A full gear
+   between them is pushed one way by the gear and the other way by the ring. Smallest, but the
+   ring has more teeth, so it goes back faster than it came.
+2. **A ring with half of its teeth round two full gears that mesh.** It pushes the one and then
+   the other, and those turn opposite ways. The same speed both ways.
+3. **Two full gears that mesh, each with a half-toothed gear on top**, and one small gear between
+   those two. The same speed both ways. This is the one for the gripper example.
+
 Deliberately not a Geneva mechanism proper (that needs a locking plate and a
 driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
 
@@ -104,7 +119,7 @@ Stages and the output shaft shipped in 2.6.0 (js/stages.js). What is left:
 
 ---
 
-## A flange for a motor, and a box that opens between the shafts
+## A box that opens between the shafts
 
 *Asked for on 2026-12-23: "adding mounting holes to the gearbox. So of like planetary
 gears, it can be on like the ring, where we add a flange of like mounting holes that
@@ -113,26 +128,23 @@ we can add a flange to the sides. And add mounting holes. And also perhaps a spl
 all the shafts through the gearbox, like an interface between the lid of the gearbox and
 the base. And a mounting pattern and say a gasket or something that goes in between."*
 
-Screws for the lid and feet shipped in 2.9.0 (js/mount.js, *Screws and feet*). Nothing is
+Screws for the lid and feet shipped in 2.9.0 (js/mount.js, *Screws and feet*), a motor on the
+wall and holes in the ring of a set in 2.10.0 (js/motor.js, `ringMount` in js/stages.js). Nothing is
 added until you ask for it, and everything can be taken off again.
 
 In steps, each one useful by itself:
 
-1. **A flange for a motor.** A ring of holes round the input shaft, with the round hole the
-   motor's collar sits in. A list of common ones to choose from (NEMA 17 and 23, and the
-   usual small gearmotors), or your own circle, count and size. Look the sizes up before
-   filling in the list. A motor shaft that goes straight into the first gear is part of it.
-2. **On the ring of a planetary set.** The held ring is the housing in most gearmotors, so
-   the same circle of holes goes in its end: through the ring if its wall is thick enough,
-   or in a flange round it. The wall outside the teeth has to stay thick enough, so check it.
-3. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
+1. **A box that opens between the shafts.** Now the lid comes off along the shafts. A split
    through the middles of the shafts lets you lay a finished shaft in, bearings and all.
    It works when all the shafts lie in one flat plane; otherwise the split has to step from
    one to the next, or only some of them lie in it. Say which, and never pretend.
-4. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
+2. **What goes between the halves.** Bolts round the edge, evenly spaced and not further
    apart than keeps it shut, two dowel pins so that the halves always meet the same way, and
    a gasket: a DXF outline with the same holes, its thickness counted in the bearing seats.
    Or a groove for a round seal.
+
+Also: a motor that turns the first shaft through a coupling, for more force than a gear on the
+motor's own shaft can stand. The app says how hard it is pushed, and cannot offer that way out yet.
 
 Also: brass inserts or nuts instead of a thread in the box itself, for a printed box that is
 opened often. A hole of another size, and room for the nut.
@@ -203,6 +215,71 @@ What it has to do:
 
 Straight teeth first. Curved ones (spiral bevel) run quieter, and are a good deal
 harder to draw. Worm gears need step 2 as well, so they become possible after it.
+
+---
+
+## Worm gears
+
+*Asked for on 2026-12-23: "add something like a worm gear."*
+
+**Where:** Gear train, under *Add*, once a shaft can lie at a right angle (step 2 of the
+bevel gears above). A pair by itself can come before that, on its own tab.
+
+A worm is a screw that turns a gear. One turn of a worm with a single thread moves the
+wheel by one tooth, so 40 teeth is 40:1 in one step.
+
+- **Sizes.** Ratio = teeth of the wheel ÷ threads of the worm (1 to 4). The wheel is m·z
+  across, as always. How thick the worm is, is a free choice (8 to 16 times the module is
+  usual), so unlike a gear pair the distance between the shafts does not follow from the
+  teeth alone. Slant of the thread: tan γ = threads × m ÷ thickness.
+- **The shafts pass each other** without crossing, square to one another.
+- **What to explain:** the wheel usually cannot turn the worm. That is why it holds a load
+  by itself, and why it wastes so much: η = tan γ / tan(γ + ρ), often under half. Say that
+  shaking can still make it creep, so it is no brake for anything that can hurt somebody.
+- **Teeth.** First a wheel that is an ordinary slanted gear: easy to print, but it touches
+  the worm in one point. A wheel that is hollowed out round the worm carries far more, and
+  needs its shape worked out by cutting it with the worm.
+- **Forces:** the worm pushes hard along its own shaft, so its bearings have to take that.
+- **Strength** goes by wear and heat, not by bending. It needs a rule of its own.
+
+---
+
+## Gears that are not round
+
+*Asked for on 2026-12-23, with two pictures: "different shape gears for example the type
+of gears in these images, like elliptical gears or square gears." The pictures have three
+in a row: oval ones, each a quarter turn on from the next, and square ones with a corner
+against a side.*
+
+**Where:** Gear train, a shape on a gear at Advanced: round, oval (2 bumps), three-sided,
+square (4), or off centre (1). What meshes with it gets the shape that fits.
+
+They turn at a speed that goes up and down every turn, while the shafts stay where they
+are. Used in flow meters, in machines that go slowly one way and quickly back, and to
+even out a crank.
+
+- **The shape.** Two shapes roll on each other if their radii always add up to the distance
+  between the shafts. r = p / (1 + e·cos(n·angle)) does, with itself, for every number of
+  bumps n. With n = 1 it is an ellipse that turns round one of its two focus points. A plain
+  ellipse turning round its middle does **not** fit another one, although it looks like it
+  should, so that must not be offered as if it does. For any other shape the partner can be
+  worked out step by step, and the distance is then what makes it close up after a turn.
+- **Teeth** go round it at equal steps along the curve, so the length of the curve has to be
+  a whole number of teeth. Each tooth is cut by rolling a rack along it, in numbers. Where
+  the curve is sharp the teeth get undercut, which limits how flat an oval may be.
+- **What has to change:** a speed is one number for each shaft now. It becomes one that
+  depends on the angle, in `js/phase.js` first, with the average kept for everything else.
+  Every drawing takes `gearOutline`, so the outline itself is a single place.
+- **What to show:** a graph of the speed out over one turn, with the fastest and the slowest.
+- **Three in a row, as in the pictures:** with 2 or 4 bumps and all three shafts on one line,
+  the third turns exactly along with the first and only the middle one speeds up and slows
+  down. The middle one has the same radius on both sides, so what the first pair does the
+  second undoes. Swing the third one round and that is no longer so. Worth an example.
+- **Warn** that at high speed it shakes, because it speeds everything up and slows it down
+  again every turn.
+
+Missing teeth come first: both need a train in which one gear does not simply follow
+another at a fixed ratio.
 
 ---
 

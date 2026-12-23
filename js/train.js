@@ -25,9 +25,10 @@ import { solveLinear } from './linalg.js';
 import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
 } from './planetary.js';
-import { sideOn } from './stages.js';
+import { sideOn, MOST_RING_HOLES } from './stages.js';
 import { racksOn, dropRacks, racksFrom } from './rack.js';
-import { mountFrom } from './mount.js';
+import { motorFrom } from './motor.js';
+import { mountFrom, screwOf } from './mount.js';
 
 export const MODEL_VERSION = 6;
 
@@ -221,6 +222,7 @@ export function geometryOf(model, node) {
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
   const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
   const { d, r } = geometry;
+  if (node.rim) geometry.rim = node.rim;
   return isSmooth(node) ? { ...geometry, smooth: true, da: d, ra: r, df: d, rf: r, undercut: false } : geometry;
 }
 
@@ -1314,6 +1316,11 @@ const fixFrom = (raw) => (!inTable(BORE_TYPES, raw?.type) ? null : {
   ...(within(raw.play, 0, 5, null) === null ? {} : { play: within(raw.play, 0, 5, 0) }),
 });
 
+/** The holes in the ring of a planetary set, as a file says them. */
+const ringHolesFrom = (raw) => (!positive(raw?.d) ? null : {
+  d: screwOf(within(raw.d, 2, 10, 3)).d, count: Math.round(within(raw.count, 2, MOST_RING_HOLES, 4)), ...(raw.motor === true ? { motor: true } : {}),
+});
+
 export function migrateTrain(incoming) {
   if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.nodes)) return createTrain();
 
@@ -1368,6 +1375,7 @@ export function migrateTrain(incoming) {
         ...(raw.side === 'below' ? { side: 'below' } : {}),
         ...(raw.locked === true ? { locked: true } : {}),
         ...(ownId(raw.same) ? { same: raw.same, ...(raw.around === true ? { around: true } : {}) } : {}),
+        ...(ringHolesFrom(raw.ringHoles) ? { ringHoles: ringHolesFrom(raw.ringHoles) } : {}),
         ...(MEMBER.some((key) => fixFrom(raw.fixes?.[key])) ? { fixes: Object.fromEntries(MEMBER.map((key) => [key, fixFrom(raw.fixes?.[key])]).filter(([, fix]) => fix)) } : {}),
       });
       continue;
@@ -1437,6 +1445,7 @@ export function migrateTrain(incoming) {
       ...(positive(raw.d) ? { d: positive(raw.d) } : {}),
       ...(SHAFT_EXITS.includes(raw.exit) ? { exit: raw.exit } : {}),
       ...(BEARING_SERIES.includes(raw.bearing) ? { bearing: raw.bearing } : {}),
+      ...(motorFrom(raw.motor, { within }) ? { motor: motorFrom(raw.motor, { within }) } : {}),
       ...Object.fromEntries(Object.entries(SHAFT_CHOICES).filter(([key, allowed]) => allowed.includes(raw[key])).map(([key]) => [key, raw[key]])),
       ...Object.fromEntries(['tail', 'stopD', 'stopW', 'travel'].filter((key) => positive(raw[key])).map((key) => [key, positive(raw[key])])),
     };
@@ -1574,12 +1583,14 @@ export const PRESETS = {
   },
   printer: {
     label: '3D printer belt',
-    hint: 'Two GT2 belts, like the ones that move a 3D printer. Two belts cannot share teeth, so the pulley in the corner has a row for each, made as one part. Twenty teeth, so one turn is 40 mm.',
+    hint: 'Two GT2 belts, like the ones that move a 3D printer. A NEMA 17 motor on the wall turns the first one, which sits right on its shaft. Two belts cannot share teeth, so the pulley in the corner has a row for each, made as one part. Twenty teeth, so one turn is 40 mm.',
     build: () => ({
       ...createTrain(),
       inputTorque: 0.1,
+      box: { mode: 'rect', clearance: 5, wall: 5, base: null },
+      shafts: { g1: { exit: 'top', motor: { type: 'nema17' } } },
       nodes: [
-        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0, belt: 'gt2' },
+        { id: 'g1', kind: 'gear', name: 'Motor pulley', z: 20, parent: null, link: null, angle: 0, belt: 'gt2' },
         { id: 'g2', kind: 'gear', name: 'Double pulley', z: 20, parent: 'g1', link: 'belt', angle: -90, distance: 50, belt: 'gt2' },
         { id: 'g3', kind: 'gear', name: 'Output', z: 20, parent: 'g2', link: 'belt', angle: 0, distance: 50, belt: 'gt2' },
       ],

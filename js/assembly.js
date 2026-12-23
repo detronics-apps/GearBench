@@ -21,7 +21,7 @@ const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
 export function gearPart(geometry, { width, hand = 1, bore = null, features = [], name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.rows, geometry.smooth, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.rows, geometry.smooth, geometry.rim, width, hand, bore, features.map((f) => [f.kind, f.d, f.r, f.count, f.start, f.side, f.height])];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     // Pins stand up from the print bed. With pins on both sides one lot has to be supported.
@@ -38,7 +38,8 @@ export const rackPart = (spec, { width, hand = 1 }) => ({
 });
 
 export const shaftPart = (shaft) => ({
-  kind: 'shaft', name: `Shaft ${shaft.name}`, print: true, shaftId: shaft.id,
+  // The shaft of a motor comes with the motor.
+  kind: 'shaft', name: `Shaft ${shaft.name}`, print: !shaft.motor, shaftId: shaft.id,
   key: `shaft ${JSON.stringify([shaft.design.steps, shaft.design.cuts])}`,
   build: () => shaftSolid(shaft.design),
 });
@@ -53,7 +54,16 @@ export function fittings(shaft) {
   for (const p of shaft.design.parts) {
     const name = partLabel(p);
     on = partKey(p);
-    if (p.bush || p.kind === 'bush') ring('bush', name, p.z0, p.z1, p.D, p.d);
+    if (p.kind === 'motor') {
+      const { face, pilot, high, body } = p.motor;
+      const down = p.side === 'bottom';
+      const still = { kind: 'motor', name, print: false, shaftId: shaft.id, part: on, still: true };
+      out.push(
+        { ...still, z: p.z0, key: `motor ${JSON.stringify([face, body])}`, build: () => block(face, 0, body) },
+        // Not every motor has a rim round its shaft.
+        ...(pilot > p.d + 0.1 ? [{ ...still, z: down ? p.z0 - high : p.z1, key: `tube ${[mm(high), pilot, p.d]}`, build: () => tube(0, high, pilot / 2, p.d / 2) }] : []),
+      );
+    } else if (p.bush || p.kind === 'bush') ring('bush', name, p.z0, p.z1, p.D, p.d);
     else if (p.kind === 'nut') {
       const { t, h, washer, boss, span, wing } = p.nut;
       // Measured out from the wall, whichever end it is on.
@@ -117,7 +127,16 @@ export function assemblyOf(model, layout, box) {
   }
   for (const shaft of box.shafts) {
     const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.turning[0] ?? null };
-    for (const part of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, z: part.z ?? 0 });
+    for (const { still, ...part } of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, ...(still ? { angleKey: null } : {}), z: part.z ?? 0 });
+    // Its screws go in from inside the box, with their heads against the wall.
+    const { screws } = shaft.design;
+    if (screws && !box.open) {
+      const { side, spots } = shaft.motor;
+      parts.push({ ...bolts('Screws of the motor', spots, { screw: screws, side, head: side === 'bottom' ? shaft.z1 - box.wall : shaft.z0 + box.wall, length: screws.length ?? box.wall + (shaft.motor.deep ?? 2 * screws.d) }), shaftId: shaft.id, x: shaft.x, y: shaft.y });
+    }
+  }
+  for (const { screws, tube: whole, x, y, set } of box.gears.filter((g) => g.screws?.side)) {
+    parts.push({ ...bolts('Screws of the ring', screws.spots, { screw: screws, side: screws.side, head: screws.side === 'bottom' ? whole.z0 : whole.z1, length: screws.length ?? screws.most ?? whole.z1 - whole.z0 + box.wall + screws.d }), nodeId: set, x, y });
   }
   // Loose pins through two gears. They go round with the shaft, and nobody prints them.
   for (const p of box.dowels.filter((d) => d.length)) {
@@ -137,7 +156,7 @@ export function assemblyOf(model, layout, box) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
     const make = () => { made ??= housingSolids(box); return made; };
-    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings, box.mount]);
+    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings, box.mount, box.fixings]);
     for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
       parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
     }
@@ -149,6 +168,16 @@ export function assemblyOf(model, layout, box) {
     });
   }
   return parts;
+}
+
+/** Cap screws all in one go, with their heads at `head` and pointing out of the box at `side`. A head is as high as its thread is thick. */
+function bolts(name, spots, { screw, side, head, length }) {
+  const down = side === 'bottom';
+  const [cap, thread] = down ? [[0, screw.d], [screw.d, screw.d + length]] : [[length, length + screw.d], [0, length]];
+  return {
+    kind: 'dowel', name, print: false, z: down ? head - screw.d : head - length, key: `bolts ${JSON.stringify([spots, screw.d, length, side])}`,
+    build: () => spots.flatMap((at) => [...tube(...cap, screw.head / 2, 0, at), ...tube(...thread, screw.d / 2, 0, at)]),
+  };
 }
 
 /** The carrier of a planetary set: a plate with a pin for every planet, and the planets that turn on them. */
@@ -174,7 +203,7 @@ function carrierParts(model, box, gear, at) {
 
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
-  const ends = [...box.shafts.map((s) => s.design), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
+  const ends = [...box.shafts.map((s) => s.design), ...box.shafts.flatMap((s) => s.design.parts.filter((p) => p.kind === 'motor')), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
   return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0 - (box.mount?.screws?.d ?? 0), ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
 }
 

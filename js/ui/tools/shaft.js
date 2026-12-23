@@ -117,7 +117,7 @@ export function render(ctx) {
   const rub = duty.rub ?? (shaft.still ? [...duty.loose].sort((a, b) => b.use - a.use)[0] : null);
   readout.append(
     stat('Length', mm(design.length), { accent: true, note: 'mm, end to end' }),
-    shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
+    shaft.motor ? stat('Thickness', `Ø${mm(shaft.d)}`, { note: 'mm, and it comes with the motor' }) : shaft.hex === 'bar' ? stat('Cut from', mm(shaft.flats), {
       note: 'mm hex bar, across the flats', info: 'Hex bar is measured across the flats, like a spanner. From corner to corner it is 15% more.',
     }) : stat('Cut from', `Ø${mm(Math.ceil(design.thickest))}`, {
       note: 'mm round bar', info: 'The thickest place on the shaft is the end stop, so that decides the bar you start with.',
@@ -137,7 +137,7 @@ export function render(ctx) {
       info: `Whichever is worst: how hard the shaft presses (up to ${BUSH.p} MPa), how fast it rubs (up to ${BUSH.v} m/s), or the two together (${BUSH.pv}), which is what makes it hot. A bush has no date it fails on. It slowly wears oval.`,
     }) : stat('Bearings last', duty.hours === Infinity ? '—' : fmtHours(duty.hours), {
       level: 'advanced',
-      note: stuck ? 'it has none, and needs none' : duty.hours === Infinity ? 'nothing pushes on them' : 'nine out of ten reach this',
+      note: stuck || shaft.motor ? 'it has none, and needs none' : duty.hours === Infinity ? 'nothing pushes on them' : 'nine out of ten reach this',
       info: 'How long until the first pits in the balls or rings, from the load and the speed alone. Dirt and dry grease end most bearings long before that.',
     }),
   );
@@ -162,6 +162,8 @@ export function render(ctx) {
   const fixOf = (id) => boreSpecOf(partById(model, id), shaft).type;
   const held = shaft.gearIds.filter((id) => design.parts.some((p) => p.id === id && p.held && !p.loose));
   const fixing = held.every((id) => fixOf(id) === fixOf(held[0])) ? fixOf(held[0]) : null;
+  // Nobody cuts a key slot in the shaft of a small motor: it has a flat, or it is round.
+  const holds = Object.values(BORE_TYPES).filter((t) => !shaft.motor || t.id === 'plain' || (t.id === 'flat' && design.flat));
   const fixAll = (boreType) => change((m) => held.reduce((next, id) => applyGearSettings(next, id, {
     boreType, boreSlotWidth: 0, boreSlotDepth: 0, boreCount: 0, boreMajor: 0,
   }), m));
@@ -197,8 +199,8 @@ export function render(ctx) {
   const fixedField = () => (shaft.bearings.length > 1 && !shaft.still ? chipField('Held bearing', [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }], design.fixed, (fixed) => patch({ fixed }), {
     info: 'The one that may not slide. It takes any push along the shaft; the other is left free, so the shaft can grow as it warms up.',
   }) : null);
-  const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: () => [...runsInFields(shaft, patch), fixedField()], nut: () => runsInFields(shaft, patch) }[picked?.kind];
-  const loose = ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
+  const ownField = { stop: stopField, collar: holdField, ring: holdField, bearing: () => [...runsInFields(shaft, patch), fixedField()], nut: () => runsInFields(shaft, patch), motor: () => runsInFields(shaft, patch) }[picked?.kind];
+  const loose = picked?.kind === 'motor' ? { label: 'Take the motor off', run: () => patch({ motor: undefined }) } : ['stop', 'collar', 'ring'].includes(picked?.kind) ? {
     label: `Take off the ${PART_NAME[picked.kind].toLowerCase()}`,
     run: () => { patch(picked.kind === 'stop' ? { stop: 'none' } : { hold: 'none' }); },
   } : null;
@@ -230,7 +232,8 @@ export function render(ctx) {
         el('p', { class: 'muted', text: partNote(picked, { fixed: design.fixed, alone: shaft.bearings.length === 1 }) }),
         el('dl', { class: 'dims' }, [
           ['Along the shaft', `${mm(lengthOf(picked))} mm`],
-          ['Starts at', `${mm(picked.z0 - design.z0)} mm from the top end`],
+          !shaft.motor ? ['Starts at', `${mm(picked.z0 - design.z0)} mm from the top end`] : picked.kind === 'motor' ? null
+            : ['Starts at', `${mm(shaft.motor.side === 'top' ? picked.z0 - design.z0 : design.z1 - picked.z1)} mm from the motor`],
           picked.D ? ['Across', `Ø${mm(picked.D)} mm`] : null,
           push && atLeast('advanced') ? [picked.kind === 'bearing' ? `Pushes back (F${push.n})` : 'Pushes the shaft', `${fmtNum(Math.hypot(push.f, push.across ?? 0), 3)} N`] : null,
         ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
@@ -266,12 +269,12 @@ export function render(ctx) {
       stuck ? el('p', { class: 'field__hint', text: STUCK[shaft.fast ? 'fast' : 'floats'] }) : null,
       ...shaftSizeFields(shaft, patch),
       shaft.still ? null : exitField(model, shaft, change, [{ value: 'none', label: 'Neither' }]),
-      held.length && !shaft.still ? chipField('Gears are held by', Object.values(BORE_TYPES).map((t) => ({ value: t.id, label: t.label, title: t.hint })),
+      held.length && !shaft.still ? chipField('Gears are held by', holds.map((t) => ({ value: t.id, label: t.label, title: t.hint })),
         fixing, fixAll, { info: 'What makes the gears turn with the shaft. All the gears on one shaft should be fixed the same way, because they slide on over each other’s seats.' }) : null,
       held.length && !shaft.still ? el('p', { class: 'field__hint', text: fixing ? BORE_TYPES[fixing].hint : 'These gears are fixed in different ways.' }) : null,
     ], { key: 'shaft', group: 'shaft' }),
 
-    section('Stops, collars and ends', [
+    shaft.motor ? null : section('Stops, collars and ends', [
       shaft.floats ? el('p', { class: 'field__hint', text: 'The gears are pressed on flush with its ends. The planets are right beside them, so there is no room for a ring or a collar.' }) : stopField(),
       design.stop === 'none' ? null : numberField('End stop diameter', design.parts.find((p) => p.kind === 'stop').D, (stopD) => patch({ stopD }), {
         min: 1, max: 600, step: 1, unit: 'mm', key: 'stop-d',
@@ -315,14 +318,14 @@ export function render(ctx) {
       duty.bearings.length ? table([
         { key: 'side', label: shaft.still ? 'End' : 'Bearing' }, { key: 'load', label: 'Pushes with, N', num: true }, { key: 'life', label: 'Lasts', num: true },
       ], duty.bearings.map((b) => ({
-        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in' }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
+        side: `${b.side === 'top' ? 'Top' : 'Bottom'}${{ slot: ', clamped', bolt: ', bolted', press: ', pressed in', motor: ', the motor' }[shaft.bearing.kind] ?? (b.fixed ? ', held' : ', free to slide')}`, load: fmtNum(b.radial, 3), life: !b.hours || b.hours === Infinity ? '—' : fmtHours(b.hours),
       }))) : el('p', { class: 'field__hint', text: stuck ? STUCK[shaft.fast ? 'fast' : 'floats'] : 'There are no bearings on it.' }),
       el('dl', { class: 'dims' }, [
         ['Most bending', `${fmtNum(duty.statics?.moment ?? 0, 3)} N·m`],
         ['Worst stress', `${fmtNum(duty.worst.stress, 3)} MPa`],
         ['Push along the shaft', `${fmtNum(duty.statics?.axial ?? 0, 3)} N`],
         ...design.keys.map((k) => [`Key in ${k.for === 'end' ? 'the end' : nameOf(k.for)} takes`, `${fmtNum(k.torque, 3)} N·m`]),
-        ...design.grips.map((g) => [`Hexagon in ${g.name} takes`, `${fmtNum(g.torque, 3)} N·m`]),
+        ...design.grips.map((g) => [`${design.flat ? 'The flat' : 'Hexagon'} in ${g.name} takes`, `${fmtNum(g.torque, 3)} N·m`]),
       ].flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
       own ? el('p', { class: 'field__hint', text: 'Taken as if every gear on it passed on all of the torque, pushing the same way. Design it in the gear train to have the real directions.' }) : null,
     ], { key: 'loads', group: 'shaft' }),
@@ -338,14 +341,14 @@ export function render(ctx) {
 
     section('Export', [
       buttonRow([
-        button('To make (DXF)', () => downloadShaftDxf(design), { small: true, primary: true, title: 'The bare shaft at full size, for any drawing or machining program' }),
-        button('To print (STL)', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
+        shaft.motor ? null : button('To make (DXF)', () => downloadShaftDxf(design), { small: true, primary: true, title: 'The bare shaft at full size, for any drawing or machining program' }),
+        shaft.motor ? null : button('To print (STL)', () => downloadStl(shaftPart(shaft), 'shaft'), { small: true, title: 'A 3D file of the bare shaft, in millimetres' }),
         button('Report (PDF)', () => openReport(model, { id: gearId, own, scopes: own ? ['pair', 'gear'] : ['pair', 'gear', 'all'], name: `Shaft ${shaft.name}`, after: () => update(() => {}) }), { small: true, key: 'report', title: 'This shaft and a gear on it on paper, with every size and the sums behind them' }),
         button('Picture (PNG)', () => downloadPng(drawShaft(FILE).node, 'shaft'), { small: true }),
         atLeast('advanced') ? button('Forces (PNG)', () => downloadPng(buildForceView(shaft, beam, { ...FILE, nameOf }).node, 'shaft-forces'), { small: true }) : null,
         atLeast('advanced') ? button('SVG', () => downloadSvg(drawShaft(FILE).node, 'shaft'), { small: true }) : null,
       ].filter(Boolean)),
-      el('p', { class: 'field__hint', text: 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
+      el('p', { class: 'field__hint', text: shaft.motor ? 'There is no DXF or STL of it, because this shaft comes with the motor.' : 'The DXF is the bare shaft at full size: its outline, its key slots as seen from above, and its centre line.' }),
     ], { key: 'export', group: 'shaft' }),
   ].filter(Boolean));
 
@@ -358,7 +361,7 @@ export function render(ctx) {
     frame: (seconds) => shown.apply(trainPhases(model, layout, result.speeds, seconds)),
     clear,
     touch: {
-      headline: `${mm(design.length)} mm long · ${shaft.hex === 'bar' ? `hex ${mm(shaft.flats)}` : `Ø${mm(Math.ceil(design.thickest))}`} bar`,
+      headline: shaft.motor ? `${partLabel(design.parts.find((p) => p.kind === 'motor'))} · Ø${mm(shaft.d)}, ${mm(design.length)} mm long` : `${mm(design.length)} mm long · ${shaft.hex === 'bar' ? `hex ${mm(shaft.flats)}` : `Ø${mm(Math.ceil(design.thickest))}`} bar`,
       anchor: shown.main === 'box' || !picked ? null : shown.main === 'solid' ? shown.big.node
         : shown.big.node.querySelector(`[data-part="${CSS.escape(partKey(picked))}"]:not(.balloon), [data-shaft="${CSS.escape(shaft.id)}"]`),
       camera: shown.big.camera,
@@ -371,12 +374,12 @@ export function render(ctx) {
       addTitle: 'Put on this shaft',
       adds: [
         { label: 'Another gear', note: 'It goes on next to the last one, with a spacer between.', run: addOne },
-        ...(design.parts.some((p) => ['collar', 'ring', 'screw'].includes(p.kind)) ? [] : [
+        ...(shaft.motor || design.parts.some((p) => ['collar', 'ring', 'screw'].includes(p.kind)) ? [] : [
           { label: 'Snap ring', note: 'Springs into a groove and keeps the gears on.', run: () => patch({ hold: 'ring' }) },
           { label: 'Collar', note: 'Slides on, held by a grub screw.', run: () => patch({ hold: 'collar' }) },
         ]),
-        ...(design.stop === 'none' && shaft.hex !== 'bar' ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
-        ...(fixed || !held.length || shaft.still ? [] : Object.values(BORE_TYPES).filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
+        ...(design.stop === 'none' && shaft.hex !== 'bar' && !shaft.motor ? [{ label: 'End stop', note: 'A thick ring the gears come to rest against.', run: () => patch({ stop: undefined }) }] : []),
+        ...(fixed || !held.length || shaft.still ? [] : holds.filter((t) => t.id !== 'plain').map((t) => ({ label: t.label, note: t.hint, run: () => fixAll(t.id) }))),
       ],
       remove: !picked || shown.main === 'box' ? null : loose || (!picked.id ? null : removable ? { label: removeLabel, run: removeOne }
         : fixed && fixing ? { label: `Remove the ${BORE_TYPES[fixing].label.toLowerCase()}`, run: () => fixAll('plain') } : null),
@@ -426,8 +429,20 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
   const key = design.keys.find((k) => k.for !== 'end') || design.keys[0];
   const { worst, statics } = duty;
   const rub = duty.rub ?? duty.loose[0];
+  const { motor } = shaft;
+  const reach = Math.max(...design.parts.filter((p) => p.kind === 'gear').map((p) => Math.abs((p.z0 + p.z1) / 2 - (motor?.side === 'bottom' ? design.z1 : design.z0))));
   return [
-    {
+    motor ? {
+      level: 'simple',
+      title: 'Why this shaft has no bearings in the box',
+      plain: [
+        'It is the shaft of the motor itself. The motor has two bearings inside, and they hold everything that is on it. A third one in the box would never line up exactly with those two, and the three would fight each other.',
+        'So the gear hangs on the end of a stick. The further from the motor it sits, the harder the same push bends the shaft and wears the bearings. That is why the gear goes as close to the wall as it can.',
+        'The motor has to be right in the middle too. That is what the low rim round its shaft is for: it drops into the big hole. The screws only pull the motor against the wall.',
+      ],
+      formula: 'bending = sideways push × how far out the gear is',
+      worked: statics ? `Sideways push   ${fmtNum(duty.bearings[0]?.radial ?? 0, 3)} N\nMiddle of the last gear   ${mm(reach)} mm from the motor\nMost bending   ${fmtNum(statics.moment, 3)} N·m` : `Middle of the last gear   ${mm(reach)} mm from the motor`,
+    } : {
       level: 'simple',
       title: 'Why a shaft has steps',
       plain: [
@@ -457,7 +472,7 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
       formula: 'slot = how far it can move + thickness of the thread',
       worked: `This one moves ${mm(shaft.slot.travel)} mm, so the slot is ${mm(shaft.slot.travel + shaft.slot.width)} × ${mm(shaft.slot.width)} mm in each wall.`,
     } : null,
-    {
+    motor ? null : {
       level: 'advanced',
       title: 'Ball bearing or brass bush',
       plain: [
@@ -468,7 +483,7 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
       worked: rub ? `Here${rub.name ? `, in ${rub.name}` : ''}: p = ${fmtNum(rub.p, 3)} MPa (up to ${BUSH.p})\nv = ${fmtNum(rub.v, 3)} m/s (up to ${BUSH.v})\np × v = ${fmtNum(rub.pv, 3)} (up to ${BUSH.pv})\n\nIt works at ${Math.round(rub.use * 100)}% of what it can take.`
         : shaft.still ? 'This shaft stands still, so it has neither. The gears on it run on bushes.' : 'This shaft runs in ball bearings, so there is no bush to work out.',
     },
-    shaft.still ? null : {
+    shaft.still || motor ? null : {
       level: 'simple',
       title: 'Why one bearing is held and the other is left free',
       plain: [
@@ -479,7 +494,16 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
       worked: `This shaft is ${mm(design.length)} mm long.\n40 °C hotter than the box: 0.012 × ${fmtNum(design.length / 1000, 3)} × 40 = ${fmtNum(0.012 * (design.length / 1000) * 40, 2)} mm longer.\n\nA small bearing has only a few hundredths of a millimetre of play to give.\nHeld: ${design.fixed}.  Free: ${design.fixed === 'top' ? 'bottom' : 'top'}.`,
     },
     beam ? beamPanel(beam, nameOf) : null,
-    design.grips.length ? {
+    design.grips.length && design.flat ? {
+      level: 'advanced',
+      title: 'What the flat side can take',
+      plain: [
+        'The flat pushes the gear round, but not all of it. It pushes hardest at the edge that goes in first and hardly at all past the middle.',
+        'Too much, and nothing breaks. The edge presses the hole round, a little more every time the motor starts, until the shaft turns in it. A printed gear gives long before the shaft does, so the material and the width of the gear decide.',
+      ],
+      formula: 'T = pressure × width of the gear × width of the flat² / 12',
+      worked: `${design.grips.map((g) => `${g.name}: ${mm(g.width)} mm on the shaft, up to ${materialOf(g.material).crush} MPa\nWidth of the flat: ${mm(2 * Math.sqrt((shaft.d / 2) ** 2 - (design.flat - shaft.d / 2) ** 2))} mm\nIt takes ${fmtNum(g.torque, 3)} N·m.`).join('\n\n')}\n\nThe shaft carries ${fmtNum(shaft.torque ?? 0, 3)} N·m.`,
+    } : design.grips.length ? {
       level: 'advanced',
       title: 'What a hexagon can take',
       plain: [
@@ -521,10 +545,10 @@ export function shaftPanels({ shaft, design, duty, own, limit, beam, nameOf }) {
       title: 'What this page assumes',
       plain: [
         'The gears stand where the gearbox put them, so the length of the shaft follows from the gear widths, the gap beside them and the wall. That is why widening a gear anywhere in the train can make this shaft longer.',
-        'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
+        motor ? 'The sizes of the motor are those of one maker, and only its front is a standard. How much sideways push its bearings take is not checked, because that is different for every motor and is in its datasheet.' : 'The end stop, collar and key are the usual stocked sizes for the diameter. The weight of the parts, the pull of whatever the shaft drives outside the box, and how much the shaft sags are not worked out.',
       ],
-      formula: 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
-      worked: `${seat?.hex ? `Hexagon ${mm(seat.hex.flats)} mm across the flats` : `Gear seat Ø${mm(seat?.d ?? shaft.d)}`}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
+      formula: motor ? 'room for the gears = length of the motor\'s shaft − wall − gap' : 'gear seat = the next bearing size above the ends\nends      = the first bearing size that carries the torque at 30 MPa',
+      worked: motor ? `The shaft is ${mm(motor.long)} mm long and Ø${mm(motor.d)}${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}.` : `${seat?.hex ? `Hexagon ${mm(seat.hex.flats)} mm across the flats` : `Gear seat Ø${mm(seat?.d ?? shaft.d)}`}, ends Ø${mm(design.seat)}${shaft.dAuto ? '' : ' (you set the diameter yourself)'}.`,
     },
   ].filter(Boolean);
 }

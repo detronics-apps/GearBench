@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.10.0
+
+**A motor on the wall.** Choose one under *Motor*, at Advanced: NEMA 14, 17 or 23, a small geared
+motor of 25 or 37 mm, or your own with its sizes. It stands against the outside of the box and its
+own shaft goes straight into the first gear, so that gear needs no shaft and no bearings. The wall
+gets the big hole that puts the motor in the middle and the holes for its screws, and the app
+says how long the screws may be before they touch the bottom of the holes in the motor.
+
+**It says when it does not fit.** If its shaft is too short, too long, or not strong enough. If the
+heads of its screws would rub on the gears, or the motor is in the way of another shaft. And it
+says how hard the gear pushes sideways on the motor, for you to compare with its datasheet.
+
+**A hole with a flat side**, for a shaft with a flat on it. For any gear, not only on a motor.
+
+**Holes in the ring of a planetary set** that is held, to screw it to the box. The rim gets
+thicker if they need it. With a motor on the sun they can be the same as those of the motor, and
+one set of screws holds the lot.
+
+**Everywhere it should be.** In all the drawings, in 3D, in the DXF and STL files, on the parts
+list, and in the report with where every hole goes and when the motor goes on. In Interactive,
+tap the first gear and press +. *3D printer belt* has a NEMA 17 on it now.
+
+**Fixed:** a very narrow box with bearings wider than itself gave an STL of the shaft with a gap in it.
+
 ## 2.9.0
 
 **Screws in the lid.** *Screws and feet*, at Advanced, puts screws all round the lid: one at

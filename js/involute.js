@@ -304,9 +304,9 @@ export function circlePoints(radius, steps = 96, { cx = 0, cy = 0 } = {}) {
   return points;
 }
 
-/** The outside of a ring gear's rim — its root circle plus a wall to hold it. */
+/** The outside of a ring gear's rim — its root circle plus a wall to hold it, or more when there are holes in it. */
 export const rimRadius = (geometry, wallInModules = 1.6) =>
-  geometry.rf + wallInModules * geometry.m;
+  Math.max(geometry.rim ?? 0, geometry.rf + wallInModules * geometry.m);
 
 /**
  * Where a drawn profile crosses a given circle, as angles. Used to *measure* a

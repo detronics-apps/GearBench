@@ -18,6 +18,7 @@ import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
+import { ringMount } from './stages.js';
 import { spotsOf } from './holes.js';
 import { racksOf, rackOutline } from './rack.js';
 
@@ -183,14 +184,14 @@ export function trainEntities(model, layout, {
 
     if (node.kind === 'planetary') {
       const spec = planetarySpec(model, node);
-      const ring = gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true });
+      const ring = { ...gearGeometry({ m: spec.m, z: spec.zRing, alphaDeg: spec.alphaDeg, play: spec.play, internal: true }), rim: ringMount(model, node)?.rim };
       const behind = seen.some((p) => Math.hypot(p.x - centre.x, p.y - centre.y) < 1e-6);
       seen.push(centre);
       const { x, y } = behind ? beside(rimRadius(ring)) : centre;
       const cuts = setFor?.(node.id);
       entities.push(...gearEntities(ring, gearOutline(ring, { flankSteps: steps }), {
         cx: x, cy: y, angle: phases?.angles?.[`${node.id}.ring`] || 0,
-        reference, rim: rimRadius(ring),
+        reference, rim: rimRadius(ring), features: cuts?.ring,
       }));
 
       const sun = gearGeometry({ m: spec.m, z: spec.zSun, alphaDeg: spec.alphaDeg, play: spec.play });

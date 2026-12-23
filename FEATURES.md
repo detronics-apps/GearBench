@@ -121,6 +121,13 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### A motor on the wall            (v2.10.0, 2026-12-23)
+**What it does:** a motor screwed to the outside of the box, with its own shaft in the first gear, and screw holes in the ring of a planetary set.
+**Why it is there:** "adding mounting holes to the gearbox… it can be on like the ring, where we add a flange of like mounting holes that matches the motor." And: "we just start from a motor."
+**How it was decided:** a motor has two good bearings already, and a third one in the box would only fight them. So the first gear goes straight on its shaft. The price is that the gear hangs on the end of a stick, and the app says how far out it is and how hard it is pushed. A motor stands on the side where its shaft reaches. The box grows round its screws, because they go in from inside. The sizes come from the drawings of real motors, and can be changed, because only the front is the same for every make. How much sideways push a motor takes is not in those drawings, so the app does not pretend to know.
+**The ring:** in a geared motor the ring is what everything is screwed to. If its holes are the same as those of the motor, one set of screws holds the ring, the wall and the motor.
+**Show it:** Start from → 3D printer belt → 3D. Only that example has a motor.
+
 ### Screws and feet            (v2.9.0, 2026-12-23)
 **What it does:** screws all round the lid, feet to bolt the box down, and holes and solid ends for racks.
 **Why it is there:** "adding mounting holes to the gearbox… if there's like a flat at the bottom, then we can add a flange to the sides. And add mounting also."

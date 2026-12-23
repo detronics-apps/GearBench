@@ -14,7 +14,7 @@ import { gearOutline, rimRadius } from './involute.js';
 import { DEG, grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
 import { slotOutline } from './shaft.js';
-import { hexagon, cornersOf } from './bore.js';
+import { hexagon, cornersOf, flatted } from './bore.js';
 import { possible, spotsOf } from './holes.js';
 import { rackOutline } from './rack.js';
 import { cutOut } from './wrap.js';
@@ -198,13 +198,24 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, features = [
   const under = (layer, r) => layer.map(([x, y, z]) => { const k = r / Math.hypot(x, y); return [x * k, y * k, z]; });
   const ends = [[layers[0], false], [layers[layers.length - 1], true]];
   if (ring) {
-    const rim = circleLoop(rimRadius(geometry), 128);
-    const middle = (farthest(outline) + rimRadius(geometry)) / 2;
+    const outside = rimRadius(geometry);
+    const rim = circleLoop(outside, 128);
+    const inside = farthest(outline);
+    // Holes in the rim, as long as they are in the rim and not in each other.
+    const room = features.filter((f) => f.kind === 'hole' && f.r - f.d / 2 > inside + 0.1 && f.r + f.d / 2 < outside - 0.1 && (f.count < 2 || 2 * f.r * Math.sin(Math.PI / f.count) > f.d + 0.1));
+    const holes = room.flatMap((f) => spotsOf(f).map((p) => circleLoop(f.d / 2, 32, p.x, p.y)));
+    const near = Math.min(outside, ...room.map((f) => f.r - f.d / 2));
+    const middle = (inside + near) / 2;
     skin.wall(lift(rim, 0), lift(rim, width));
+    for (const h of holes) skin.wall(lift(h, 0), lift(h, width), true);
+    const between = circleLoop((middle + near) / 2, 128);
     for (const [layer, up] of ends) {
+      const z = layer[0][2];
       const round = under(layer, middle);
       skin.strip(round, layer, up);
-      skin.zip(lift(rim, layer[0][2]), round, up);
+      if (!holes.length) { skin.zip(lift(rim, z), round, up); continue; }
+      skin.zip(lift(between, z), round, up);
+      skin.face(lift(rim, z), [between, ...holes].map((h) => lift(h, z)), up);
     }
     return skin.out;
   }
@@ -336,15 +347,22 @@ function nicked(flats, r) {
  */
 export function shaftSolid(design) {
   const runs = [];
-  for (const step of design.steps) {
+  /** With a flat side, and just inside the round part next to it. Where that is hardly thinner, the flat is left out. */
+  const filed = (step, i) => {
+    const r = step.d / 2;
+    const thin = Math.max(0, ...[design.steps[i - 1], design.steps[i + 1]].filter((s) => s && s.d < step.d - 1e-9).map((s) => s.d / 2));
+    return thin > r * 0.97 ? circleLoop(r) : flatted(r * 0.999, Math.min(r * 0.98, Math.max(step.flat - r, thin + 1e-3)));
+  };
+  for (const [at, step] of design.steps.entries()) {
     const inside = design.cuts
       .filter((c) => (c.kind === 'key' || c.kind === 'groove') && c.z0 > step.z0 + 1e-6 && c.z1 < step.z1 - 1e-6)
       .sort((a, b) => a.z0 - b.z0);
-    let z = step.z0;
-    const key = inside.find((c) => c.kind === 'key' && !step.spline && !step.hex);
+    // Two bearings that are wider than the box between them overlap. That is reported elsewhere.
+    let z = Math.max(step.z0, runs.at(-1)?.z1 ?? step.z0);
+    const key = inside.find((c) => c.kind === 'key' && !step.spline && !step.hex && !step.flat);
     const groove = step.hex && inside.find((c) => c.kind === 'groove' && c.d > step.hex.flats + 1e-3 && c.d < cornersOf(step.hex.flats) - 1e-3);
     const shape = key ? slotted(step.d / 2, key) : groove ? nicked(step.hex.flats, groove.d / 2) : null;
-    const body = step.spline ? splineLoop(step.spline) : shape ? shape.whole : step.hex ? tidy(hexagon(step.hex.flats)) : circleLoop(step.d / 2);
+    const body = step.spline ? splineLoop(step.spline) : shape ? shape.whole : step.hex ? tidy(hexagon(step.hex.flats)) : step.flat ? filed(step, at) : circleLoop(step.d / 2);
     for (const cut of inside) {
       if (cut.z0 < z || (cut.kind === 'key' && !key)) continue;
       // Every slot on this step has to share its corners, so only equal ones go in.
@@ -452,7 +470,8 @@ export function housingSolids(box) {
   const { z0, z1 } = box.outer;
   const { wall } = box;
   const holes = (side) => {
-    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }));
+    const all = box.shafts.filter((s) => s.reach[side]).map((s) => ({ x: s.x, y: s.y, slot: s.slot, r: s.bearing ? s.bearing.D / 2 : s.design.seat / 2 + 0.2 }))
+      .concat((box.fixings ?? []).filter((h) => h.side === side));
     // A slot is a hole in many places at once.
     const places = (h) => (h.slot ? Array.from({ length: 9 }, (_, i) => ({ x: h.x + h.slot.dx * h.slot.travel * (i / 8 - 0.5), y: h.y + h.slot.dy * h.slot.travel * (i / 8 - 0.5) })) : [h]);
     const apart = (a, b) => Math.min(...places(a).flatMap((p) => places(b).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));

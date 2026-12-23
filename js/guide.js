@@ -25,6 +25,7 @@ export const SEARCH_ALIASES = {
   belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt', 'double pulley', 'two belts'],
   bush: ['brass', 'bronze', 'bushing', 'sleeve', 'plain bearing', 'no ball bearing', 'sliding bearing'],
   slot: ['slotted hole', 'wing nut', 'butterfly nut', 'adjustable', 'clamp the shaft'],
+  motor: ['nema', 'nema 17', 'nema 23', 'nema 14', 'stepper', 'step motor', 'servo', 'gearmotor', 'geared motor', 'motor mount', 'flange', 'pilot', 'bolt pattern'],
   screws: ['bolt', 'bolts', 'fasten', 'close the lid', 'lid', 'm3', 'm4', 'thread', 'tap', 'cap head'],
   feet: ['flange', 'mounting holes', 'mount', 'bolt it down', 'fix to a table', 'bracket', 'mounting plate'],
   rack: ['straight gear', 'linear', 'slide', 'back and forth', 'rack and pinion', 'stroke', 'travel', 'gripper', 'steering', 'reciprocating'],
@@ -131,6 +132,26 @@ export const HOWTOS = [
       'Choose a size under Feet to bolt it down. Both sides of the flat bottom get a strip with holes in it. A shrink-wrapped box gets a flat base with them.',
       'A printed box needs nothing more: the screws cut their own thread in it. In metal, cut the thread first.',
       'Parts list says which screws to buy, and how long. The 3D files, the DXF and the report have all the holes in them.',
+    ],
+  },
+  {
+    id: 'motor', title: 'Put a motor on the gearbox', category: 'Gearbox',
+    steps: [
+      'Switch to Advanced and open Motor on the Gear train tab. In Interactive, tap the first gear, press + and choose A motor on the wall.',
+      'Choose yours. For one that is not on the list, choose Another motor and fill in its sizes.',
+      'Its own shaft goes straight into the first gear, so there is no shaft to make and no bearings to buy for that gear. If its shaft has a flat side, the hole in the gear gets one too.',
+      'If the app says the shaft does not reach, make the wall thinner, leave less gap beside the gears, or put the motor on the other side.',
+      'Measure your motor before you print. The front of a NEMA motor is a standard, but its shaft and its length are not.',
+      'The holes are in the 3D files and the DXF. The parts list says which screws to buy, and how long they may be.',
+    ],
+  },
+  {
+    id: 'ring-holes', title: 'Screw the ring of a planetary set to the box, or to the motor', category: 'Gearbox',
+    steps: [
+      'Hold the ring: open Drive and hold on the Gear train tab, and hold the ring of the set.',
+      'Select the set. Under Holes to screw the ring on, choose a size and how many. The rim gets thicker if they need it.',
+      'With a motor on the sun, choose The same as the motor. Then one set of screws goes through the ring and the wall and into the motor.',
+      'If the ring is too big for the holes of the motor, the app says so and which module would fit.',
     ],
   },
   {
@@ -344,7 +365,7 @@ export const HOWTOS = [
   {
     id: 'belt-pulley', title: 'Make pulleys for a 3D printer belt', category: 'Making it',
     steps: [
-      'Under Start from, choose 3D printer belt. Or add a Toothed belt to a train of your own.',
+      'Under Start from, choose 3D printer belt, which has a motor on it as well. Or add a Toothed belt to a train of your own.',
       'Select a pulley and set its Teeth. Twenty teeth on a GT2 belt moves it 40 mm for every turn.',
       'Hang a second belt on a pulley and it gets a second row of teeth, with a flange between the two, as one part. For two separate pulleys, add one on the Same shaft and hang the belt off that.',
       'At Advanced, open Belt to pick the Kind of belt and its width. Every pulley on it changes with it.',
@@ -576,6 +597,7 @@ export const FEATURES = [
   { name: 'A page for shafts and bearings', where: 'Shafts and bearings', what: 'One shaft from end to end: steps, end stop, collar, key slots and how long the bearings last. It works on a shaft of its own or on one out of the train.' },
   { name: 'Shifting a chain', where: 'Gear train → Start from → Bicycle gears', what: 'Move the chain between the wheels and see every ratio side by side, with the ones that are nearly the same marked.' },
   { name: 'Upkeep plan', where: 'Gear train → Oil and upkeep, at Advanced', what: 'When to change the oil and look inside, and how long the bearings last, from the hours it runs and how rough the work is.' },
+  { name: 'A motor on the wall', where: 'Gear train → Motor, at Advanced', what: 'NEMA 14, 17 and 23, two small geared motors, or your own. The wall gets its holes, the first gear goes straight on its shaft, and the screws are on the parts list.' },
   { name: 'Screws and feet', where: 'Gear train → Screws and feet, at Advanced', what: 'Screw holes all round the lid, and feet with holes to bolt the box to something. Both follow the box when it changes, and the screws are on the parts list.' },
   { name: 'A rack, for going back and forth', where: 'Gear train → Add → Rack, or Start from → Rack gripper', what: 'Turns turning into sliding. Give the travel and the length follows. The whole train turns back at each end, and the box gets an opening for it.' },
   { name: 'A report as a PDF', where: 'Export → Report (PDF)', what: 'One gear, a gear and its shaft, or the whole gearbox on A4: an index, a page for every gear and shaft, how to put it together, the parts list, and every sum at the back.' },

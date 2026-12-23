@@ -2,7 +2,7 @@
  * Everything you have to make or buy, once each, with how many. Pure.
  */
 
-import { nodeById, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
+import { nodeById, widthOf, handOf, materialIdOf, chainEnds } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { partById } from './stages.js';
 import { resolveBore } from './bore.js';
@@ -13,9 +13,10 @@ import { CHAINS } from './sprocket.js';
 import { BELTS, beltWidthOf } from './pulley.js';
 import { grooveOf } from './gearmath.js';
 import { TOOTH_CUTS } from './train.js';
+import { screwText } from './motor.js';
 
 const mm = (value) => String(Number(Number(value).toFixed(1)));
-const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined', hex: ' across the flats, hexagonal' };
+const HOLE = { plain: '', keyway: ', one key', keyway2: ', two keys', spline: ', splined', hex: ' across the flats, hexagonal', flat: ', with a flat side' };
 
 /** What a shaft is made from, in the words you would order it with. */
 export const barOf = (shaft) => (shaft.hex === 'bar' ? `hex bar, ${mm(shaft.flats)} mm across the flats` : `${Math.ceil(shaft.design.thickest)} mm bar`);
@@ -46,7 +47,8 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     }
     const bore = geometry.internal ? null : boreSpecOf(node, shaft);
     const extra = gear.features.map((f) => `, ${labelOf(f)}`).join('');
-    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}${extra}` : ', teeth inside';
+    const drilled = gear.features.length ? `, ${gear.features.reduce((n, f) => n + f.count, 0)} holes Ø${mm(gear.features[0].d)} through the rim` : '';
+    const hole = bore ? `, hole ${mm(bore.type === 'hex' ? resolveBore(bore).flats : bore.diameter)} mm${HOLE[bore.type] ?? ''}${extra}` : `, teeth inside${drilled}`;
     if (node.chain) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
@@ -78,9 +80,13 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
 
   for (const shaft of box.shafts) {
     const { design } = shaft;
-    add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${barOf(shaft)}`, 'Steel', true);
+    if (shaft.motor) {
+      const { motor } = shaft;
+      add('motor', motor.name, `shaft Ø${mm(motor.d)} × ${mm(motor.long)} mm${motor.flat ? `, ${mm(motor.flat)} mm at the flat` : ', round'}`, '', false);
+      if (design.screws && !box.open) add('bolt', 'Screws for the motor', `${screwText(design.screws, box.wall)}, cap head`, 'Steel', false, design.screws.count);
+    } else add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${barOf(shaft)}`, 'Steel', true);
     for (const part of design.parts) {
-      if (['gear', 'stop'].includes(part.kind)) continue;
+      if (['gear', 'stop', 'motor'].includes(part.kind)) continue;
       const label = partLabel(part);
       const [name, size] = part.kind === 'nut' ? [part.nut.wing ? 'Wing nut' : 'Nut', `M${mm(part.d)}, with a washer`]
         : part.bush || part.kind === 'bush' ? ['Brass bush', `${mm(part.d)} × ${mm(part.D)} × ${mm(part.z1 - part.z0)} mm`]
@@ -91,6 +97,10 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add(part.bush ? 'bush' : part.kind, name, size, part.bush || part.kind === 'bush' ? 'Brass or bronze' : 'Steel', part.kind === 'spacer');
     }
     for (const key of design.keys) add('key', 'Key', `${mm(key.width)} × ${mm(key.height)} × ${mm(key.length)} mm`, 'Steel', false, key.count);
+  }
+
+  for (const { screws, node } of box.gears.filter((g) => g.screws && !box.open)) {
+    add('bolt', `Screws for ${node.name}${screws.both ? ' and the motor' : ''}`, `M${screws.d}${screws.length ? ` × ${screws.length} mm` : screws.most ? ` of at most ${mm(screws.most)} mm` : ''}, cap head${screws.nut ? ', with a nut' : ''}`, 'Steel', false, screws.count);
   }
 
   const called = (id) => nodeById(model, id)?.name || id;
@@ -112,7 +122,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
   else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
 
-  const order = ['gear', 'rack', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'bolt', 'chain', 'belt', 'box', 'oil'];
+  const order = ['gear', 'rack', 'carrier', 'motor', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'bolt', 'chain', 'belt', 'box', 'oil'];
   return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
     .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
 }

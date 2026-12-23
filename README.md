@@ -51,11 +51,13 @@ screen.
   of one set turns the sun of the next, and rings that match become one long ring.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
+- **A motor on the wall** — NEMA 14, 17 and 23, two small geared motors or your own, with its shaft straight
+  in the first gear; the holes in the wall, and in the ring of a planetary set that is held.
 - **Shafts** — ball bearings, brass bushes, a slotted hole with wing nuts, or pressed or bolted in if it stands still; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
   bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
 - **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
 - **Bores** — plain, one or two keyways to DIN 6885, straight-sided splines to DIN 5463, or a
-  hexagon for hex bar, with the wall left between the slot and the tooth roots checked and reported.
+  hexagon for hex bar, or one flat side for the shaft of a small motor, with the wall left between the slot and the tooth roots checked and reported.
 - **Holes and pins** — round holes in the side of a gear to save weight, pins for a handle or a
   lever, and holes for loose pins (dowel pins, rod or filament) that lock two gears on one shaft
   together, with what they can pass on.
@@ -168,6 +170,7 @@ js/strength.js        tooth bending strength, materials, shaft sizing, and the f
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/rack.js            racks: their teeth, their travel, and going back and forth
 js/mount.js           screws in the lid and feet: where they go, and what the box needs for them
+js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
 js/chain.js           which wheels a chain or belt is on, its length and its pull
@@ -278,6 +281,15 @@ Where the figures are indicative rather than authoritative:
   How far a shaft sags is not worked out.
 - **Bearing life** uses the usual formula and typical catalogue ratings for each size. Look up the
   bearing you buy.
+- **The motors are one make of each size**, off the maker's drawing:
+  [NEMA 14](https://novanta.com/robotics-automation/wp-content/uploads/sites/3/2026/01/Nema14_motors_2022.pdf) from Novanta,
+  [NEMA 17](https://cdn.automationdirect.com/static/drawings/2d/STP-MTR-17048E.pdf) and
+  [NEMA 23](https://cdn.automationdirect.com/static/drawings/2d/STP-MTR-23055.pdf) from AutomationDirect, and the
+  [25 mm](https://www.pololu.com/file/0J1634/25d-metal-gearmotor-dimension-diagram.pdf) and
+  [37 mm](https://www.pololu.com/file/0J1704/37d-metal-gearmotors-dimension-diagram.pdf) geared motors from Pololu. The holes
+  in the front of a NEMA motor are a standard; the shaft and the length differ from make to make, so they can be
+  changed. None of those drawings says how much sideways push the shaft may take. The app gives the push, and
+  leaves that check to you and the datasheet.
 - **Oil times are rules of thumb.** Mineral oil is taken at 5000 hours, halved for every 10 °C above
   80 °C, and synthetic at three times that. Published advice agrees on the order of size and not on
   the number: see [Machinery Lubrication](https://www.machinerylubrication.com/Read/167/oil-analysis),
