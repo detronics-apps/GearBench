@@ -4,6 +4,7 @@
  */
 
 import { chainEnds, sprocketsBeside, geometryOf, nodeById } from './train.js';
+import { BELTS, beltWidthOf } from './pulley.js';
 import { CHAINS, linksFor, tautDistance, chainRipple } from './sprocket.js';
 
 /** The usual margin: a chain should never pull more than a seventh of what breaks it. */
@@ -45,6 +46,28 @@ export function chainReport(model, node, layout, result) {
     ratios, shifts: ratios.length > 1,
   };
 }
+
+/** The same for a belt: how long, and how hard it is pulled. */
+export function beltReport(model, node, layout, result) {
+  const [front, rear] = chainEnds(model, node);
+  const loop = layout.loops[node.id];
+  const { x, y } = layout.positions[front.id];
+  const torque = Math.abs(result?.bodies.find((b) => b.id === front.id)?.torque ?? NaN);
+  const pull = (2000 * torque) / geometryOf(model, front).d;
+  const teeth = loop.count ?? Math.round(loop.length / loop.pitch);
+  return {
+    node, front, rear, pitch: loop.pitch, teeth, length: teeth * loop.pitch, tensioners: Object.keys(loop.tensioners),
+    distance: Math.hypot(layout.positions[rear.id].x - x, layout.positions[rear.id].y - y),
+    taut: tautDistance(loop.pitch, front.z, rear.z, teeth),
+    pull: pull > 0 ? pull : null,
+    able: BELTS[node.belt]?.pull ? BELTS[node.belt].pull * beltWidthOf(node) : null,
+  };
+}
+
+export const beltProblems = (reports) => reports.filter(({ pull, able }) => able && pull > able * 1.0001).map(({ node, front, rear, pull, able }) => ({
+  level: 'warn',
+  text: `The belt from ${front.name} to ${rear.name} pulls with ${Math.round(pull)} N, and a ${BELTS[node.belt].label} belt ${beltWidthOf(node)} mm wide should work with ${Math.round(able)} at most. Use a wider belt, one with a bigger pitch, or more teeth on ${front.name}.`,
+}));
 
 /** The chain a gear has to do with: the one it is on, or could be. */
 export function chainOf(model, id) {

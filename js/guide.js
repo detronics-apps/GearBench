@@ -21,6 +21,9 @@ export const SEARCH_ALIASES = {
   chain: ['bicycle', 'bike', 'sprocket', 'cog', 'derailleur', 'links', 'motorbike'],
   oil: ['lubricant', 'grease', 'lubricate', 'maintenance', 'service', 'how often'],
   'parts list': ['bill of materials', 'bom', 'shopping list', 'what do i buy', 'csv', 'spreadsheet'],
+  belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt'],
+  bush: ['brass', 'bronze', 'bushing', 'sleeve', 'plain bearing', 'no ball bearing', 'sliding bearing'],
+  slot: ['slotted hole', 'wing nut', 'butterfly nut', 'adjustable', 'clamp the shaft'],
   tensioner: ['jockey wheel', 'idler', 'slack', 'too loose', 'tighten', 'sagging', 'spring'],
   groove: ['slot', 'gap', 'notch', 'relief', 'herringbone', 'double helical'],
   forces: ['force diagram', 'moment', 'bending', 'shear', 'beam', 'f1', 'free body'],
@@ -227,6 +230,26 @@ export const HOWTOS = [
       'It lands on the loose run, and settles where the chain is exactly tight at a whole number of links.',
       'Drag its handle to slide it along the run or push it further in. Add a second one if one cannot take up enough.',
       'At Advanced you choose which run it is on, and whether it pushes from outside or inside.',
+      'Its shaft sits in a slot in each wall, with a wing nut on both ends. When the chain or belt has stretched: loosen both, slide it, do them up again.',
+    ],
+  },
+  {
+    id: 'belt-pulley', title: 'Make pulleys for a 3D printer belt', category: 'Making it',
+    steps: [
+      'Under Start from, choose 3D printer belt. Or add a Toothed belt to a train of your own.',
+      'Select a pulley and set its Teeth. Twenty teeth on a GT2 belt moves it 40 mm for every turn.',
+      'At Advanced, open Belt to pick the Kind of belt and its width. Every pulley on it changes with it.',
+      'Under Selected, choose the Flanges. Sloped, 45° prints standing on its side with no support.',
+      'Export the parts as STL. Print one short piece first and try your own belt on it, because every printer makes grooves a little tight.',
+    ],
+  },
+  {
+    id: 'bush', title: 'Swap ball bearings for brass bushes', category: 'Gearbox',
+    steps: [
+      'Click the shaft in the view from above and open Shaft, or pick it in Shafts and bearings.',
+      'At Advanced, set Runs in to Brass bushes. The holes in the box shrink to suit.',
+      'Look at Bushes work at in Shafts and bearings. Over 100% means it runs too hot or is squeezed too hard.',
+      'To cure that, take a thicker shaft, or go back to ball bearings.',
     ],
   },
   {
@@ -330,6 +353,22 @@ export const FAQS = [
     a: 'The loose one. The driving wheel pulls one run tight and lets the other go slack. On the slack run a light push is enough; on the tight run the tensioner fights the whole pull. The bench puts a new one on the loose run, and tells you if you move it to the other.',
   },
   {
+    q: 'What module is a 3D printer belt?',
+    a: 'None: a belt has a pitch, the distance from one tooth to the next. Nearly every 3D printer uses GT2 with a 2 mm pitch. Divide by π and you get 0.637, and a gear of module 0.637 is indeed as big, but its teeth do not fit. GT2 teeth are round. The little square ones are T2.5, T5 and MXL. Choose the belt by name under Belt, at Advanced, and the pulleys get the right grooves.',
+  },
+  {
+    q: 'Does a pulley need edges on both sides?',
+    a: 'At least one of the two wheels does, or the belt walks off. The bench gives every pulley both. Sloped at 45° it prints in one piece without support, but it takes more room along the shaft. Straight ones are thinner, and the upper one needs support or has to be glued on.',
+  },
+  {
+    q: 'Ball bearing or brass bush?',
+    a: 'A bush is a plain brass sleeve. It is cheap, small, quiet and does not mind knocks, so it suits shafts that turn slowly or now and then. It rubs, so it gets hot when it is fast and loaded at the same time. A ball bearing takes both, but needs a bigger hole. The bench works out how hard a bush is rubbed and says when it is too much.',
+  },
+  {
+    q: 'Why does the tensioner’s shaft not turn?',
+    a: 'It is clamped by the wing nuts, so that you can move it. The wheel turns round it on a brass bush. If you would rather have it turn in bearings, change Runs in under Selected, at Advanced.',
+  },
+  {
     q: 'Why does the tensioner jump a little when I let it go?',
     a: 'It settles at the nearest place where the chain has a whole, even number of links, or the belt a whole number of teeth. In between, there is no chain or belt you could buy that fits.',
   },
@@ -415,6 +454,8 @@ export const FEATURES = [
   { name: 'Grid on or off', where: 'Gear train → View, at Advanced', what: 'Graph paper behind the drawing. The size of a square is printed under the scale bar.' },
   { name: 'A handle to move, a padlock to stay', where: 'Gear train → select a gear', what: 'The distance is fixed by the tooth counts, so the handle only swings the angle. A locked gear stays put, and the next one swings round it.' },
   { name: 'Tensioner on a chain or belt', where: 'Gear train → Add → Tensioner', what: 'A loose wheel that slides along the run and settles where the chain is exactly tight at a length you can buy.' },
+  { name: 'Real belts and their pulleys', where: 'Gear train → Belt, at Advanced', what: 'GT2, HTD, T2.5, T5 and MXL, with grooves that fit, flanges that print without support, the length in teeth and how far one turn moves it.' },
+  { name: 'Ball bearing, brass bush or slot', where: 'Shafts and bearings → Runs in, at Advanced', what: 'Bushes are checked for squeeze and rubbing. A tensioner can be clamped in a slotted hole with a wing nut at each end.' },
   { name: 'A shaft as a beam', where: 'Shafts and bearings → Forces', what: 'The loads and bearing forces as arrows, with shear, bending and torque under them, the way a handbook draws it.' },
   { name: 'Groove in a double helical gear', where: 'Selected → In the middle, at Advanced', what: 'Takes away the sharp corner where the two slants meet. Square for a machine, V for printing without support.' },
   { name: 'Click nothing to let go', where: 'any view → the background', what: 'Deselects everything, so a screenshot shows only the design.' },

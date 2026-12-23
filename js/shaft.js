@@ -236,7 +236,7 @@ export function layShaft(shaft, gears, { wall, twist }) {
     else parts.push({ kind: 'nut', side: b.side, ...(b.side === 'top' ? { z0: b.z0 - nut.t - nut.h, z1: b.z0 } : { z0: b.z1, z1: b.z1 + nut.t + nut.h }), d: seat, D: nut.span, nut });
   }
   own.forEach((gear, i) => {
-    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null });
+    parts.push({ kind: 'gear', id: gear.id, name: gear.name, z0: gear.z0, z1: gear.z1, d: nut ? gear.bore.diameter : d, D: gear.r * 2, bore: bores[gear.id] || null, held: gear.held, groove: gear.groove || null, ...(gear.skirt?.length ? { skirt: gear.skirt } : {}) });
     if (nut) parts.push({ kind: 'bush', z0: gear.z0, z1: gear.z1, d: body, D: gear.bore.diameter });
     const next = own[i + 1];
     if (next && next.z0 - gear.z1 > 0.5) {

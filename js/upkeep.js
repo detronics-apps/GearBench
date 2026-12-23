@@ -6,7 +6,7 @@
  * instead of a date, because a tooth either lasts for good or it does not.
  */
 
-import { nodeById, geometryOf, faceOf, materialIdOf } from './train.js';
+import { nodeById, geometryOf, faceOf, isWheel, materialIdOf } from './train.js';
 import { shaftLoads, shaftDuty, bushProblems } from './loads.js';
 import { materialOf } from './strength.js';
 import { pitchLineVelocity, DEG } from './gearmath.js';
@@ -29,7 +29,7 @@ export const viscosityFor = (v) => (v < 1 ? 680 : v < 2.5 ? 460 : v < 5 ? 320 : 
 
 /** How deep the oil has to stand, and how much that is: the lowest teeth have to go through it. */
 export function oilFill(box) {
-  const gears = box.gears.filter((g) => g.geometry && !g.geometry.sprocket);
+  const gears = box.gears.filter((g) => g.geometry && !g.geometry.sprocket && !g.geometry.pulley);
   const inner = box.side?.inner?.[0];
   if (box.open || !inner || !gears.length) return null;
   const low = gears.reduce((a, b) => (b.y0 < a.y0 ? b : a));
@@ -146,7 +146,7 @@ export function upkeepOf(model, box, result, chains = []) {
 
   const problems = [];
   for (const w of wear) if (w.verdict === 'pits') problems.push({ level: 'warn', text: `${w.small.name} and ${w.big.name}: ${VERDICT.pits}` });
-  if (toothed && service.oil === 'dry' && model.nodes.some((n) => n.kind === 'planetary' || (!n.chain && materialOf(materialIdOf(model, n)).contact))) {
+  if (toothed && service.oil === 'dry' && model.nodes.some((n) => n.kind === 'planetary' || (!isWheel(n) && materialOf(materialIdOf(model, n)).contact))) {
     problems.push({ level: 'warn', text: 'Metal gears need oil or grease. Dry, they wear out in days.' });
   }
   for (const { shaft, hours } of bearings) {

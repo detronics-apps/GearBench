@@ -126,7 +126,8 @@ export function buildShaftView(shaft, {
         const middle = (part.z0 + part.z1) / 2;
         const deep = g ? py(s * (r - g.depth)) : 0;
         const notch = !g ? '' : at(middle - g.width / 2, y1) + (g.shape === 'vee' ? at(middle, deep) : at(middle - g.width / 2, deep) + at(middle + g.width / 2, deep)) + at(middle + g.width / 2, y1);
-        const teeth = cut ? Array.from({ length: 7 }, (_, i) => `L${(x0 + ((x1 - x0) * i) / 6).toFixed(1)} ${(y1 + (i % 2 ? s * 6 : 0)).toFixed(1)}`).join('') : `L${x0} ${y1}${notch}L${x1} ${y1}`;
+        const skirt = part.skirt?.map(({ z, r: out }) => at(part.z0 + z, py(s * Math.min(out, r)))).join('');
+        const teeth = cut ? Array.from({ length: 7 }, (_, i) => `L${(x0 + ((x1 - x0) * i) / 6).toFixed(1)} ${(y1 + (i % 2 ? s * 6 : 0)).toFixed(1)}`).join('') : skirt ?? `L${x0} ${y1}${notch}L${x1} ${y1}`;
         holder.appendChild(svg('path', {
           d: `M${x0} ${y0}${teeth}L${x1} ${y0}Z`, fill: 'var(--panel-2)', 'stroke-linejoin': 'round', ...edge,
         }));

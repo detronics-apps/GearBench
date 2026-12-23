@@ -12,6 +12,7 @@ import { boreOutline } from './bore.js';
 import { gearGeometry } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { CHAINS } from './sprocket.js';
+import { BELTS, beltWidthOf } from './pulley.js';
 import { partLabel, partKey } from './shaft.js';
 import { pointsOn } from './loop.js';
 import { gearSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
@@ -21,7 +22,7 @@ const mm = (v) => Math.round(v * 1e4) / 1e4;
 
 /** One gear as a part, standing on its own z = 0. Its tooth details are finer in a file than on screen. */
 export function gearPart(geometry, { width, hand = 1, bore = null, name = 'Gear' }) {
-  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, width, hand, bore];
+  const shape = [geometry.z, geometry.m, geometry.x, geometry.alphaDeg, geometry.haCoef, geometry.internal, geometry.betaDeg, geometry.helix, geometry.groove, geometry.grooveW, geometry.chain, geometry.belt, geometry.flange, geometry.smooth, width, hand, bore];
   return {
     kind: 'gear', name, print: true, key: `gear ${JSON.stringify(shape)}`,
     build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), fine }),
@@ -110,9 +111,10 @@ export function assemblyOf(model, layout, box) {
     const end = (g) => ({ x: g.x, y: g.y, z: (g.z0 + g.z1) / 2 });
     const points = pointsOn(box.loops[node.id]);
     const chain = CHAINS[node.chain];
-    const size = chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
+    const belt = BELTS[node.belt];
+    const size = belt ? { thick: belt.back, width: beltWidthOf(node) } : chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
     parts.push({
-      kind: chain ? 'chain' : 'belt', name: chain ? `${chain.label} chain` : 'Toothed belt', print: false,
+      kind: chain ? 'chain' : 'belt', name: chain ? `${chain.label} chain` : belt ? `${belt.label} belt` : 'Toothed belt', print: false,
       key: `band ${JSON.stringify([end(a), end(b), size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, end(a), end(b), size), x: 0, y: 0, z: 0,
     });
   }

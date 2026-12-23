@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRESETS, solveTrain, updateNode, migrateTrain, removeNode, setChain, outputOf, geometryOf, scaleTrain, nodeById, updateShaft, setGroup } from '../js/train.js';
+import { PRESETS, solveTrain, updateNode, migrateTrain, removeNode, setChain, setBelt, outputOf, geometryOf, scaleTrain, nodeById, updateShaft, setGroup } from '../js/train.js';
 import { layoutTrain, moveOf, setLock } from '../js/layout.js';
 import { gearboxOf, bearingFor } from '../js/gearbox.js';
 import { shaftLoads, shaftDuty, bushProblems } from '../js/loads.js';
@@ -27,14 +27,15 @@ test('round two equal wheels it is two straight runs and one whole circle', () =
 });
 
 test('a tensioner leaves the belt or chain exactly tight, at a length you can buy', () => {
-  for (const name of ['chain', 'belt', 'bicycle']) for (const inside of [false, true]) for (const run of [1, -1]) for (const along of [0.2, 0.5, 0.8]) for (const push of [undefined, 10, 30, 60]) {
-    const { model: made, id } = put(PRESETS[name].build(), PRESETS[name].build().nodes.at(-1).id);
+  const own = { ...PRESETS, module: { build: () => setBelt(PRESETS.belt.build(), 'g1', { belt: null }) } };
+  for (const name of ['chain', 'belt', 'module', 'bicycle']) for (const inside of [false, true]) for (const run of [1, -1]) for (const along of [0.2, 0.5, 0.8]) for (const push of [undefined, 10, 30, 60]) {
+    const { model: made, id } = put(own[name].build(), own[name].build().nodes.at(-1).id);
     const model = updateNode(made, id, { inside, run, along, push });
     const [loop] = loops(model);
     const spot = loop.tensioners[id];
     const what = `${name} ${inside} ${run} ${along} ${push}`;
     assert.ok(spot.bend && spot.teeth > 0, `${what} touches`);
-    assert.equal(loop.count % (name === 'belt' ? 1 : 2), 0, what);
+    assert.equal(loop.count % (['belt', 'module'].includes(name) ? 1 : 2), 0, what);
     near(loop.length + loop.loose, loop.count * loop.pitch, 0.01);
     // In the middle it always has room. Close to a wheel it may not, and then it says so.
     if (name !== 'bicycle' && along === 0.5) assert.equal(loop.loose, 0, what);
@@ -44,7 +45,7 @@ test('a tensioner leaves the belt or chain exactly tight, at a length you can bu
     // The wheel really does touch the line it is drawn on, and the drawing is as long as the sum says.
     const away = pointsOn(loop).map((p) => Math.hypot(p.x - spot.x, p.y - spot.y));
     near(Math.min(...away), spot.r, 0.05);
-    if (name === 'belt') near(walk(pointsOn(loop)), loop.length, 0.3);
+    if (['belt', 'module'].includes(name)) near(walk(pointsOn(loop)), loop.length, 0.3);
   }
 });
 

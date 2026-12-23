@@ -109,6 +109,18 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the last one added settles where the chain has a whole, even number of links, because that is the only place where a real chain fits. The others stay where they are put.
 **Show it:** Chain drive → Add → Tensioner → drag its handle.
 
+### Pulleys for real belts            (v2.1.0, 2026-12-23)
+**What it does:** pulleys with the grooves of a GT2, HTD, T or MXL belt, and flanges at both sides.
+**Why it is there:** "How do I get like standard 3D printer belt pulleys?… those gears also would need flanges on both sides… a 45 degree angle, so that it's still 3D printable without support."
+**How it was decided:** a belt has no module, so it is chosen by name, like a chain. The slope runs on to the bottom of the grooves, because a ledge there would need support after all. A test measures every face of the solid and fails if one hangs over more than 45°.
+**Show it:** Start from → 3D printer belt → 3D, then Advanced → Selected → Flanges.
+
+### Bush, bearing or slotted hole            (v2.1.0, 2026-12-23)
+**What it does:** chooses what a shaft runs in, and clamps a tensioner in a slot with wing nuts.
+**Why it is there:** "I want to be able to select either bearing or a bush, like a brass bush. Or in the case of a tensioning pulley, like just a slotted hole, and then the shaft just moves within that slot. And then we can even use like a wing nut at the ends to fasten it in position."
+**How it was decided:** a clamped shaft cannot turn, so the wheel turns on a bush inside it. That follows by itself, and nobody has to ask for it.
+**Show it:** Belt drive → Add → Tensioner → tap the view from above.
+
 ### The shaft as a beam            (v2.1.0, 2026-12-23)
 **What it does:** draws the forces on a shaft, and the shear, bending and torque they cause.
 **Why it is there:** "like seeing the shaft as a beam… like what we see standard in engineering handbooks when designing shafts."

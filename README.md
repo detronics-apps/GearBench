@@ -38,14 +38,15 @@ screen.
 - **Internal mesh** — a pinion inside a ring gear. Keeps direction.
 - **Shaft (compound)** — two gears on one shaft. Same speed, and a step to the next axial
   plane, which is why compound gears that overlap on a flat drawing do not touch in reality.
-- **Belt** — a timing belt, where the centre distance is yours to choose.
+- **Belt** — a timing belt, where the centre distance is yours to choose: GT2, HTD, T2.5, T5 or MXL, with
+  pulleys cut to suit and flanges at 45°, 90° or none.
 - **Chain** — sprockets for the common chain sizes, a chain that moves between them, its length in
   whole links and the pull in it.
 - **Planetary sets** — sun, planets, ring and carrier as four rotating bodies, solved with
   the Willis equation, including the assembly condition and planet clearance.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
-- **Shafts** — steps, stops, keys and splines; the load on each bearing from where the teeth push;
+- **Shafts** — ball bearings, brass bushes, or a slotted hole with wing nuts; steps, stops, keys and splines; the load on each bearing from where the teeth push;
   bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
 - **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
 - **Bores** — plain, one or two keyways to DIN 6885, or straight-sided splines to DIN 5463,
@@ -145,7 +146,8 @@ js/strength.js        tooth bending strength, materials, shaft sizing, and the f
 js/hunting.js         which teeth meet which
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
 js/sprocket.js        chain sizes and sprocket teeth
-js/chain.js           which wheels a chain is on, its length and its pull
+js/pulley.js          belt sizes, pulley grooves and flanges
+js/chain.js           which wheels a chain or belt is on, its length and its pull
 js/shaft.js           one shaft laid out: steps, stops, keys, grooves
 js/loads.js           tooth forces along a shaft, bearing loads and life
 js/service.js         how the gearbox is used: hours, knocks, heat, oil
@@ -208,6 +210,14 @@ Standards followed:
   angle for profile-shifted pairs solved by Newton's method rather than approximated.
 
 Where the figures are indicative rather than authoritative:
+
+- **Belt pulleys** use the pitch, offset and groove sizes of the well-known printable OpenSCAD pulleys,
+  ([one copy](https://fabacademy.org/2022/labs/waag/students/saco-heijboer/Projects/design-files/drum_pulley_HTD-8_64T.scad)),
+  which agree with the few catalogue diameters checked. The shape of the groove is simplified: round or
+  straight-sided. Try your belt on a short test print. What a belt may pull is from Gates'
+  [table 17611-T](https://fab.cba.mit.edu/classes/865.21/topics/mechanical_design/reference/BeltTensileProperties.pdf) for rubber belts with glass fibre; there is no figure here for T belts.
+- **Bushes and wing nuts** come in common sizes, not from a standard. A bush is held to 14 MPa of squeeze,
+  6 m/s of rubbing and 1.75 MPa·m/s of the two together, for oiled bronze.
 
 - **Everything is lossless.** Torque and power figures assume 100% efficiency. A real spur
   stage gives back roughly 1–2%, so a three-stage box lands near 95% of what went in. Nothing

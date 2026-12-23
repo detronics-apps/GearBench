@@ -12,6 +12,7 @@
 
 import { gearOutline, rimRadius } from './involute.js';
 import { DEG, grooveOf } from './gearmath.js';
+import { flangeSteps } from './pulley.js';
 import { slotOutline } from './shaft.js';
 
 const TAU = Math.PI * 2;
@@ -173,8 +174,10 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, fine = false
   }
   const ring = geometry.internal;
   const cut = grooveOf(geometry, width);
-  const layers = (cut ? grooved(heights, cut, geometry, width, fine) : heights.map((z) => ({ z })))
-    .map(({ z, r }) => lift(turned(r === undefined ? outline : shaved(outline, r, ring), twist(z)), z));
+  // The flanges of a pulley are its own outline, filled out to a circle.
+  const flanges = geometry.pulley ? flangeSteps(geometry, width) : [];
+  const layers = (flanges.length ? flanges : cut ? grooved(heights, cut, geometry, width, fine) : heights.map((z) => ({ z })))
+    .map(({ z, r }) => lift(turned(r === undefined ? outline : shaved(outline, r, ring || flanges.length), twist(z)), z));
   const skin = new Skin();
   for (let i = 1; i < layers.length; i += 1) skin.wall(layers[i - 1], layers[i], ring);
 

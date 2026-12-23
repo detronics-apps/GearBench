@@ -25,6 +25,7 @@ import { layoutTrain } from './layout.js';
 import { boreProblems } from './bore.js';
 import { rimRadius } from './involute.js';
 import { grooveOf } from './gearmath.js';
+import { flangeSteps } from './pulley.js';
 import { wrapOutline, standOn } from './wrap.js';
 import { layShaft } from './shaft.js';
 import { toothCapacity, meshForces, shaftForTorque, factorsOf } from './strength.js';
@@ -389,6 +390,7 @@ export function gearboxOf(model, layout, result = null) {
       id, z0, z1, r, name: node.name || id, held: !internal && node.kind !== 'planetary',
       bore: boreSpecOf(node, shaft), material: materialIdOf(model, node),
       groove: geometry && !internal ? grooveOf(geometry, width) : null,
+      skirt: geometry?.pulley ? flangeSteps(geometry, width).map(({ z, r: out }) => ({ z, r: Math.max(out, geometry.ra) })) : null,
     })), { wall, twist: factorsOf(model).twist });
   }
 
@@ -471,7 +473,7 @@ function boxProblems({ model, shafts, gears, clearance, wall }) {
       const away = Math.hypot(shaft.x - gear.x, shaft.y - gear.y);
       const reach = shaft.d / 2;
       const hits = gear.internal
-        ? away + reach > gear.geometry.ra && away - reach < rimRadius(gear.geometry)
+        ? away + reach > (gear.geometry.reach ?? gear.geometry.ra) && away - reach < rimRadius(gear.geometry)
         : away < gear.r + reach;
       if (hits) {
         problems.push({

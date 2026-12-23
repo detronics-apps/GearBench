@@ -17,7 +17,7 @@ import { placeViews, viewChips } from '../views.js';
 import { buildView3d } from '../view3d.js';
 import { gearPart } from '../../assembly.js';
 import { helicalPanel, playField, grooveFields, FILE } from './train.js';
-import { TOOTH_CUTS, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
+import { TOOTH_CUTS, isWheel, geometryOf, nodeById, solveTrain, handOf } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { gearSettings, applyGearSettings, soloTrain, gearboxOf, trainStrength } from '../../gearbox.js';
 import { MATERIALS, materialOf, toothCapacity, meshForces } from '../../strength.js';
@@ -34,9 +34,9 @@ export const meta = { id: 'gear', label: 'Single gear', short: 'Gear', views: tr
 
 export function render(ctx) {
   const { state, stage, sidebar, readout, banners, explainHost, update } = ctx;
-  // A sprocket is cut to suit its chain, so there is nothing here to design.
+  // A sprocket or a pulley is cut to suit its chain or belt, so there is nothing here to design.
   const picked = nodeById(state.train, state.gearOf);
-  const node = picked?.chain ? null : picked;
+  const node = isWheel(picked) ? null : picked;
   const solved = node ? solveTrain(state.train) : null;
   const g = node
     ? { series: state.gear.series, ...gearSettings(state.train, node.id, solved) }
@@ -172,7 +172,7 @@ export function render(ctx) {
     section('Which gear', [
       selectField('Working on', [
         { value: '', label: 'A gear of its own' },
-        ...state.train.nodes.filter((n) => n.kind === 'gear' && !n.chain && n.link !== 'tension').map((n) => ({
+        ...state.train.nodes.filter((n) => n.kind === 'gear' && !isWheel(n) && n.link !== 'tension').map((n) => ({
           value: n.id, label: `${n.name || n.id} (${n.z} teeth), from the gear train`,
         })),
       ], node?.id || '', (id) => update((draft) => {

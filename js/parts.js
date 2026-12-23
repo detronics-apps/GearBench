@@ -7,6 +7,7 @@ import { boreSpecOf } from './gearbox.js';
 import { materialOf } from './strength.js';
 import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
+import { BELTS, beltWidthOf } from './pulley.js';
 import { grooveOf } from './gearmath.js';
 import { TOOTH_CUTS } from './train.js';
 
@@ -40,8 +41,13 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add('gear', node.name, `${node.z} teeth for ${CHAINS[node.chain].label} chain${hole}`, 'Steel', false);
       continue;
     }
+    const edges = { slope: ', 45° flanges', square: ', straight flanges' }[geometry.flange?.shape] ?? '';
+    if (geometry.pulley && !geometry.smooth) {
+      add('gear', node.name, `pulley, ${node.z} teeth for ${BELTS[node.belt].label} belt, ${mm(widthOf(model, node))} mm wide${edges}${hole}`, material, true);
+      continue;
+    }
     if (geometry.smooth) {
-      add('gear', node.name, `smooth roller, Ø${mm(geometry.d)} mm, ${mm(widthOf(model, node))} mm wide${hole}`, material, true);
+      add('gear', node.name, `smooth roller, Ø${mm(geometry.d)} mm, ${mm(widthOf(model, node))} mm wide${edges}${hole}`, material, true);
       continue;
     }
     const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°${geometry.helix === 'helical' ? (handOf(model, node) > 0 ? ' right-hand' : ' left-hand') : ''}` : '';
@@ -73,7 +79,8 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
   for (const node of model.nodes.filter((n) => n.link === 'belt')) {
     const [a, b] = chainEnds(model, node);
     const { length, pitch, count } = box.loops[node.id];
-    add('belt', `Toothed belt, ${a.name} to ${b.name}`, `about ${Math.round(length)} mm round, ${count ?? Math.round(length / pitch)} teeth, ${mm(Math.min(widthOf(model, a), widthOf(model, b)))} mm wide`, 'Rubber', false);
+    if (node.belt) add('belt', `${BELTS[node.belt].label} belt, ${a.name} to ${b.name}`, `${mm(beltWidthOf(node))} mm wide, ${count ?? Math.round(length / pitch)} teeth, ${mm((count ?? Math.round(length / pitch)) * pitch)} mm round`, 'Rubber', false);
+    else add('belt', `Toothed belt, ${a.name} to ${b.name}`, `about ${Math.round(length)} mm round, ${count ?? Math.round(length / pitch)} teeth, ${mm(Math.min(widthOf(model, a), widthOf(model, b)))} mm wide`, 'Rubber', false);
   }
   if (!box.open) add('box', 'Box and lid', `${['length', 'height', 'width'].map((k) => mm(box.size[k])).join(' × ')} mm outside, walls ${mm(box.wall)} mm`, 'Yours to choose', true);
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);

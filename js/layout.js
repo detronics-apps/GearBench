@@ -22,7 +22,7 @@ const DEG = Math.PI / 180;
 
 /** The natural centre distance for a belt: far enough to be worth a belt. */
 export function defaultBeltDistance(parentGeometry, childGeometry) {
-  const minimum = parentGeometry.ra + childGeometry.ra + 2 * parentGeometry.m;
+  const minimum = (parentGeometry.reach ?? parentGeometry.ra) + (childGeometry.reach ?? childGeometry.ra) + 2 * parentGeometry.m;
   return Math.max(minimum, 2 * (parentGeometry.r + childGeometry.r));
 }
 
@@ -39,7 +39,7 @@ export function linkDistance(model, node) {
   if (node.link === 'belt' || node.link === 'chain') {
     const wanted = Number(node.distance);
     // A chain has to clear every sprocket on both shafts, whichever pair it is on.
-    const most = (n, own) => Math.max(own.ra, ...(n.chain ? sprocketsBeside(model, n.id).map((s) => geometryOf(model, s).ra) : []));
+    const most = (n, own) => Math.max(own.reach ?? own.ra, ...(n.chain ? sprocketsBeside(model, n.id).map((s) => geometryOf(model, s).ra) : []));
     const minimum = most(parent, parentGeometry) + most(node, childGeometry) + 2 * m;
     return Number.isFinite(wanted) && wanted > 0
       ? Math.max(minimum, wanted)
@@ -55,7 +55,7 @@ export function outerRadius(model, node) {
     return rimRadius({ rf: (spec.m * spec.zRing) / 2 + 1.25 * spec.m, m: spec.m });
   }
   const geometry = geometryOf(model, node);
-  return geometry.internal ? rimRadius(geometry) : geometry.ra;
+  return geometry.internal ? rimRadius(geometry) : geometry.reach ?? geometry.ra;
 }
 
 /**

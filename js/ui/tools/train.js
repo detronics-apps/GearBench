@@ -28,15 +28,16 @@ import {
   nodeById, childrenOf, bodies, geometryOf, gearSpec, planetarySpec, solveTrain,
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, reparentOptions, setGroup, updateShaft, scaleTrain,
-  widthOf, materialIdOf, handOf, canSprocket, outputOf, shiftChain, setChain,
+  widthOf, materialIdOf, handOf, isWheel, canSprocket, outputOf, shiftChain, setChain, setBelt, beltStopper,
 } from '../../train.js';
+import { BELTS, FLANGES, beltFor, beltWidthOf } from '../../pulley.js';
 import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
 import { upkeepOf, howOften, SHOCK, OILS, OIL_TEMP } from '../../upkeep.js';
 import { note } from '../moments.js';
 import { keptRow } from './find.js';
 import { partsList, toCsv } from '../../parts.js';
 import { printTables } from '../sheet.js';
-import { chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
+import { beltReport, beltProblems, chainReport, chainOf, shiftTo, chainProblems, CHAIN_MARGIN } from '../../chain.js';
 import {
   gearboxOf, trainStrength, shaftOf, shaftIdOf, boreSpecOf, fitTrain, fitScale, BEARING_LABEL,
 } from '../../gearbox.js';
@@ -63,6 +64,7 @@ export function render(ctx) {
   const box = gearboxOf(model, layout, result);
   const strength = trainStrength(model, result);
   const chains = model.nodes.filter((n) => n.link === 'chain').map((n) => chainReport(model, n, layout, result));
+  const belts = model.nodes.filter((n) => n.link === 'belt').map((n) => beltReport(model, n, layout, result));
 
   const upkeep = upkeepOf(model, box, result, chains);
   const list = { parts: partsList(model, box, { chains, oil: upkeep.oil }), upkeep };
@@ -167,7 +169,7 @@ export function render(ctx) {
       text: `${nameOf(model, clash.a)} and ${nameOf(model, clash.b)} overlap by ${fmtNum(clash.overlap, 3)} mm, and they are in the same plane. ${[clash.a, clash.b].some((id) => nodeById(model, id).link === 'tension') ? 'Slide the tensioner along, or make it smaller.' : 'Swing one of them round, or put it on a shaft so it sits beside the other rather than into it.'}`,
     });
   }
-  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box));
+  problems.push(...box.problems, ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts), ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box));
   if (state.kept) problems.push({ level: 'info', text: 'This is an example from a lesson. Your own train is kept, and “Start from” puts it back.' });
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
@@ -178,6 +180,7 @@ export function render(ctx) {
     trainDefaults(model, update),
     gearListSection(model, result, selectedId, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
+    belts.length ? beltSection(model, belts, aboutId, update) : null,
     selected ? selectedSection(model, selected, layout, shaftOf(box.shafts, selected.id), result, update) : null,
     shaft ? shaftSection(model, shaft, strength, update) : null,
     addSection(model, aboutId, update),
@@ -217,7 +220,8 @@ export function render(ctx) {
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft && !shaft.still ? { label: 'Design', run: () => designShaft(update, shaft.id) }
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
-            : selected.kind === 'gear' && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
+            : selected.belt && loopFor(model, selectedId) ? { label: 'Belt', sheet: 'belt' }
+            : selected.kind === 'gear' && !selected.belt && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
@@ -242,7 +246,8 @@ export const FILE = { width: 860, height: 516, small: false, canvas: false };
 const mm0 = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 const canAdd = (model, node, link) => !!node && (link.id === 'tension' ? !!loopFor(model, node.id)
   // A loose wheel carries nothing, so nothing hangs off it but the next one.
-  : node.link === 'tension' ? false : node.kind === 'planetary' ? link.id === 'shaft' : !node.chain || link.id === 'chain' || link.id === 'shaft');
+  : node.link === 'tension' ? false : node.kind === 'planetary' ? link.id === 'shaft'
+    : !isWheel(node) || link.id === (node.chain ? 'chain' : 'belt') || link.id === 'shaft');
 
 function addTo(update, parentId, link) {
   note('add');
@@ -251,6 +256,8 @@ function addTo(update, parentId, link) {
     const { model, id } = link === 'tension' ? addTensioner(draft.train, parentId, solveTrain(draft.train).speeds) : addGear(draft.train, parentId, link, {
       z: link === 'internal' ? Math.max(40, (parent?.z || 20) + 24) : 20,
       angle: nextFreeAngle(draft.train, parentId),
+      // A belt is something you buy, so it starts as the one nearest in size to these gears.
+      ...(link === 'belt' ? { belt: beltFor(draft.train.defaults.m) } : {}),
     });
     draft.train = model;
     draft.selectedId = id;
@@ -296,8 +303,8 @@ function fitProblems(model, box) {
   const names = { length: 'long', height: 'high', width: 'wide' };
   return Object.keys(names).filter((key) => model.fit?.[key] > 0 && box.size[key] > model.fit[key] * 1.0001).map((key) => ({
     level: 'warn',
-    text: `The gearbox is ${mm0(box.size[key])} mm ${names[key]} and you asked for ${mm0(model.fit[key])}. ${model.nodes.some((n) => n.chain)
-      ? 'Chains come in fixed sizes, so sprockets do not scale: use a smaller chain or fewer teeth, or move the shafts closer.' : 'Press “Scale to fit” under Gearbox.'}`,
+    text: `The gearbox is ${mm0(box.size[key])} mm ${names[key]} and you asked for ${mm0(model.fit[key])}. ${model.nodes.some(isWheel)
+      ? 'Chains and belts come in fixed sizes, so their wheels do not scale: use a smaller size or fewer teeth, or move the shafts closer.' : 'Press “Scale to fit” under Gearbox.'}`,
   }));
 }
 
@@ -316,6 +323,13 @@ function dimensionList(model, node) {
     ['Tip Ø', g.da, 'the blank you start from'],
     ['Root Ø', g.df, 'the bottom of the gaps the rollers sit in'],
     ['Thickness', widthOf(model, node), 'it has to go between the plates of the chain'],
+  ] : g.pulley ? [
+    ['Pitch Ø', g.d, 'pitch × teeth ÷ π, where the cord inside the belt runs'],
+    ['Over the teeth Ø', g.da, 'smaller than the pitch circle, because the cord lies above the teeth'],
+    ...(g.smooth ? [] : [['Bottom Ø', g.df, 'the bottom of the grooves']]),
+    ...(g.flange.edge ? [['Flanges Ø', 2 * g.reach, 'high enough to stand a little above the belt']] : []),
+    ['Overall width', widthOf(model, node), 'the belt, a millimetre of play, and the flanges'],
+    ['As a module', g.m, 'pitch ÷ π. A gear of this module is as big, but its teeth do not fit the belt'],
   ] : [
     ['Pitch Ø', g.d, g.betaDeg ? 'd = m·z / cos β, where the gears actually roll on each other' : 'd = m·z, where the gears actually roll on each other'],
     ['Tip Ø', g.da, g.internal ? 'the smallest hole' : 'the blank you start from'],
@@ -740,6 +754,43 @@ function chainSection(model, chain, update) {
   ], { key: 'chain', group: 'train', info: 'Click a row to move the chain there. You can also select a sprocket in the drawing.' });
 }
 
+/** The belt the picked wheel has to do with, or the first one. */
+function beltSection(model, belts, id, update) {
+  const near = loopFor(model, id)?.id;
+  const belt = belts.find((b) => b.node.id === near) ?? belts[0];
+  const { node } = belt;
+  const kind = BELTS[node.belt];
+  const stopper = beltStopper(model, node.id);
+  const set = (values) => update((draft) => { draft.train = setBelt(draft.train, node.id, values); });
+  const wheel = nodeById(model, id)?.belt === node.belt && kind ? nodeById(model, id) : belt.front;
+  const turn = wheel.z * belt.pitch;
+  return section('Belt', [
+    el('p', { class: 'field__hint', text: `From ${belt.front.name} (${belt.front.z}) to ${belt.rear.name} (${belt.rear.z}): one turn in gives ${fmtNum(belt.front.z / belt.rear.z, 3)} turns out.` }),
+    stopper ? el('p', { class: 'muted', text: `These are gear teeth, and no belt you can buy fits them. ${nameOf(model, stopper.id)} also runs on a gear, so it cannot be a pulley. Put a gear on the same shaft, set its teeth to “A belt”, and hang the belt on that.` })
+      : selectField('Kind of belt', [...Object.values(BELTS).map((b) => ({ value: b.id, label: b.label + (b.id === 'gt2' ? ' (3D printers)' : '') })), { value: '', label: 'Teeth like the gears (not for sale)' }], node.belt ?? '', (value) => set({ belt: value || null }), {
+        key: 'belt-kind', info: 'Every pulley on it changes too. GT2 and HTD have round teeth and T and MXL have straight ones, and they do not run on each other’s pulleys, even at the same pitch.',
+      }),
+    kind ? numberField('Width of the belt', beltWidthOf(node), (beltW) => set({ beltW }), {
+      min: 1, max: 200, step: 1, unit: 'mm', key: 'belt-width', hint: `Sold in ${[...kind.widths].sort((a, b) => a - b).join(', ')} mm. The pulleys are cut to suit.`,
+    }) : null,
+    el('dl', { class: 'dims' }, [
+      ['Length', `${belt.teeth} teeth, ${fmtNum(belt.length, 5)} mm`],
+      belt.tensioners.length ? ['Kept tight by', belt.tensioners.map((t) => nameOf(model, t)).join(', ')] : ['Just tight at', `${fmtNum(belt.taut, 4)} mm apart`],
+      ['Shafts are now', `${fmtNum(belt.distance, 4)} mm apart`],
+      kind ? [`One turn of ${wheel.name} moves it`, `${fmtNum(turn, 5)} mm`] : null,
+      kind && atLeast('expert') ? ['Motor steps for 1 mm', `${fmtNum(3200 / turn, 5)}`] : null,
+      belt.pull ? ['Pull in the belt', `${fmtNum(belt.pull, 3)} N`] : null,
+      belt.able ? ['It should work with', `${fmtNum(belt.able, 3)} N at most`] : null,
+    ].filter(Boolean).flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { class: 'value', text: value })])),
+    kind && atLeast('expert') ? el('p', { class: 'field__hint', text: 'Steps are for a motor with 200 to a turn, driven in sixteenths. A 3D printer calls this its steps per mm.' }) : null,
+  ], { key: 'belt', group: 'train', info: 'A belt has a pitch, the distance from one tooth to the next, and not a module. Divide the pitch by π and you have the module a gear of the same size would need: 2 mm gives 0.637.' });
+}
+
+/** Whether the belt is kept on by an edge at each side, and what that edge looks like. */
+const flangeField = (node, patch) => [chipField('Flanges', Object.values(FLANGES).map((f) => ({ value: f.id, label: f.label, title: f.hint })), node.flange ?? 'slope', (flange) => patch({ flange }), {
+  info: 'The edges at both sides that keep the belt on. Most belts need them on at least one of their two wheels.',
+}), el('p', { class: 'field__hint', text: FLANGES[node.flange ?? 'slope'].hint })];
+
 /** A loose wheel on a belt or chain: how big, on which run, and how far it is pushed in. */
 function tensionerFields(model, node, layout, result, patch, more) {
   const on = nodeById(model, node.parent);
@@ -765,6 +816,7 @@ function tensionerFields(model, node, layout, result, patch, more) {
     more && chipField('It pushes from', [{ value: 'out', label: 'Outside' }, { value: 'in', label: 'Inside' }], node.inside ? 'in' : 'out', (from) => patch({ inside: from === 'in' ? true : undefined }), {
       info: 'From outside, the chain or belt wraps further round the other wheels, so more teeth share the load. From inside it wraps less, but a toothed belt then runs on its teeth and is never bent backwards.',
     }),
+    ...(more && node.belt ? flangeField(node, patch) : []),
     more && sliderField('How far along', Math.round(spot.along * 100), (value) => patch({ along: value / 100 }), { min: Math.ceil(spot.low * 100), max: Math.floor(spot.high * 100), step: 1, format: (v) => `${v}%` }),
     more && numberField('Pushed in by', Math.round(spot.push * 10) / 10, (push) => patch({ push }), {
       min: Math.round(spot.least * 10) / 10, max: Math.floor(spot.most * 10) / 10, step: loop.pitch / 2, unit: 'mm', key: 'tension-push',
@@ -819,15 +871,22 @@ function selectedSection(model, node, layout, shaft, result, update) {
     fields.push(
       numberField('Teeth', node.z, (z) => patch({ z }), {
         min: 6, max: 300, step: 1, integer: true,
-        info: node.chain ? 'One link of the chain goes over for every tooth.' : 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
+        info: node.chain ? 'One link of the chain goes over for every tooth.' : node.belt ? 'One tooth of the belt goes over for every tooth here. Under about fifteen it has to bend sharply, and wears sooner.' : 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
       }),
       more && canSprocket(model, node) && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
-        { value: 'gear', label: 'A gear' }, { value: 'chain', label: 'A chain' },
-      ], node.chain ? 'chain' : 'gear', (value) => patch({ chain: value === 'chain' ? parent?.chain ?? DEFAULT_CHAIN : undefined }), {
-        info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain. It cannot mesh with a gear.',
+        { value: 'gear', label: 'A gear' }, { value: 'chain', label: 'A chain' }, { value: 'belt', label: 'A belt' },
+      ], node.chain ? 'chain' : node.belt ? 'belt' : 'gear', (value) => patch({
+        chain: value === 'chain' ? parent?.chain ?? DEFAULT_CHAIN : undefined, belt: value === 'belt' ? parent?.belt ?? beltFor(model.defaults.m) : undefined,
+      }), {
+        info: 'A chain wheel (a sprocket) has open, rounded gaps for the rollers of the chain, and a pulley has grooves that fit one kind of belt. Neither can mesh with a gear.',
       }) : null,
     );
-    if (!node.chain && more) fields.push(
+    if (node.belt && more) fields.push(
+      ...flangeField(node, patch),
+      selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
+        materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
+    );
+    if (!isWheel(node) && more) fields.push(
       chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), node.helix || 'spur', (helix) => update((draft) => {
@@ -884,7 +943,7 @@ function selectedSection(model, node, layout, shaft, result, update) {
     if (!isSet && parent.kind !== 'planetary') {
       fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => link.id !== 'tension' && canAdd(model, parent, link) && (link.id !== 'chain' || parent.chain)).map((link) => ({
         value: link.id, label: link.label, title: link.summary,
-      })), node.link, (value) => patch({ link: value }), {
+      })), node.link, (value) => patch({ link: value, ...(value === 'belt' && !parent.belt ? { belt: beltFor(model.defaults.m) } : {}) }), {
         info: 'How this gear takes its drive from the one before it.',
       }));
       fields.push(el('p', { class: 'field__hint', text: LINKS[node.link]?.detail || '' }));
@@ -925,7 +984,7 @@ function selectedSection(model, node, layout, shaft, result, update) {
 
   if (!isSet && more) {
     fields.push(dimensionList(model, node));
-    if (!node.chain && node.link !== 'tension') fields.push(buttonRow([
+    if (!isWheel(node) && node.link !== 'tension') fields.push(buttonRow([
       button('Design this gear on its own', () => designGear(update, node.id), {
         small: true, primary: true, key: 'design-gear',
         title: 'Open it in the Single gear tab to set its shaft hole, key or spline. The train keeps every change.',

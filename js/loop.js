@@ -79,7 +79,7 @@ export function loopOf(model, node, positions) {
   const step = chain ? 2 : 1;                                 // a chain is joined by pairs of links
   const thick = chain ? chain.roller * 1.4 : pitch * 0.6;
   const list = tensionersOn(model, node.id);
-  const wheel = (n) => { const { r, ra } = geometryOf(model, n); return { id: n.id, r, ra, round: chain ? (n.z * pitch) / TAU : r }; };
+  const wheel = (n) => { const { r, ra, reach } = geometryOf(model, n); return { id: n.id, r, ra: reach ?? ra, round: chain ? (n.z * pitch) / TAU : r }; };
   const own = new Map(list.map((t) => [t.id, { ...wheel(t), s: t.inside ? 1 : -1 }]));
 
   /** Put the tensioners on the runs between two wheels, pushed in this far. */

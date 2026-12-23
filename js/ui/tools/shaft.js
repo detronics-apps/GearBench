@@ -19,7 +19,7 @@ import { note } from '../moments.js';
 import { buildView3d } from '../view3d.js';
 import { assemblyOf, shaftPart } from '../../assembly.js';
 import { FILE, shaftSizeFields, runsInFields } from './train.js';
-import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf } from '../../train.js';
+import { nodeById, solveTrain, addGear, removeNode, updateShaft, updateNode, childrenOf, widthOf, isWheel } from '../../train.js';
 import { layoutTrain } from '../../layout.js';
 import { trainPhases } from '../../phase.js';
 import { gearboxOf, shaftIdOf, applyGearSettings, boreSpecOf } from '../../gearbox.js';
@@ -234,7 +234,7 @@ export function render(ctx) {
       gear.kind === 'gear' ? numberField(`Teeth on ${gear.name || gearId}`, gear.z, (z) => change((m) => updateNode(m, gearId, { z })), {
         min: 6, max: 400, step: 1, integer: true, key: 'on-teeth',
       }) : null,
-      gear.kind === 'gear' && !gear.chain ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
+      gear.kind === 'gear' && !isWheel(gear) ? numberField(`Width of ${gear.name || gearId}`, widthOf(model, gear), (width) => change((m) => updateNode(m, gearId, { width })), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'on-width',
       }) : null,
       buttonRow([

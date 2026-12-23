@@ -121,6 +121,7 @@ export function gearEntities(geometry, outline, {
   if (reference) {
     entities.push(circle(cx, cy, geometry.r, { layer: DXF_LAYERS.pitch.name }));
     entities.push(circle(cx, cy, geometry.rb, { layer: DXF_LAYERS.reference.name }));
+    if (geometry.reach > geometry.ra) entities.push(circle(cx, cy, geometry.reach, { layer: DXF_LAYERS.reference.name }));
     const mark = geometry.m * 1.5;
     entities.push(line(cx - mark, cy, cx + mark, cy));
     entities.push(line(cx, cy - mark, cx, cy + mark));

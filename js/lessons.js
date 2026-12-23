@@ -10,7 +10,7 @@
  */
 
 import {
-  PRESETS, createTrain, createShaft, nodeById, updateNode, geometryOf, widthOf, materialIdOf, solveTrain,
+  PRESETS, isWheel, createTrain, createShaft, nodeById, updateNode, geometryOf, widthOf, materialIdOf, solveTrain,
 } from './train.js';
 import { layoutTrain } from './layout.js';
 import { gearboxOf } from './gearbox.js';
@@ -133,7 +133,7 @@ export const LESSONS = [
       return `${small.name} and ${big.name}: ${fmtNum(contactRatio(a, b), 3)} pairs touching on average`;
     }),
     label: 'Halve my teeth, double the count', apply: (model) => {
-      if (model.nodes.some((n) => n.chain || n.kind === 'planetary' || n.m) || model.defaults.m < 1 || model.nodes.some((n) => n.z > 150)) return null;
+      if (model.nodes.some((n) => isWheel(n) || n.kind === 'planetary' || n.m) || model.defaults.m < 1 || model.nodes.some((n) => n.z > 150)) return null;
       return { model: { ...model, defaults: { ...model.defaults, m: model.defaults.m / 2 }, nodes: model.nodes.map((n) => ({ ...n, z: n.z * 2 })) } };
     },
   },
@@ -143,7 +143,7 @@ export const LESSONS = [
     wrong: 'Below 17 teeth the cutter digs into the foot of each tooth on its way out. The tooth is thinnest exactly where it bends hardest.',
     instead: 'Use 17 or more where there is room. Where there is not, pull the cutter out a little: that is called profile shift, and it gives back the thick foot. Give the big gear the opposite shift and the shafts can stay where they are.',
     numbers: ({ model }) => {
-      const low = model.nodes.filter((n) => n.kind === 'gear' && !n.chain && n.link !== 'internal').sort((a, b) => a.z - b.z)[0];
+      const low = model.nodes.filter((n) => n.kind === 'gear' && !isWheel(n) && n.link !== 'internal').sort((a, b) => a.z - b.z)[0];
       if (!low) return NO_PAIR;
       const g = geometryOf(model, low);
       return `Smallest of yours: ${low.name}, ${low.z} teeth. ${g.undercut ? `The cutter digs in. A shift of ${fmtNum(g.xMin / g.haCoef, 2)} cures it.` : 'The foot of the tooth is whole.'}`;

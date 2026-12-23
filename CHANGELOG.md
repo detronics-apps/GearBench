@@ -11,6 +11,19 @@ or belt. They slide along the run by their handle, push from outside or inside,
 and settle where the chain is exactly tight at a whole number of links. The bench
 warns you when one is on the side that pulls.
 
+**Pulleys for belts you can buy.** GT2, the belt in nearly every 3D printer, and
+HTD, T2.5, T5 and MXL. The grooves fit the teeth of the belt, and both sides get a
+flange: sloped at 45° so it prints without support, straight, or none. The Belt
+section shows the length in teeth, how far one turn moves it, and a warning when it
+is pulled too hard. A new belt starts as the real one nearest in size to your
+gears. Old projects keep the teeth they had. There is a 3D printer belt under
+Start from.
+
+**Ball bearings, brass bushes or slotted holes.** Choose what each shaft runs in.
+A bush is checked for how hard it is squeezed and how hot it rubs. A tensioner now
+starts in a slotted hole with a wing nut on each end: its shaft stands still and
+the wheel turns on a bush.
+
 **The forces on a shaft.** Shafts and bearings has a new view that draws the shaft
 as a beam: gears pushing one way, F1 and F2 at the bearings pushing back, and
 shear, bending and torque under it. In Interactive it is the graph button at the

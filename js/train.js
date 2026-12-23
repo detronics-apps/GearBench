@@ -19,6 +19,7 @@ import { BORE_TYPES } from './bore.js';
 import { createService, migrateService } from './service.js';
 import { MATERIALS, FACTORS, migrateFactors } from './strength.js';
 import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
+import { BELTS, FLANGES, pulleyGeometry, pulleyWidth } from './pulley.js';
 import { solveLinear } from './linalg.js';
 import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
@@ -187,6 +188,7 @@ export function subtree(model, id) {
  */
 export function gearSpec(model, node) {
   if (node.chain) return sprocketGeometry(node.chain, node.z);
+  if (node.belt) return pulleyGeometry(node.belt, node.z, { flange: node.flange, smooth: isSmooth(node) });
   const mn = node.m ?? model.defaults.m;
   const alphaN = node.alphaDeg ?? model.defaults.alphaDeg;
   const xn = node.x ?? 0;
@@ -211,7 +213,7 @@ export function gearSpec(model, node) {
 
 export function geometryOf(model, node) {
   const spec = gearSpec(model, node);
-  if (spec.sprocket) return spec;
+  if (spec.sprocket || spec.pulley) return spec;
   const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
   const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
   const { d, r } = geometry;
@@ -221,7 +223,10 @@ export function geometryOf(model, node) {
 /** A loose wheel pressed on the back of a toothed belt has nothing to put teeth in. */
 const isSmooth = (node) => node.link === 'tension' && !node.chain && !node.inside;
 
-export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : null) ??
+/** A wheel cut to suit something you buy, a chain or a belt, so its teeth are not yours to design. */
+export const isWheel = (node) => !!(node?.chain || node?.belt);
+
+export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : node.belt ? pulleyWidth(node) : null) ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
 /** The width of tooth that carries the load: all of it, less any groove round the middle. */
 export const faceOf = (model, node) => {
@@ -248,6 +253,59 @@ export const canSprocket = (model, node) => node?.kind === 'gear' && !TOOTHED.in
 
 /** Every sprocket on the same shaft as this one, itself included. */
 export const sprocketsBeside = (model, id) => model.nodes.filter((n) => n.chain && shaftIdOf(model, n.id) === shaftIdOf(model, id));
+
+/* --------------------------------------------------------------- belts -- */
+
+const MESHING = ['mesh', 'internal'];
+const BELTED = ['belt', 'tension'];
+const meshed = (model, id) => model.nodes.some((n) => n.parent === id && MESHING.includes(n.link));
+
+/** Could this be a pulley? Not while a gear or a chain runs on it. */
+export const canPulley = (model, node) => node?.kind === 'gear' && !node.chain && !MESHING.includes(node.link) && !meshed(model, node.id);
+
+/** The wheel that stops this belt from being one you can buy, if there is one. */
+export const beltStopper = (model, id) => [...meshGroup(model, id, BELTED)].map((n) => nodeById(model, n)).find((n) => !canPulley(model, n)) ?? null;
+
+/**
+ * Change the belt for every pulley it runs on: its kind (`belt`, or null for teeth
+ * like the gears have) or its width (`beltW`). A belt that also has to mesh with a
+ * gear cannot be a bought one, and then nothing changes.
+ */
+export function setBelt(model, id, values) {
+  if (values.belt && beltStopper(model, id)) return model;
+  const next = copy(model);
+  for (const n of meshGroup(next, id, BELTED)) {
+    const node = nodeById(next, n);
+    Object.assign(node, values);
+    if ('belt' in values) delete node.beltW;
+    if (!node.belt) { delete node.belt; delete node.flange; }
+  }
+  return settleChains(next);
+}
+
+/** Pulleys on one belt have the same teeth, and nothing else runs on them. Changes `model`. */
+function settleBelts(model) {
+  const depth = (node) => { let n = 0; for (let at = node; at?.parent; at = nodeById(model, at.parent)) n += 1; return n; };
+  const list = [...model.nodes].sort((a, b) => depth(a) - depth(b));
+  for (const node of list) {
+    // Gears do not run on a pulley. One with gears of its own goes beside it instead.
+    if (nodeById(model, node.parent)?.belt && [...MESHING, 'belt'].includes(node.link)) node.link = meshed(model, node.id) ? 'shaft' : 'belt';
+  }
+  const done = new Set();
+  for (const first of list) {
+    if (done.has(first.id)) continue;
+    const group = [...meshGroup(model, first.id, BELTED)];
+    group.forEach((id) => done.add(id));
+    const nodes = list.filter((n) => group.includes(n.id));
+    const from = nodes.every((n) => canPulley(model, n)) && nodes.find((n) => n.belt);
+    for (const node of nodes) {
+      if (from) node.belt = from.belt; else { delete node.belt; delete node.flange; }
+      if (from?.beltW) node.beltW = from.beltW; else delete node.beltW;
+    }
+  }
+}
+
+/* ---------------------------------------------------- chains, continued -- */
 
 /**
  * The two sprockets a chain is on just now.
@@ -325,6 +383,7 @@ function settleChains(model) {
     if (front.id === node.parent && rear.id === node.id) delete node.on;
     else node.on = [front.id, rear.id];
   }
+  settleBelts(model);
   return model;
 }
 
@@ -379,7 +438,7 @@ const parentCut = (model, id) => {
 function matchParent(model, id) {
   const node = nodeById(model, id);
   const parent = node?.parent && nodeById(model, node.parent);
-  if (!parent || node.link === 'shaft' || node.link === 'chain' || parent.chain || parent.kind === 'planetary') return model;
+  if (!parent || node.link === 'shaft' || node.link === 'chain' || isWheel(parent) || parent.kind === 'planetary') return model;
   return setGroup(model, id, Object.fromEntries(SHARED.map((key) => [key, parent[key]])));
 }
 
@@ -752,14 +811,20 @@ export function addGear(model, parentId, link, spec = {}) {
     const { model: ready, id: sprocket } = addGear(model, parentId, 'shaft', { z: spec.z, chain: spec.chain ?? DEFAULT_CHAIN, name: spec.name });
     return addGear(ready, sprocket, 'chain', spec);
   }
-  const chain = link === 'chain' || (link === 'shaft' && spec.chain === undefined) ? host?.chain : spec.chain;
+  if (link === 'belt' && spec.belt && !host?.belt && !canPulley(model, host)) {
+    // Nor can one that meshes carry a belt you can buy: a pulley beside it.
+    const { model: ready, id: pulley } = addGear(model, parentId, 'shaft', { z: spec.z, belt: spec.belt, name: spec.name });
+    return addGear(ready, pulley, 'belt', spec);
+  }
+  const chain = link === 'chain' || (link === 'shaft' && spec.chain === undefined && !spec.belt) ? host?.chain : spec.chain;
+  const belt = (['belt', 'shaft'].includes(link) && !chain && host?.belt) || spec.belt;
   const next = copy(model);
   const id = `g${next.nextId}`;
   next.nextId += 1;
   next.nodes.push({
     id,
     kind: 'gear',
-    name: spec.name || `Gear ${next.nodes.filter((n) => n.kind === 'gear').length + 1}`,
+    name: spec.name || `${belt ? 'Pulley' : 'Gear'} ${next.nodes.filter((n) => n.kind === 'gear').length + 1}`,
     z: spec.z ?? 20,
     parent: parentId,
     link,
@@ -769,8 +834,9 @@ export function addGear(model, parentId, link, spec = {}) {
     ...(spec.m ? { m: spec.m } : {}),
     // A shaft does not force the teeth to match, but the same cut is the
     // likeliest wish, and it is one tap to change.
-    ...(link === 'shaft' && !chain && parentCut(model, parentId)),
+    ...(link === 'shaft' && !chain && !belt && parentCut(model, parentId)),
     ...(chain ? { chain } : {}),
+    ...(belt ? { belt, ...(host?.beltW ? { beltW: host.beltW } : {}) } : {}),
   });
   return { model: settleChains(spec.m ? next : matchParent(next, id)), id };
 }
@@ -1031,6 +1097,9 @@ export function migrateTrain(incoming) {
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
       ...(CHAINS[raw.chain] ? { chain: raw.chain } : {}),
+      ...(BELTS[raw.belt] ? { belt: raw.belt } : {}),
+      ...(positive(raw.beltW) ? { beltW: positive(raw.beltW) } : {}),
+      ...(raw.flange !== 'slope' && FLANGES[raw.flange] ? { flange: raw.flange } : {}),
       ...(Array.isArray(raw.on) ? { on: raw.on.slice(0, 2).map(String) } : {}),
       ...(BORE_TYPES[raw.fix?.type] ? {
         fix: {
@@ -1190,8 +1259,21 @@ export const PRESETS = {
     build: () => ({
       ...createTrain(),
       nodes: [
-        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0 },
-        { id: 'g2', kind: 'gear', name: 'Wheel', z: 60, parent: 'g1', link: 'belt', angle: 0, distance: 160 },
+        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0, belt: 'htd5' },
+        { id: 'g2', kind: 'gear', name: 'Wheel', z: 60, parent: 'g1', link: 'belt', angle: 0, distance: 160, belt: 'htd5' },
+      ],
+      nextId: 3,
+    }),
+  },
+  printer: {
+    label: '3D printer belt',
+    hint: 'The GT2 belt that moves a 3D printer. Twenty teeth, so one turn is 40 mm.',
+    build: () => ({
+      ...createTrain(),
+      inputTorque: 0.1,
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Motor', z: 20, parent: null, link: null, angle: 0, belt: 'gt2' },
+        { id: 'g2', kind: 'gear', name: 'Idler', z: 20, parent: 'g1', link: 'belt', angle: 0, distance: 90, belt: 'gt2' },
       ],
       nextId: 3,
     }),

@@ -129,7 +129,7 @@ export function render(ctx) {
     section('Accuracy', [
       el('p', {
         class: 'muted',
-        text: 'The flanks are true involutes. The rounding at the foot of a tooth is an arc, a few hundredths of a millimetre off what a cutter leaves. Teeth fit with no gap until you set some play. Strength, bearing life and oil times are for comparing designs and planning, not for signing one off.',
+        text: 'The flanks are true involutes. The rounding at the foot of a tooth is an arc, a few hundredths of a millimetre off what a cutter leaves. Teeth fit with no gap until you set some play. Belt pulleys have the right pitch and size, with a slightly simplified groove. Strength, bearing life and oil times are for comparing designs and planning, not for signing one off.',
       }),
     ], { key: 'guide-accuracy', group: 'guide' }),
   );

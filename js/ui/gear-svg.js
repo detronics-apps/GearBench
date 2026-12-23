@@ -26,6 +26,7 @@ import { fmtNum, turnsClockwise } from '../format.js';
 import { screenRotationDeg } from '../phase.js';
 import { boreSpecOf, shaftOf } from '../gearbox.js';
 import { boreOutline } from '../bore.js';
+import { BELTS } from '../pulley.js';
 import { slotOutline } from '../shaft.js';
 
 
@@ -35,7 +36,7 @@ const cache = new Map();
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -72,6 +73,12 @@ export function gearGroup(geometry, {
 } = {}) {
   const group = svg('g', { class: 'gear' });
   const { path } = outlineFor(geometry, steps);
+
+  // The flanges stand out behind the teeth, faintly, so the teeth can be seen.
+  if (geometry.reach > geometry.ra) {
+    if (halo) group.appendChild(svg('circle', { r: geometry.reach, fill: 'var(--panel)' }));
+    group.appendChild(svg('circle', { r: geometry.reach, fill, 'fill-opacity': 0.45, stroke, 'stroke-width': strokeWidth * 0.8 }));
+  }
 
   // A gear on a higher axial plane sits *in front* of the one below it, and a
   // tint alone does not say so — least of all in dark mode, where the panel
@@ -429,7 +436,7 @@ export function buildTrainScene(model, layout, result, {
       holder,
       cx: px(position.x),
       cy: py(position.y),
-      radius: (geometry.internal ? geometry.r : geometry.ra) * scale,
+      radius: (geometry.internal ? geometry.r : geometry.reach ?? geometry.ra) * scale,
       label: node.name || node.id,
     });
 
@@ -449,7 +456,7 @@ export function buildTrainScene(model, layout, result, {
           running.push({ links, key: front.id, r: geometryOf(model, front).r * scale, pitch: pitch * scale });
         } else {
           belts.appendChild(svg('path', {
-            d, stroke: 'var(--text-faint)', 'stroke-width': 3, fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
+            d, stroke: 'var(--text-faint)', 'stroke-width': Math.max(3, (BELTS[node.belt]?.back ?? 0) * scale), fill: 'none', 'stroke-linecap': 'round', opacity: '0.75',
           }));
         }
       }
@@ -605,7 +612,7 @@ function planetaryParts(model, node, layout, ctx, host) {
     parts.push({
       nodeId: node.id, bodyId, holder, angleKey: bodyId,
       cx: px(centre.x), cy: py(centre.y),
-      radius: (geometry.internal ? geometry.r : geometry.ra) * scale,
+      radius: (geometry.internal ? geometry.r : geometry.reach ?? geometry.ra) * scale,
       ...extra,
     });
     return holder;
