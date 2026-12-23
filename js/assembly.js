@@ -6,15 +6,14 @@
  * one gear rebuilds nothing at all.
  */
 
-import { geometryOf, nodeById, planetarySpec, widthOf, handOf, chainEnds } from './train.js';
+import { geometryOf, nodeById, planetarySpec, widthOf, handOf } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { boreOutline } from './bore.js';
 import { gearGeometry } from './gearmath.js';
 import { rimRadius } from './involute.js';
-import { CHAINS } from './sprocket.js';
-import { BELTS, beltWidthOf } from './pulley.js';
 import { partLabel, partKey } from './shaft.js';
-import { pointsOn } from './loop.js';
+import { bandsOf } from './loop.js';
+import { spotsOf } from './holes.js';
 import { gearSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
 
 const HOLE = { steps: 48 };
@@ -107,16 +106,18 @@ export function assemblyOf(model, layout, box) {
     const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.gearIds[0] };
     for (const part of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, z: part.z ?? 0 });
   }
-  for (const node of model.nodes.filter((n) => n.link === 'belt' || n.link === 'chain')) {
-    const [a, b] = chainEnds(model, node).map((n) => box.gears.find((g) => g.id === n.id));
-    if (!a?.geometry || !b?.geometry) continue;
-    const end = (g) => ({ x: g.x, y: g.y, z: (g.z0 + g.z1) / 2 });
-    const points = pointsOn(box.loops[node.id]);
-    const chain = CHAINS[node.chain];
-    const belt = BELTS[node.belt];
-    const size = belt ? { thick: belt.back, width: beltWidthOf(node) } : chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
+  // Loose pins through two gears. They go round with the shaft, and nobody prints them.
+  for (const p of box.dowels.filter((d) => d.length)) {
+    const shaft = box.shafts.find((s) => s.id === p.shaftId);
     parts.push({
-      kind: chain ? 'chain' : 'belt', name: chain ? `${chain.label} chain` : belt ? `${belt.label} belt` : 'Toothed belt', print: false,
+      kind: 'dowel', name: 'Pins between gears', print: false, shaftId: shaft.id, x: shaft.x, y: shaft.y, z: p.z0, angleKey: p.owner,
+      key: `dowels ${[p.d, p.length, p.r, p.count, p.start]}`, build: () => spotsOf(p).flatMap((at) => tube(0, p.length, p.d / 2, 0, at)),
+    });
+  }
+  for (const { node, a, b, size, points, name } of bandsOf(model, box)) {
+    const end = (g) => ({ x: g.x, y: g.y, z: (g.z0 + g.z1) / 2 });
+    parts.push({
+      kind: node.link, name, print: false,
       key: `band ${JSON.stringify([end(a), end(b), size, box.loops[node.id].arcs])}`, build: () => bandSolid(points, end(a), end(b), size), x: 0, y: 0, z: 0,
     });
   }

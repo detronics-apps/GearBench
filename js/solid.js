@@ -251,12 +251,12 @@ function sided(skin, { ends, under, root, hole, width, features, fine }, geometr
 /* ------------------------------------------------------- round things -- */
 
 /** A ring, or a disc if `r0` is 0: collars, spacers, bearings, washers. */
-export function tube(z0, z1, r1, r0 = 0) {
+export function tube(z0, z1, r1, r0 = 0, { x = 0, y = 0 } = {}) {
   const skin = new Skin();
-  const outer = circleLoop(r1);
+  const outer = circleLoop(r1, undefined, x, y);
   skin.wall(lift(outer, z0), lift(outer, z1));
   if (r0 > 0) {
-    const inner = circleLoop(r0);
+    const inner = circleLoop(r0, undefined, x, y);
     skin.wall(lift(inner, z0), lift(inner, z1), true);
     skin.strip(lift(outer, z0), lift(inner, z0), false);
     skin.strip(lift(outer, z1), lift(inner, z1), true);

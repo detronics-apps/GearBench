@@ -15,6 +15,7 @@
  */
 
 import { CHAINS } from './sprocket.js';
+import { BELTS, beltWidthOf } from './pulley.js';
 import { chainEnds, nodeById, geometryOf, gearSpec, sprocketsBeside, stepsFromInput, addGear } from './train.js';
 
 const TAU = Math.PI * 2;
@@ -64,6 +65,18 @@ export const pointsOn = ({ arcs }) => arcs.flatMap((w) => {
     return { x: w.x + w.s * w.r * nx, y: w.y + w.s * w.r * ny, nx, ny };
   });
 });
+
+/** Every belt and chain as the band it is: the two wheels at its ends, its points, how thick and how wide. */
+export function bandsOf(model, { gears, loops }) {
+  return model.nodes.filter(isLoop).flatMap((node) => {
+    const [a, b] = chainEnds(model, node).map((n) => gears.find((g) => g.id === n.id));
+    if (!a?.geometry || !b?.geometry || !loops[node.id]) return [];
+    const chain = CHAINS[node.chain];
+    const belt = BELTS[node.belt];
+    const size = belt ? { thick: belt.back, width: beltWidthOf(node) } : chain ? { thick: chain.roller * 0.9, width: chain.gap * 1.7 } : { thick: Math.max(1, a.geometry.m), width: Math.min(a.width, b.width) * 0.9 };
+    return [{ node, a, b, size, points: pointsOn(loops[node.id]), name: chain ? `${chain.label} chain` : belt ? `${belt.label} belt` : 'Toothed belt' }];
+  });
+}
 
 /**
  * The loop one belt or chain makes, and where its tensioners stand on it.

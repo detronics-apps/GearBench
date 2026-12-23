@@ -9,6 +9,28 @@ was. And opening somebody's link, or a file, used to replace your own bench. Now
 yours is kept, and "Start from" puts it back. Files from other programs, or from a
 newer Gear Bench, are refused rather than half read.
 
+**Holes and pins in the side of a gear**, at Advanced on Gear train and Single
+gear. A ring of round holes takes weight off, and the bench says how much. Pins
+stand on the gear: a handle to turn it by, or something for a lever to follow. The
+buttons start you off with sizes that fit, and every field says how big it can get
+and what is in the way. Holes that leave the rim too thin, and pins that hit
+something as they go round, are reported. All of it is in the drawings, the 3D, the
+STL, the DXF and the parts list. In the DXF, pins are on a layer of their own.
+
+**Lock two gears together with pins.** For gears next to each other on one shaft.
+Both get holes in the same place, and loose pins go through them: dowel pins, plain
+rod of 2 to 12 mm cut to length, or a piece of 3D printer filament. The bench offers
+the sizes that fit and puts the pins on the parts list. They are never part of a gear. It says how much they can pass on, and warns
+when they have to do it alone and cannot.
+
+**Hexagonal holes and hex shafts.** Six flats turn the gear, with no key to make.
+The shaft is either hex bar in a size you can buy, with round ends for the bearings,
+or a hexagon cut on a round bar. The bench checks whether the corners would wear the
+hole round, which is what happens first in a printed gear.
+
+**Corrected: the drawing of a gear did not change with the play between the teeth.**
+The files were right, the picture was not.
+
 Pictures and SVGs of a shaft work again: the Shafts page could not save them.
 
 Also from that check: the page only runs its own code (a Content Security Policy),

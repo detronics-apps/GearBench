@@ -15,7 +15,7 @@ connection or the input speed.
 |---|---|
 | **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, with tensioners, straight or helical teeth. Move a gear by its handle and lock it in place. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
 | **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. |
-| **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways or straight-sided splines. Exports as DXF, STL, SVG or PNG. |
+| **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways, straight-sided splines or a hexagon, and holes or pins in its side. Exports as DXF, STL, SVG or PNG. |
 | **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. The same shaft as a beam, with the forces on it and its shear, bending and torque diagrams. On its own, or one out of the train. |
 | **Things to find** | Sixteen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
@@ -46,11 +46,14 @@ screen.
   the Willis equation, including the assembly condition and planet clearance.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
   the teeth can take in bending (Lewis). See Accuracy for what that leaves out.
-- **Shafts** — ball bearings, brass bushes, or a slotted hole with wing nuts; steps, stops, keys and splines; the load on each bearing from where the teeth push;
+- **Shafts** — ball bearings, brass bushes, or a slotted hole with wing nuts; steps, stops, keys, splines and hexagons; the load on each bearing from where the teeth push;
   bending and twisting together; and bearing life, `L₁₀ = (C/P)³` million turns.
 - **Upkeep** — oil thickness, how much to fill, when to change it, and whether the teeth will pit.
-- **Bores** — plain, one or two keyways to DIN 6885, or straight-sided splines to DIN 5463,
-  with the wall left between the slot and the tooth roots checked and reported.
+- **Bores** — plain, one or two keyways to DIN 6885, straight-sided splines to DIN 5463, or a
+  hexagon for hex bar, with the wall left between the slot and the tooth roots checked and reported.
+- **Holes and pins** — round holes in the side of a gear to save weight, pins for a handle or a
+  lever, and holes for loose pins (dowel pins, rod or filament) that lock two gears on one shaft
+  together, with what they can pass on.
 
 The **Positions and sizes** panel gives every shaft centre in one frame with the driving gear
 at the origin, plus the centre distance between each gear and the one it hangs off — the
@@ -139,7 +142,8 @@ js/involute.js        tooth profile generation, root fillets, measurement
 js/linalg.js          Gaussian elimination with rank and nullspace
 js/train.js           the train model, its equations and the solver (DEFAULT_RPM lives here)
 js/planetary.js       Willis, assembly conditions, torque split
-js/bore.js            bores, keyways and splines; DIN 6885 and DIN 5463
+js/bore.js            bores, keyways, splines and hexagons; DIN 6885 and DIN 5463
+js/holes.js           holes and pins in the side of a gear: what fits, what they weigh and can pass on
 js/layout.js          where every gear sits, axial planes, collisions
 js/phase.js           tooth phasing, so the animation actually meshes
 js/ratios.js          the ratio search
@@ -216,6 +220,9 @@ Standards followed:
 - **DIN 5463** straight-sided splines, medium series — indicative dimensions only. No fits,
   tolerances or root radii; enough to draw and to cut a first article from, not enough to
   specify a gearbox.
+- **Hex bar** — sizes across the flats that steel suppliers list. No tolerances.
+- **DIN 6325** dowel pins — the diameters and lengths one supplier stocks. What they pass on follows
+  the European yield model (Johansen), with a gap between the gears.
 - **IEC-style involute geometry**: `inv α = tan α − α` throughout, with the working pressure
   angle for profile-shifted pairs solved by Newton's method rather than approximated.
 

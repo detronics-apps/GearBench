@@ -173,7 +173,7 @@ export function render(ctx) {
   banners.append(...bannerList(problems, { emptyText: 'This train will run as drawn.' }));
 
   const side = selected ? sideFacts(box, selectedId) : null;
-  const putSides = (features, id = null) => update((draft) => { draft.train = updateNode(draft.train, id ?? selectedId, { features }); });
+  const putSides = (features) => update((draft) => { draft.train = updateNode(draft.train, selectedId, { features }); });
 
   /* -- the sidebar ----------------------------------------------------- */
 
@@ -234,7 +234,7 @@ export function render(ctx) {
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
       })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
-        .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. Pins make a handle, or lock it to the gear beside it.', run: () => ctx.openSheet?.('holes') }] : []),
+        .concat(side && aboutId === selectedId && atLeast('advanced') ? [{ label: 'Holes and pins', note: 'Holes in its side make it lighter. A pin makes a handle. Pins through it and the gear beside it lock the two together.', run: () => ctx.openSheet?.('holes') }] : []),
       remove: boxPicked && !box.open ? {
         label: 'Take the box away', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'none' } }; draft.selectedId = null; }),
       } : selected?.parent ? {

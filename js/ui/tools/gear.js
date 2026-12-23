@@ -53,9 +53,10 @@ export function render(ctx) {
   const asOwn = soloTrain(g);
   // Out of the train, a gear also has the holes that the pins of its neighbour go into.
   const box = node ? gearboxOf(state.train, layoutTrain(state.train), solved) : gearboxOf(asOwn, layoutTrain(asOwn));
-  const side = sideFacts(box, node?.id ?? 'solo', { solid: !(g.bore > 0) });
-  const features = side?.all ?? [];
-  const putSides = (list, id = null) => (id ? update((draft) => { draft.train = applyGearSettings(draft.train, id, { features: list }); }) : patch({ features: list }));
+  const side = sideFacts(box, node?.id ?? 'solo', { solid: !(g.bore > 0), loose: !node });
+  // The gear by itself: the loose pins through it are not part of it.
+  const features = (side?.all ?? []).map(({ dowel, ...f }) => f);
+  const putSides = (list) => patch({ features: list });
   const solo = node ? soloTrain({ ...g, features }) : asOwn;
   const geometry = geometryOf(solo, solo.nodes[0]);
   const load = node ? trainStrength(state.train, solved).gears[node.id] : null;

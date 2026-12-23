@@ -16,7 +16,7 @@
 
 import { gearGeometry, centreDistance, meshProblems, grooveOf, DEG } from './gearmath.js';
 import { BORE_TYPES } from './bore.js';
-import { MAX_FEATURES, MAX_COUNT } from './holes.js';
+import { MAX_FEATURES, MAX_COUNT, PIN_STOCK, pinSize } from './holes.js';
 import { createService, migrateService } from './service.js';
 import { MATERIALS, FACTORS, migrateFactors } from './strength.js';
 import { CHAINS, DEFAULT_CHAIN, sprocketGeometry, sprocketWidth } from './sprocket.js';
@@ -958,7 +958,11 @@ export function scaleTrain(model, factor) {
   for (const node of next.nodes) {
     scale(node, ['m', 'width', 'distance', 'push']);
     scale(node.fix, ['slotWidth', 'slotDepth', 'major']);
-    for (const f of node.features ?? []) scale(f, ['d', 'r', 'height']);
+    for (const f of node.features ?? []) {
+      scale(f, ['d', 'r', 'height', 'length']);
+      // Loose pins only come in the sizes they come in.
+      if (f.kind === 'dowel') f.d = pinSize(f.d, f.stock);
+    }
   }
   for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW', 'travel']);
   return next;
@@ -1036,13 +1040,16 @@ const inTable = (table, word) => typeof word === 'string' && Object.hasOwn(table
 const ownId = (id) => typeof id === 'string' && /^[a-z]{1,8}\d{1,9}$/i.test(id);
 /** What is on the side of a gear, from outside: the entries js/holes.js describes. */
 export const featuresFrom = (list) => (Array.isArray(list) ? list : [])
-  .filter((f) => ['hole', 'pin'].includes(f?.kind) && positive(f.d)).slice(0, MAX_FEATURES)
+  // A dowel joins two gears, so without the other one it is nothing.
+  .filter((f) => ['hole', 'pin', 'dowel'].includes(f?.kind) && positive(f.d) && (f.kind !== 'dowel' || ownId(f.into))).slice(0, MAX_FEATURES)
   .map((f) => ({
-    kind: f.kind, d: positive(f.d, 0.2, 2000), r: within(f.r, 0, 5000, 0),
+    kind: f.kind, d: f.kind === 'dowel' ? pinSize(positive(f.d), inTable(PIN_STOCK, f.stock) ? f.stock : 'dowel') : positive(f.d, 0.2, 2000), r: within(f.r, 0, 5000, 0),
     count: Math.round(within(f.count, 1, MAX_COUNT, 1)), start: turned(f.start),
     ...(f.kind === 'pin' ? {
       side: f.side === 'top' ? 'top' : 'bottom', height: positive(f.height, 0.2, 2000) || 5,
-      ...(ownId(f.into) ? { into: f.into } : {}),
+    } : {}),
+    ...(f.kind === 'dowel' ? {
+      stock: inTable(PIN_STOCK, f.stock) ? f.stock : 'dowel', into: f.into, ...(positive(f.length) ? { length: positive(f.length, 1, 200) } : {}),
       ...(within(f.play, 0, 5, null) === null ? {} : { play: within(f.play, 0, 5, 0) }),
     } : {}),
   }));

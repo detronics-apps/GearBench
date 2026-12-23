@@ -5,7 +5,7 @@
 import { nodeById, planetarySpec, widthOf, handOf, materialIdOf, chainEnds, geometryOf } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { resolveBore } from './bore.js';
-import { labelOf } from './holes.js';
+import { labelOf, stockOf } from './holes.js';
 import { materialOf } from './strength.js';
 import { partLabel, HOLD_LABEL } from './shaft.js';
 import { CHAINS } from './sprocket.js';
@@ -82,6 +82,11 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     for (const key of design.keys) add('key', 'Key', `${mm(key.width)} × ${mm(key.height)} × ${mm(key.length)} mm`, 'Steel', false, key.count);
   }
 
+  const called = (id) => nodeById(model, id)?.name || id;
+  for (const p of box.dowels.filter((d) => d.length)) {
+    const { id, label, cut, material } = stockOf(p);
+    add('dowel', `${cut ? `Pin from ${id}` : label}, ${called(p.owner)} to ${called(p.other)}`, `Ø${p.d} × ${mm(p.length)} mm`, id === 'filament' ? 'Filament' : materialOf(material).label, !!cut, p.count);
+  }
   for (const chain of chains) add('chain', `Chain, ${chain.front.name} to ${chain.rear.name}`, `${chain.size.label}, ${chain.links} links`, 'Steel', false);
   for (const node of model.nodes.filter((n) => n.link === 'belt')) {
     const [a, b] = chainEnds(model, node);
@@ -93,7 +98,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
   else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
 
-  const order = ['gear', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
+  const order = ['gear', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
   return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
     .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
 }

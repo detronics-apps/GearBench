@@ -20,7 +20,7 @@ const FONT = { 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'v
 const mm = (value) => fmtNum(Math.round(value * 10) / 10, 5);
 
 export function buildShaftView(shaft, {
-  wall, width = 860, height = 516, small = false, canvas = false, showGrid = false, picked = null, onPick = null,
+  dowels = [], wall, width = 860, height = 516, small = false, canvas = false, showGrid = false, picked = null, onPick = null,
 } = {}) {
   const { design } = shaft;
   // Full screen, the buttons for the picked part stand above the numbers.
@@ -157,6 +157,12 @@ export function buildShaftView(shaft, {
       holder.append(...ring(part.z0, part.z1, part.kind === 'screw' ? 0 : part.d / 2, part.D / 2, { fill: chosen ? 'var(--accent)' : 'var(--border-strong)', ...edge }));
     }
     root.appendChild(holder);
+  }
+
+  // Loose pins through two of the gears, whole, as if the gears were cut open.
+  for (const p of dowels) {
+    if (p.r + p.d / 2 > reach) continue;
+    root.append(...ring(p.z0, p.z1, p.r - p.d / 2, p.r + p.d / 2, { fill: 'var(--accent)', stroke: 'var(--accent-strong)', 'pointer-events': 'none' }).slice(0, p.count > 1 ? 2 : 1));
   }
 
   // Centre line, on top of everything, as it is on paper.

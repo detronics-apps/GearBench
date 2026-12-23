@@ -315,6 +315,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
   background: var(--accent-strong); color: var(--accent-ink); font-size: 12px;
 }
 .part-card .muted { margin: 0; }
+.part-card + .part-card, .part-card + .btn-row { margin-top: var(--space-4); }
 
 /* --- The handle that moves a gear, and its padlock --------------------- */
 

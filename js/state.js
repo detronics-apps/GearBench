@@ -227,7 +227,7 @@ function otherTools(incoming, base) {
       boreCount: gearWhole('boreCount', 0, 60),
       boreMajor: gear('boreMajor', 0, 5000),
       borePlay: gear('borePlay', 0, 5),
-      features: featuresFrom(incoming.gear?.features),
+      features: featuresFrom(incoming.gear?.features).filter((f) => f.kind !== 'dowel'),
       series: gearPick('series', ['I', 'II', 'any']),
       width: gear('width', 0.1, 5000),
       material: gearPick('material', Object.keys(MATERIALS)),

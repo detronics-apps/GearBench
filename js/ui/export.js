@@ -113,10 +113,8 @@ export function downloadAssembly(parts, name, phases = null) {
 }
 
 /** The whole train, at real centres — a drawing you could cut and bolt together. */
-export function downloadTrainDxf(model, layout, {
-  phases = null, name = 'gear-train', bore = 0, reference = false, boreFor = null, enclosure = [],
-} = {}) {
-  const entities = trainEntities(model, layout, { phases, bore, reference, steps: 24, boreFor, enclosure });
+export function downloadTrainDxf(model, layout, { name = 'gear-train', ...options } = {}) {
+  const entities = trainEntities(model, layout, { steps: 24, ...options });
   if (!entities.length) {
     toast('Nothing to export yet');
     return;

@@ -123,6 +123,8 @@ export function gearGroup(geometry, {
       const look = f.kind === 'hole' ? { fill: 'var(--panel)' } : f.side === 'bottom' ? { fill: 'var(--border-strong)' }
         : { fill: 'none', 'stroke-dasharray': `${(strokeWidth * 3).toFixed(3)} ${(strokeWidth * 2).toFixed(3)}` };
       group.appendChild(svg('circle', { cx: x.toFixed(4), cy: (-y).toFixed(4), r: f.d / 2, stroke, 'stroke-width': strokeWidth * 0.8, ...look }));
+      // The end of the loose pin that goes through it.
+      if (f.dowel) group.appendChild(svg('circle', { cx: x.toFixed(4), cy: (-y).toFixed(4), r: f.dowel / 2, fill: 'var(--accent)' }));
     }
   }
 

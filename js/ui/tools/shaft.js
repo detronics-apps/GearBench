@@ -75,6 +75,7 @@ export function render(ctx) {
   /* -- drawing --------------------------------------------------------- */
 
   const drawShaft = (room) => buildShaftView(shaft, {
+    dowels: box.dowels.filter((p) => p.shaftId === shaft.id && p.length),
     wall: box.wall, showGrid: ctx.drawing.showGrid, picked: picked && room !== FILE ? partKey(picked) : null, ...room,
     onPick: room.small || room === FILE ? null : pickPart,
   });

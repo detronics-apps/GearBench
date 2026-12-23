@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  spotsOf, roomOn, metalBeside, biggest, possible, sideProblems, suggestHoles, suggestPin, suggestHandle, suggestLock, pinTorque, gramsOf, labelOf, RIM, PIN_PLAY,
+  spotsOf, roomOn, metalBeside, biggest, possible, sideProblems, suggestHoles, suggestPin, suggestHandle, suggestDowels, dowelTorque, pinLengths, pinLength, pinSize, PIN_STOCK, gramsOf, labelOf, RIM, PIN_PLAY,
 } from '../js/holes.js';
 import { gearGeometry } from '../js/gearmath.js';
 import { gearOutline } from '../js/involute.js';
+import { materialOf } from '../js/strength.js';
 import { boreOutline } from '../js/bore.js';
 import { gearSolid, volumeOf } from '../js/solid.js';
 import { closed } from './closed.js';
@@ -59,7 +60,10 @@ test('it says what is wrong: through the teeth, into each other, or a thin rim',
   assert.match(said(hole({ r: 35 })), /error: The 6 holes run into the roots of the teeth/);
   assert.match(said(hole({ count: 30 })), /error: The 30 holes run into each other/);
   assert.match(said(hole({ r: 7 })), /error: .* the shaft hole/);
-  assert.match(said(hole(), pin()), /something else/);
+  assert.equal(said(hole(), pin()), 'error: The pin runs into the 6 holes. Make it smaller, or move it.', 'said once, not by both');
+  // Room to stand, but too near for the metal round the hole.
+  assert.match(said(hole(), pin({ r: 26.5 })), /^warn: Only 1\.0 mm is left between the pin and the 6 holes\. Under 2 mm/);
+  assert.equal(said(pin(), pin({ start: 40 })), '');
   assert.match(said(hole({ r: 31 })), /warn: .*rim of 3\.5 mm/);
   assert.equal(said(hole()), '');
   assert.equal(RIM * room.depth, 1.2 * 4.5);
@@ -73,7 +77,7 @@ test('what it suggests always fits, and says so when nothing does', () => {
     const holes = suggestHoles(room);
     if (holes) assert.deepEqual(sideProblems([holes], room), [], name);
     const handle = suggestHandle(room, holes ? [holes] : []);
-    if (handle) assert.deepEqual(sideProblems([...(holes ? [holes] : []), handle], room).filter((p) => p.level === 'error'), [], name);
+    if (handle) assert.deepEqual(sideProblems([...(holes ? [holes] : []), handle], room), [], name);
   }
   assert.equal(suggestHoles(roomOn(gear(12, 1), { type: 'plain', diameter: 8 })), null);
   assert.equal(suggestPin(roomOn(gear(12, 1), { type: 'plain', diameter: 8 })), null);
@@ -81,16 +85,43 @@ test('what it suggests always fits, and says so when nothing does', () => {
   assert.ok(suggestHoles(big).count >= 4 && suggestHoles(big).d > 15);
 });
 
-test('pins give at the foot, across, or in the hole, whichever is first', () => {
-  // By hand, steel on steel: 6 mm pin, 5 mm gap, 6 mm deep, so the push is 8 mm out.
-  // Bending: 140 · π · 6³ / 32 / 8 = 371 N. Three of them 20 mm out: 371 × 3 × 0.02 = 22.3 N·m.
-  const f = pin({ d: 6, count: 3, gap: 5, depth: 6 });
-  const { torque, by, arm } = pinTorque(f, 'steel', 'steel');
-  assert.equal(by, 'bend'); assert.equal(arm, 8);
-  near(torque, (140 * Math.PI * 216) / 32 / 8 * 3 * 0.02, 1e-9);
-  // Hard against each other a short thick pin crushes the hole, sooner in plastic.
-  assert.equal(pinTorque({ ...f, gap: 0, depth: 1 }, 'steel', 'pla').by, 'crush');
-  assert.ok(pinTorque({ ...f, gap: 0 }, 'steel', 'steel').torque > torque);
+test('loose pins give in one of three ways, whichever is first', () => {
+  const p = { stock: 'rod', d: 6, r: 20, count: 3, gap: 0, depth: 10 };
+  // No gap and thin plastic: the pin tilts and crushes both holes. Johansen: 0.414 · crush · d · t.
+  const weak = dowelTorque({ ...p, depth: 3 }, 'steel', 'pla');
+  const { crush } = materialOf('pla');
+  assert.equal(weak.by, 'crush');
+  near(weak.torque, ((Math.SQRT2 - 1) * crush * 6 * 3 * 3 * 20) / 1000, 1e-9);
+  // Deep in plastic it bends instead: √(2 · M · crush · d), with M = 140 · π · 6³ / 32 = 2969 N·mm.
+  const deep = dowelTorque({ ...p, depth: 40 }, 'steel', 'pla');
+  assert.equal(deep.by, 'bend');
+  near(deep.torque, (Math.sqrt(2 * ((140 * Math.PI * 216) / 32) * crush * 6) * 3 * 20) / 1000, 1e-9);
+  // Across a wide gap that push has a long arm: F · gap / 2 = M, near enough.
+  const far = dowelTorque({ ...p, gap: 100, depth: 40 }, 'steel', 'steel');
+  near(far.torque / (((140 * Math.PI * 216) / 32 / 50) * 0.06), 1, 0.02);
+  // Hard against each other in steel it is sheared: 140 · 0.577 · 28.27 · 3/4 = 1713 N each.
+  const tight = dowelTorque({ ...p, d: 6, depth: 40 }, 'hardened', 'hardened');
+  assert.ok(tight.torque <= (140 * 0.577 * (Math.PI * 9) * 0.75 * 0.06) + 1e-9);
+  // The same whichever gear is asked, since the pins belong to neither.
+  assert.deepEqual(dowelTorque(p, 'steel', 'nylon'), dowelTorque(p, 'nylon', 'steel'));
+  let last = Infinity;
+  for (const gap of [0, 1, 5, 20, 100]) { const { torque } = dowelTorque({ ...p, gap }, 'steel', 'steel'); assert.ok(torque > 0 && torque < last); last = torque; }
+  // Filament is the weak one, even between steel gears, and a hardened pin the strong one.
+  const [dowel, rod, filament] = ['dowel', 'rod', 'filament'].map((stock) => dowelTorque({ ...p, gap: 5, stock }, 'steel', 'steel').torque);
+  assert.ok(dowel > rod && rod > filament * 5, [dowel, rod, filament].join());
+});
+
+test('dowel pins come in the sizes that are sold, rod and filament are cut to length', () => {
+  assert.deepEqual([0.1, 2, 2.4, 5.9, 7.99, 13, 1000].map((d) => pinSize(d)), [2, 2, 2, 5, 6, 12, 20]);
+  assert.deepEqual([1, 3.9, 5, 99].map((d) => pinSize(d, 'rod')), [2, 3, 5, 12]);
+  assert.deepEqual([1, 2.85, 9].map((d) => pinSize(d, 'filament')), [1.75, 2.85, 2.85]);
+  assert.equal(pinLength({ d: 4 }, 45), 40);
+  assert.deepEqual(pinLengths({ d: 2.5 }, 9), [6, 8]);
+  assert.equal(pinLength({ d: 16 }, 30), 0, 'none that short');
+  assert.equal(pinLength({ d: 4, stock: 'rod' }, 45.26), 45.2);
+  assert.equal(pinLength({ d: 4, stock: 'rod', length: 13.7 }, 45), 13.7);
+  assert.equal(pinLength({ d: 4, stock: 'rod', length: 60 }, 45), 45, 'never sticking out');
+  for (const { sizes, material } of Object.values(PIN_STOCK)) { assert.deepEqual(sizes, [...sizes].sort((a, b) => a - b)); assert.ok(materialOf(material).id === material); }
 });
 
 test('a gear weighs what it is made of, less its holes', () => {
@@ -150,43 +181,82 @@ const stacked = (features, fix = 'plain') => {
   for (const id of ['g2', 'g3']) model = updateNode(model, id, { fix: { type: fix } });
   return updateNode(model, 'g3', { features });
 };
-/** The small one of the two on the counter shaft carries the pins: a big gear has room for holes. */
-const lockOf = (model, id = 'g3') => {
+const dowelsFor = (model, id = 'g3') => {
   const facts = sideFacts(boxOf(model), id);
   const [mate] = facts.mates;
-  return suggestLock(facts.room, mate.room, { into: mate.gear.id, width: mate.gear.width, clear: mate.clear, side: mate.side, on: facts.all, under: mate.gear.features });
+  return suggestDowels(facts.room, mate.room, { into: mate.gear.id, gap: mate.gap, long: mate.long, clear: mate.clear, on: facts.all, under: mate.gear.features });
 };
+const holesIn = (box, id) => box.gears.find((g) => g.id === id).features;
 
-test('pins into the next gear cut their own holes there, with play, and follow every change', () => {
-  let model = stacked([]);
-  const lock = lockOf(model);
-  assert.equal(lock.into, 'g2');
-  assert.equal(lockOf(stacked([]), 'g2'), null, 'holes in the small one would leave no rim under its teeth');
-  model = updateNode(model, 'g3', { features: [lock] });
-  const box = boxOf(model);
-  const [a, b] = ['g3', 'g2'].map((id) => box.gears.find((g) => g.id === id));
-  const [p] = a.features;
-  const [h] = b.features;
-  near(h.d, lock.d + PIN_PLAY);
-  assert.deepEqual([h.r, h.count, h.start, h.from], [lock.r, 3, lock.start, 'g3']);
-  // As long as the gap and as deep as asked.
-  near(p.gap, Math.min(Math.abs(b.z0 - a.z1), Math.abs(a.z0 - b.z1)));
-  near(p.height, p.gap + p.depth);
-  assert.ok(!box.problems.some((x) => x.side && x.level === 'error'), JSON.stringify(box.problems));
+test('loose pins belong to neither gear: both get the same holes, and nothing else', () => {
+  const lock = dowelsFor(stacked([]));
+  assert.ok(lock && lock.stock === 'dowel' && PIN_STOCK.dowel.sizes.includes(lock.d));
+  const box = boxOf(stacked([lock]));
+  const pick = ({ kind, d, r, count, start }) => ({ kind, d, r, count, start });
+  const want = { kind: 'hole', d: lock.d + PIN_PLAY, r: lock.r, count: 3, start: lock.start };
+  assert.deepEqual(holesIn(box, 'g3').map(pick), [want]);
+  assert.deepEqual(holesIn(box, 'g2').map(pick), [want]);
+  assert.ok(!box.problems.some((x) => x.side), JSON.stringify(box.problems.filter((x) => x.side)));
+  // Asked from the other gear it comes to the same thing.
+  const { into, ...same } = dowelsFor(stacked([]), 'g2');
+  assert.deepEqual([into, same], ['g3', (({ into: _, ...rest }) => rest)(lock)]);
 
-  const wider = boxOf(updateNode(model, 'g3', { features: [{ ...lock, count: 4, play: 0 }] })).gears.find((g) => g.id === 'g2').features[0];
-  assert.deepEqual([wider.count, wider.d], [4, lock.d]);
-  // Take that gear away and the pins that went into it go too.
-  const other = updateNode(model, 'g2', { features: [pin({ into: 'g3' })] });
-  assert.deepEqual(removeNode(other, 'g3').nodes.find((n) => n.id === 'g2').features, []);
+  // Neither solid grows by a hair: the pins are parts of their own.
+  const model = stacked([lock]);
+  const parts = assemblyOf(model, layoutTrain(model), box);
+  for (const id of ['g2', 'g3']) {
+    const t = parts.find((p) => p.nodeId === id).build();
+    closed(t, id);
+    let top = -Infinity; for (let i = 2; i < t.length; i += 3) top = Math.max(top, t[i]);
+    near(top, 20);
+  }
+  const pins = parts.find((p) => p.kind === 'dowel');
+  assert.equal(pins.print, false, 'bought, so not in the files to print');
+  closed(pins.build(), 'pins');
+  near(volumeOf(pins.build()), 3 * box.dowels[0].length * 32 * (lock.d / 2) ** 2 * Math.sin(Math.PI / 32), 1e-3);
 });
 
-test('pins that are asked to do too much alone are pointed out, unless keys do the work', () => {
-  const lock = { ...lockOf(stacked([])), d: 1 };
-  const strong = { inputTorque: 60 };
-  const say = (model) => boxOf({ ...model, ...strong }).problems.filter((p) => p.side && /pass(es)? on about/.test(p.text));
+test('the pins lie across the gap, as deep in one gear as in the other, and never stick out', () => {
+  const lock = dowelsFor(stacked([]));
+  const of = (over = {}, model = stacked([{ ...lock, ...over }])) => ({ box: boxOf(model), p: boxOf(model).dowels[0] });
+  const { box, p } = of();
+  const [a, b] = ['g2', 'g3'].map((id) => box.gears.find((g) => g.id === id));
+  assert.deepEqual([p.gap, p.long], [b.z0 - a.z1, b.z1 - a.z0]);
+  assert.equal(p.length, pinLengths(lock, p.long).at(-1), 'the longest there is that fits');
+  near(a.z1 - p.z0, p.z1 - b.z0); near(p.depth, a.z1 - p.z0);
+  const { p: short } = of({ length: 12 });
+  assert.equal(short.length, 12); near(short.depth, (12 - short.gap) / 2);
+  assert.equal(of({ length: 999 }).p.length, p.length, 'a length nobody sells is not used');
+  // Rod goes flush with both gears, and filament has a thinner hole.
+  const rod = of({ stock: 'rod' }).p;
+  assert.deepEqual([rod.length, rod.depth, rod.z0, rod.z1], [45, 20, a.z0, b.z1]);
+  const thread = of({ stock: 'filament', d: 1.75 });
+  near(holesIn(thread.box, 'g2')[0].d, 1.95); near(holesIn(thread.box, 'g3')[0].d, 1.95);
+  assert.match(partsList(stacked([{ ...lock, stock: 'filament', d: 1.75 }]), thread.box).find((row) => row.kind === 'dowel').name, /^Pin from filament/);
+  // Where nothing thicker goes in, filament is what is offered.
+  const small = { inner: 2, outer: 5.6, m: 0.5, depth: 1.1 };
+  assert.equal(suggestDowels(small, small, { into: 'g2', long: 12, clear: 2 })?.stock, 'filament');
+
+  // A thin gear is filled right up, and the rest goes into the thick one.
+  const thin = of({}, updateNode(stacked([lock]), 'g2', { width: 6 }));
+  const g2 = thin.box.gears.find((g) => g.id === 'g2');
+  assert.ok(thin.p.z0 >= g2.z0 - 1e-9 && thin.p.z1 <= thin.box.gears.find((g) => g.id === 'g3').z1 + 1e-9);
+  near(thin.p.depth, 6);
+
+  assert.match(boxOf({ ...stacked([{ ...lock, d: 2 }]), box: { ...PRESETS.compound.build().box, clearance: 80 } }).problems.filter((x) => x.side).map((x) => x.text).join(), /do not reach: they are 20 mm long and the gap is 40/);
+  // Taken off the shaft beside it, they say so, and leave no holes behind.
+  const apart = boxOf(updateNode(stacked([{ ...lock, into: 'g4' }]), 'g3', {}));
+  assert.deepEqual(holesIn(apart, 'g3'), []);
+  assert.match(apart.problems.find((x) => x.side).text, /join nothing/);
+  // Take that gear away and the pins to it go too.
+  assert.deepEqual(removeNode(updateNode(stacked([]), 'g2', { features: [{ ...lock, into: 'g3' }] }), 'g3').nodes.find((n) => n.id === 'g2').features, []);
+});
+
+test('loose pins that are asked to do too much alone are pointed out, unless keys do the work', () => {
+  const lock = { ...dowelsFor(stacked([])), d: 2 };
+  const say = (model) => boxOf({ ...model, inputTorque: 60 }).problems.filter((p) => p.side && /pass on about/.test(p.text));
   assert.equal(say(stacked([lock])).length, 1);
-  assert.match(say(stacked([lock]))[0].text, /break off|shear off|crush/);
+  assert.match(say(stacked([lock]))[0].text, /would (bend|shear off|crush the holes)/);
   assert.equal(say(stacked([lock], 'keyway')).length, 0);
 });
 
@@ -202,32 +272,61 @@ test('a pin is checked against everything it meets on its way round', () => {
   assert.match(said(updateNode(open, 'g2', { features: [pin({ side: mate.side, r: 8, d: 2, height: 9 })] })), /run(s)? into/);
 });
 
+test('a pin is checked against a chain that runs past it as well', () => {
+  // The chain of a bicycle runs round the big ring, right beside the small one.
+  const said = (over) => boxOf(updateNode(PRESETS.bicycle.build(), 'g2', { features: [pin({ side: 'top', height: 4, ...over })] })).problems.filter((p) => p.side).map((p) => p.text).join('\n');
+  assert.match(said({ r: 50 }), /runs into Big ring/);
+  assert.ok(!/the chain to/.test(said({ r: 50 })), 'inside the loop of the chain there is only the ring');
+  // On the cogs the chain comes in past the bigger cog beside its own.
+  const cog = boxOf(updateNode(PRESETS.bicycle.build(), 'g5', { features: [pin({ side: 'top', height: 10, r: 45 })] })).problems.filter((p) => p.side).map((p) => p.text).join('\n');
+  assert.match(cog, /the chain to Fast cog/);
+});
+
+test('what is offered suits where the gear is: beside the box wall, or with no box at all', () => {
+  const shut = boxOf(PRESETS.simple.build());
+  const facts = sideFacts(shut, 'g2');
+  assert.ok(facts.shut && facts.tall > 0 && facts.tall < 50);
+  const short = suggestPin(facts.room, facts.all, { side: facts.free, tall: facts.tall });
+  assert.ok(!boxOf(updateNode(PRESETS.simple.build(), 'g2', { features: [short] })).problems.some((p) => p.side), 'a suggested pin clears the wall');
+  assert.equal(sideFacts(shut, 'g2', { loose: true }).tall, Infinity);
+  // Between its neighbour and the wall, the side with the most room is the one that is used.
+  const { free, tall } = sideFacts(boxOf({ ...PRESETS.compound.build(), box: { mode: 'none' } }), 'g2');
+  assert.deepEqual([free, tall], ['top', Infinity]);
+});
+
 test('it survives saving, scaling, and coming from anywhere', () => {
-  const lock = lockOf(stacked([]));
+  const lock = { ...dowelsFor(stacked([])), length: 12, play: 0.1 };
   const model = stacked([hole({ r: 8, d: 2 }), lock]);
   const back = migrateTrain(JSON.parse(JSON.stringify(model)));
   assert.deepEqual(back.nodes.find((n) => n.id === 'g3').features, [hole({ r: 8, d: 2 }), lock]);
-  near(scaleTrain(model, 2).nodes.find((n) => n.id === 'g3').features[1].d, lock.d * 2);
+  const twice = scaleTrain(model, 2.2).nodes.find((n) => n.id === 'g3').features;
+  near(twice[0].d, 4.4); near(twice[1].r, lock.r * 2.2);
+  assert.equal(twice[1].d, pinSize(lock.d * 2.2), 'pins go to the next size down that is sold');
   assert.deepEqual(featuresFrom([null, 5, { kind: 'constructor', d: 4 }, { kind: 'hole', d: 'x' }, { kind: 'hole' }]), []);
   const [wild] = featuresFrom([{ kind: 'pin', d: 1e9, r: -4, count: 1e9, start: 1e9, side: 'x', height: 1e9, into: '__proto__', extra: 1 }]);
+  assert.deepEqual(featuresFrom([{ kind: 'dowel', d: 4, into: '__proto__' }, { kind: 'dowel', d: 4 }]), [], 'a pin to nowhere');
+  assert.deepEqual(featuresFrom([{ kind: 'dowel', stock: 'constructor', d: 1e9, into: 'g2' }])[0], { kind: 'dowel', stock: 'dowel', d: 20, r: 0, count: 1, start: 0, into: 'g2' });
   assert.deepEqual(wild, { kind: 'pin', d: 2000, r: 0, count: 60, start: 1e9 % 360, side: 'bottom', height: 2000 });
   assert.equal(featuresFrom(Array.from({ length: 99 }, () => hole())).length, 8);
   for (const nothing of [null, 'x', {}, 4]) assert.deepEqual(featuresFrom(nothing), []);
 });
 
 test('they are in the Single gear settings, the parts list, the DXF and the 3D files', () => {
-  let model = stacked([lockOf(stacked([]))]);
+  let model = stacked([dowelsFor(stacked([]))]);
   model = applyGearSettings(model, 'g4', { features: [pin({ side: 'top', r: 8, d: 2 })] });
   assert.equal(gearSettings(model, 'g3').features.length, 1);
   assert.equal(soloTrain({ ...gearSettings(model, 'g3') }).nodes[0].features.length, 1);
   const layout = layoutTrain(model);
   const box = boxOf(model);
   const list = partsList(model, box);
-  assert.ok(list.some((row) => row.kind === 'gear' && /3 pins Ø/.test(row.size)) && list.some((row) => /3 holes Ø/.test(row.size)));
+  assert.equal(list.filter((row) => row.kind === 'gear' && /3 holes Ø/.test(row.size)).length, 2, 'in both gears');
+  const [steel] = list.filter((row) => row.kind === 'dowel');
+  assert.deepEqual([steel.count, steel.make, steel.material], [3, false, 'Hardened steel']);
+  assert.match(steel.size, /^Ø[\d.]+ × \d+ mm$/);
 
   const entities = trainEntities(model, layout, { steps: 4, featuresFor: (n) => box.gears.find((g) => g.id === n.id).features });
-  assert.equal(entities.filter((e) => e.layer === DXF_LAYERS.pins.name).length, 4);
-  assert.equal(entities.filter((e) => e.type === 'circle' && e.layer === DXF_LAYERS.bore.name).length, 3);
+  assert.equal(entities.filter((e) => e.layer === DXF_LAYERS.pins.name).length, 1, 'only the pin that is part of a gear');
+  assert.equal(entities.filter((e) => e.type === 'circle' && e.layer === DXF_LAYERS.bore.name).length, 6);
 
   const parts = assemblyOf(model, layout, box);
   assert.equal(parts.find((p) => p.nodeId === 'g4').flip, true, 'pins only at the top, so it is turned over to print');

@@ -35,7 +35,9 @@ export function buildTopView(model, layout, box, {
   const inside = { w: width - EDGE * 2, h: height - (MARK + EDGE) * 2 };
   // A nut is drawn at its real size, and may need more room than the stub of a shaft.
   const pins = box.gears.flatMap((gear) => gear.features.filter((f) => f.kind === 'pin')
-    .map((f) => ({ gear, f, z0: f.side === 'bottom' ? gear.z1 : gear.z0 - f.height, z1: f.side === 'bottom' ? gear.z1 + f.height : gear.z0 })));
+    .map((f) => ({ gear, f, look: 'var(--border-strong)', z0: f.side === 'bottom' ? gear.z1 : gear.z0 - f.height, z1: f.side === 'bottom' ? gear.z1 + f.height : gear.z0 })));
+  // Loose pins between two gears are only seen where they cross the gap.
+  for (const p of box.dowels.filter((d) => d.length)) pins.push({ gear: box.gears.find((g) => g.id === p.owner), f: p, look: 'var(--accent)', ...p.at });
   // And so may a handle that stands out of the end of it all.
   const proud = Math.max(0, ...box.shafts.flatMap(nutsOn).map((p) => p.z1 - p.z0), ...pins.flatMap((p) => [box.outer.z0 - p.z0, p.z1 - box.outer.z1]));
   const scale = Math.min(inside.w / (x1 - x0), inside.h / box.size.width, proud ? (height - EDGE * 2) / (box.size.width + proud * 2) : Infinity, 9);
@@ -116,7 +118,7 @@ export function buildTopView(model, layout, box, {
     for (const pin of pins.filter((p) => shaft.gearIds.includes(p.gear.id))) {
       const rects = spotsOf(pin.f).map(() => svg('rect', {
         y: pz(pin.z0).toFixed(1), width: Math.max(1, pin.f.d * scale).toFixed(1), height: Math.max(1, (pin.z1 - pin.z0) * scale).toFixed(1),
-        fill: 'var(--border-strong)', stroke: 'var(--text-dim)', 'stroke-width': 0.7,
+        fill: pin.look, stroke: 'var(--text-dim)', 'stroke-width': 0.7,
       }));
       holder.append(...rects);
       going.push({ ...pin, rects });

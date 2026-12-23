@@ -136,3 +136,20 @@ carry a load for a living still needs ISO 6336.
 **What it does:** clicking the background of any view deselects everything, and the gearbox can be selected like a gear.
 **Why it is there:** "in any of the views, if I click on the background, it should deselect everything. So then I can make like nice screenshots."
 **For the skill:** a click on the background always means "select nothing", in every view. Buttons that float over a drawing keep clear of its labels: mark those with `data-clear`.
+
+### Holes and pins in the side of a gear            (v2.2.0, 2026-12-23)
+**What it does:** round holes that take weight off, a handle, a pin for a lever, and holes for loose pins that lock two gears on one shaft together.
+**Why it is there:** "Making cutouts. To save weight… connecting gears together. that are stacked… add like a handle to the gear. So that you can rotate it by hand. Or have a cam follower follow that pin… All of it is just like adding a circle to the side of the gear and patterning it around the center."
+**How it was decided:** those last words are the design: one list of circles on a gear, cut out or standing up. The buttons only fill in a first size that fits. What joins two gears is part of neither: "both gears get holes in the same location. And then metal off-the-shelf [pins] are used for the connection." So the pins are written down once, and both gears get their holes from that. They can be dowel pins in the lengths a supplier stocks, but also "a standard 2/3/4/5mm rod. Or even filament from a 3D printer", each with its own strength. A pin sweeps a whole ring as it turns, so it is checked against everything in that ring. The follower itself waits for motion in a line, with the racks.
+**Show it:** Compound train → Advanced → click Counter A → Holes and pins → Lock to Counter B, then Holes to save weight → 3D.
+
+### Hexagonal holes and hex shafts            (v2.2.0, 2026-12-23)
+**What it does:** six flats turn the gear instead of a key, on hex bar or on a hexagon cut on a round bar.
+**Why it is there:** "hexagonal cutouts for the center. And then for the shafts, using hex bars, or hex cuts on the shaft."
+**How it was decided:** measured across the flats, because that is how the bar is sold and what a spanner says. The sizes come from what suppliers list. The ends are always turned round, because an ordinary ball bearing has a round hole. The strength is that of the round bar inside the flats, which is on the safe side.
+**Show it:** Compound train → Shafts and bearings → pick the middle shaft → Gears are held by → Hexagon.
+
+### Other people's files and links            (v2.2.0, 2026-12-23)
+**What it does:** opens them without losing your own bench, and refuses a damaged one in plain words.
+**How it was decided:** found by a security check, by feeding the bench thousands of designs with a few values spoiled. That now runs with the other tests, on every change.
+**For the skill:** set the reader's own work aside before opening somebody else's, and give a button that puts it back.

@@ -90,92 +90,48 @@ driving pin) — this is the simpler "teeth removed from an ordinary gear" case.
 
 ---
 
-## Holes and pins in the side of a gear
+## Planetary stages, and an output shaft on the carrier
 
-*Asked for on 2026-12-23: "All of it is just like adding a circle to the side of
-the gear and patterning it around the center. Or choice then cut out of the
-gear."*
+*Asked for on 2026-12-23: "for planetary gears. To be able to make stages. Where
+one sun gear connects to the previous planetary gear set's carrier… and to be able
+to add an output shaft to the carrier."*
 
-**Where:** Single gear, and under Selected for a gear, pulley or sprocket in the
-train. A few round holes to save weight could be offered at Simple; the rest is
-Advanced.
+**Where:** Planetary set, as *Add → Another stage*, and on Gear train under *Add*
+for a planetary set. Each stage multiplies the ratio: two of 3.5 : 1 give 12.25 : 1
+in the same width across.
 
-One tool, four uses: a circle on the side of the gear, so far from the middle,
-repeated evenly round it, and either **cut out** or **standing up**.
+What there is already (tried on 2026-12-23): a set whose sun is on the carrier of
+the one before it can be built on Gear train, and the speeds come out right.
 
-- **Cutouts** to save weight.
-- **Pins and matching holes** that lock stacked gears together, so they turn as
-  one without a key each.
-- **A handle** to turn the gear by hand: one pin near the rim.
-- **A pin for a follower** that rides on it as the gear turns.
+What is missing:
 
-What it has to do:
+- **One button.** The next set with the same teeth, its sun on this carrier, its
+  ring held. Removable, like everything that can be added.
+- **Shafts of their own.** `shaftsOf` in `js/gearbox.js` puts the sun, the carrier
+  and the next sun on one shaft, although they turn at different speeds. Each needs
+  a shaft: the sun's from the input side, and the carrier's out of the other side,
+  carrying the next sun.
+- **The output shaft on the carrier:** a real one, with a key, spline or hexagon, a
+  bearing in the box, and a place on the Shafts page, in the 3D, the files and the
+  parts list. The last carrier of a row gets one by itself.
+- **The carrier as a part:** plates and pins for the planets, strong enough for the
+  torque, which grows with every stage. The last stage usually needs wider gears.
+- **One ring for all stages** if their teeth match: a long tube with teeth inside,
+  as in most small gearmotors.
 
-- **Model:** a list on the gear, because one gear may want both a handle and
-  cutouts: `{ kind: 'hole' | 'pin', d, r, count, start, side, height }`. Every
-  entry can be removed again.
-- **Limits:** a hole needs metal left to the tooth roots, to the shaft hole and
-  its key slot, and to its neighbours. Offer the biggest that fits and say what
-  stops it, in the way `boreProblems` does.
-- **Drawing and files:** the outline in the gears view and the DXF, the pin's
-  height in the view from above, and both in the 3D and the STL. `Skin.face` in
-  `js/solid.js` already takes holes, but the end faces of a gear are stitched
-  together in rings and would have to use it.
-- **Room:** a pin sticks out, so it can hit the gear in the next plane, the wall
-  or a belt. It has to count in the width of the gear and in the box.
-- **Locked together:** pressing one button on two stacked gears puts pins on one
-  and holes in the other, with some play for printing. Each pin then carries
-  `F = T / (count · r)`, which is worth checking.
-- **Weight:** show grams before and after, or a cutout is only decoration. The
-  volume of a solid is known already; the materials need a density.
-- **Strength:** "Can take" is tooth bending only and will not notice a rim that
-  has become too thin. Warn when it is.
-- **Follower, as a second step:** in a straight slot the pin gives `x = r·cos θ`,
-  a stroke of twice its distance from the middle. That is motion in a line, the
-  same new kind of output a rack needs, so do it after racks.
-
-Holes and pins first: they are only geometry. Then locking together. The
-follower last.
+Start with the shafts, because a single set with an output has the same fault.
 
 ---
 
-## Hexagonal holes and hex shafts
+## A lever or a slide that follows a pin
 
-*Asked for on 2026-12-23: "hexagonal cutouts for the center. And then for the
-shafts, using hex bars, or hex cuts on the shaft."*
+*Asked for on 2026-12-23: "Or have a cam follower follow that pin as the gear
+rotates."*
 
-**Where:** the shaft hole of a gear (Single gear, and "Gears are held by" on
-Shafts and bearings), beside Keyway and Spline. The shaft follows from it.
-
-Six flats turn the gear, so there is no key to make and none to lose. It is quick
-to print, and hex bar can be bought.
-
-Two kinds of shaft, one choice:
-
-- **Hex bar:** six-sided from end to end, with round ends turned on it for the
-  bearings, or bearings with a hexagonal hole.
-- **Hex cut on a round bar:** six flats only where a gear sits. The most that
-  fits in a round bar is `0.866 · d` across the flats.
-
-What it has to do:
-
-- **Hole:** a fifth entry in `BORE_TYPES`, measured across the flats, with a
-  little play of its own for printing. It then turns with the gear and reaches
-  the DXF and the STL the way a keyway does. The wall check has to use the
-  corners, `1.155 ×` the flats.
-- **Shaft:** `js/shaft.js` already has a step that is not round, for splines. A
-  hex step is the same idea with another outline. The corners of a hex bar stand
-  out like splines do, so collars and spacers have to clear them.
-- **Sizes:** offer common bar sizes, and check them against a supplier first.
-- **Strength:** take the round bar that fits inside the flats. That is on the safe
-  side. The flats press on the hole near the corners, which is what gives first
-  in a printed gear, so check that as the key is checked now.
-- **Ends:** a round end for a ball bearing cannot be thicker than the flats, or it
-  keeps traces of them.
-- **Parts list:** "hex bar, 8 mm across the flats" and the length.
-
-Smaller than the holes and pins above, and it does not depend on them: the 3D gear
-already takes a centre hole of any shape, which is how keyways work.
+The pin itself shipped in 2.2.0. What is missing is the thing that follows it. In a
+straight slot the pin gives `x = r·cos θ`, a stroke of twice its distance from the
+middle. That is motion in a line, the same new kind of output a rack needs, so do
+it after racks.
 
 ---
 
