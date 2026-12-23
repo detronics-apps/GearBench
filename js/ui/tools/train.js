@@ -218,7 +218,7 @@ export function render(ctx) {
         // Whichever of the two you are looking at is the one to take away and work on.
         shown.main === 'box' && shaft && !shaft.still ? { label: 'Design', run: () => designShaft(update, shaft.id) }
           : selected.chain ? { label: 'Chain', sheet: 'chain' }
-            : selected.belt && loopFor(model, selectedId) ? { label: 'Belt', sheet: 'belt' }
+            : selected.belt && atLeast('advanced') && loopFor(model, selectedId) ? { label: 'Belt', sheet: 'belt' }
             : selected.kind === 'gear' && !selected.belt && selected.link !== 'tension' ? { label: 'Design', run: () => designGear(update, selectedId) } : null,
       ].filter(Boolean) : [],
       addTitle: `Add to ${nameOf(model, aboutId)}`,
