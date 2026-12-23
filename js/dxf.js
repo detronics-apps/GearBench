@@ -19,6 +19,7 @@ import { gearOutline, rimRadius } from './involute.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
 import { spotsOf } from './holes.js';
+import { racksOf, rackOutline } from './rack.js';
 
 /** The layers a gear drawing is split across, so the cutter can pick one. */
 export const DXF_LAYERS = {
@@ -223,6 +224,13 @@ export function trainEntities(model, layout, {
       features: featuresFor?.(node) ?? [],
       rim: geometry.internal ? rimRadius(geometry) : null,
     }));
+  }
+  for (const { id } of racksOf(model)) {
+    const place = layout.racks[id];
+    const s = phases?.racks?.[id] ?? 0;
+    // Drawn on its own its teeth point up; here they point at the gear.
+    const put = ({ x, y }) => ({ x: place.x + place.along.x * (x + s) - place.dir.x * y, y: place.y + place.along.y * (x + s) - place.dir.y * y });
+    entities.push(polyline(rackOutline(place).map(put), { layer: DXF_LAYERS.profile.name }));
   }
   return entities;
 }

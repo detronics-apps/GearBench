@@ -13,11 +13,11 @@ connection or the input speed.
 
 | Tool | What it does |
 |---|---|
-| **Gear train** | Build a train gear by gear. Mesh, ring, shaft, belt and chain links, with tensioners, straight or helical teeth. Move a gear by its handle and lock it in place. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
+| **Gear train** | Build a train gear by gear. Mesh, ring, rack, shaft, belt and chain links, with tensioners, straight or helical teeth. Move a gear by its handle and lock it in place. Three views that swap like a video call: face on, the gearbox from above, and 3D. Scale it to the space you have, shift a chain between wheels, and get an upkeep plan and a parts list. Every speed, direction, ratio and torque, live. |
 | **Planetary set** | A sun, planets, a ring and a carrier. Choose what is held and what drives, see all six configurations at once, and check whether the set can actually be assembled. Put up to six in a row as stages, with an output shaft on the last carrier. |
 | **Single gear** | One gear, fully dimensioned, with real involute flanks and a proper root fillet. Set it by module or by pitch diameter. Add a keyway, two keyways, straight-sided splines or a hexagon, and holes or pins in its side. Exports as DXF, STL, SVG or PNG. |
 | **Shafts and bearings** | One shaft from end to end: its steps, end stop, collar or snap ring, key slots, and how long its bearings last. The same shaft as a beam, with the forces on it and its shear, bending and torque diagrams. On its own, or one out of the train. |
-| **Things to find** | Seventeen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
+| **Things to find** | Eighteen things this bench does that no label tells you, each with a hint until you find it. Under them, seventeen short lessons on what gearbox designers know, worked out on your own train. |
 | **How to use** | Every how-to, question and non-obvious feature, behind one search box that understands plain words rather than gear vocabulary. |
 | **Ratio solver** | State the ratio you need; get a shortlist of real tooth counts ranked by error and by how much metal you have to cut. One click drops the answer into the train designer. |
 
@@ -36,6 +36,8 @@ screen.
 
 - **External mesh** — teeth engaged side by side. Reverses direction: `n₂ = −n₁·z₁/z₂`.
 - **Internal mesh** — a pinion inside a ring gear. Keeps direction.
+- **Rack** — a straight bar with teeth, `π·d` of travel for every turn. It has an end, so the train goes
+  back and forth over the shortest travel in it, slowing down at both ends.
 - **Shaft (compound)** — two gears on one shaft. Same speed, and a step to the next axial
   plane, which is why compound gears that overlap on a flat drawing do not touch in reality.
 - **Free on the shaft** — a gear on a bush, with a speed of its own, such as the hour hand of a
@@ -164,6 +166,7 @@ js/gearbox.js         shafts, bearings, the box around a train, scaling to fit
 js/wrap.js            the smooth outline of a shrink-wrapped box, and its flat base
 js/strength.js        tooth bending strength, materials, shaft sizing, and the factors you can change
 js/loop.js            the path of a belt or chain round all its wheels, and its tensioners
+js/rack.js            racks: their teeth, their travel, and going back and forth
 js/sprocket.js        chain sizes and sprocket teeth
 js/pulley.js          belt sizes, pulley grooves and flanges
 js/chain.js           which wheels a chain or belt is on, its length and its pull
@@ -255,6 +258,8 @@ Where the figures are indicative rather than authoritative:
   here models friction, churning or bearing drag.
 - **Torque on a branched train** is reported as the input torque times the ratio, which is
   only correct while that shaft is the sole output. It is labelled as such on screen.
+- **A rack speeds up and slows down over a tenth of its travel at each end.** That is there to look right. The time
+  for one way has it in it, but the push needed to stop and start the weight is not worked out.
 - **The root fillet is a true tangent arc of 0.38·m**, the tip radius of a standard hob, not
   the trochoid a hob actually cuts. The difference is a few hundredths of a millimetre at the
   root and does not affect any dimension reported. It is fitted only where the profile runs

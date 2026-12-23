@@ -58,7 +58,7 @@ export function followMark(model, layout, phases, speeds, id, was = null) {
   const z = nodeById(model, id).z;
   const of = [id, z, ...pairs.flatMap((p) => [p.id, p.z])].join();
   const wear = was?.of === of ? was : { of, id, hits: Object.fromEntries(pairs.map((p) => [p.id, new Array(p.z).fill(0)])), last: {} };
-  const way = Math.sign(speeds?.[id] ?? 0);
+  const way = Math.sign(speeds?.[id] ?? 0) * (phases.way ?? 1);
   const steps = stepsFromInput(model);
   const here = layout.positions[id];
   if (!way) return wear;

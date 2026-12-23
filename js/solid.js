@@ -16,6 +16,8 @@ import { flangeSteps } from './pulley.js';
 import { slotOutline } from './shaft.js';
 import { hexagon, cornersOf } from './bore.js';
 import { possible, spotsOf } from './holes.js';
+import { rackOutline } from './rack.js';
+import { cutOut } from './wrap.js';
 
 const TAU = Math.PI * 2;
 const same = (a, b) => a.every((v, i) => Math.round(v * 1e5) === Math.round(b[i] * 1e5));
@@ -387,6 +389,23 @@ export function block(loop, z0, z1, holes = []) {
   return skin.out;
 }
 
+/**
+ * A rack on its side, teeth towards +y. Slanted teeth slide along it from layer to
+ * layer just as far as those of the gear turn round, so its ends slant as well.
+ * ponytail: no groove round the middle of a double helical one. A printer does not need it.
+ */
+export function rackSolid(spec, { width, hand = 1 }) {
+  const outline = rackOutline(spec);
+  const twist = twistAt(spec.geometry, width, hand);
+  const heights = spec.geometry.betaDeg ? (spec.geometry.helix === 'double' ? [0, width / 2, width] : [0, width]) : [0, width];
+  const layers = heights.map((z) => lift(outline.map((p) => ({ x: p.x + spec.geometry.r * twist(z), y: p.y })), z));
+  const skin = new Skin();
+  for (let i = 1; i < layers.length; i += 1) skin.wall(layers[i - 1], layers[i]);
+  skin.face(layers[0], [], false);
+  skin.face(layers.at(-1), [], true);
+  return skin.out;
+}
+
 /* ----------------------------------------------------- belts and boxes -- */
 
 /**
@@ -419,7 +438,8 @@ export function bandSolid(points, a, b, { thick, width }) {
  */
 export function housingSolids(box) {
   if (box.open || !box.side.outer.length) return null;
-  const [outer, inner] = [tidy(box.side.outer[0]), tidy(box.side.inner[0])];
+  const { full, bands } = pierce(box);
+  const [outer, inner] = [tidy(full[0]), tidy(full[1])];
   const { z0, z1 } = box.outer;
   const { wall } = box;
   const holes = (side) => {
@@ -440,13 +460,42 @@ export function housingSolids(box) {
 
   const tray = new Skin();
   const floor = holes('bottom');
-  tray.wall(lift(outer, z0 + wall), lift(outer, z1));
-  tray.wall(lift(inner, z0 + wall), lift(inner, z1 - wall), true);
+  let from = z0 + wall;
+  for (const { z0: a, z1: b, rest, taken } of bands) {
+    tray.wall(lift(outer, from), lift(outer, a));
+    tray.wall(lift(inner, from), lift(inner, a), true);
+    for (const loop of rest) tray.wall(lift(loop, a), lift(loop, b));
+    for (const loop of taken) { tray.face(lift(loop, a), [], true); tray.face(lift(loop, b), [], false); }
+    from = b;
+  }
+  tray.wall(lift(outer, from), lift(outer, z1));
+  tray.wall(lift(inner, from), lift(inner, z1 - wall), true);
   for (const h of floor) tray.wall(lift(h, z1 - wall), lift(h, z1), true);
   tray.face(lift(outer, z1), floor.map((h) => lift(h, z1)), true);
   tray.face(lift(inner, z1 - wall), floor.map((h) => lift(h, z1 - wall)), false);
   tray.face(lift(outer, z0 + wall), [lift(inner, z0 + wall)], false);
   return { tray: tray.out, lid: block(outer, z0, z0 + wall, holes('top')) };
+}
+
+/**
+ * The openings racks go through. Every layer of the wall gets a corner at every edge of
+ * every opening, whatever height that is at, or the layers would not join up.
+ */
+function pierce(box) {
+  let full = [tidy(box.side.outer[0]), tidy(box.side.inner[0]).reverse()];
+  const { wall, outer: { z0, z1 } } = box;
+  const bands = [...(box.openings ?? [])].sort((a, b) => a.z0 - b.z0).filter((o) => o.z0 > z0 + wall && o.z1 < z1 - wall);
+  for (const quad of bands.flatMap((o) => o.quads)) {
+    const cut = cutOut(full, quad);
+    if (!cut) return { full, bands: [] };
+    full = cut.split;
+  }
+  const cuts = bands.map((o) => o.quads.reduce((so, quad) => {
+    const cut = so && cutOut(so.rest, quad);
+    return cut && { ...so, rest: cut.rest, taken: [...so.taken, ...cut.taken] };
+  }, { ...o, rest: full, taken: [] }));
+  // ponytail: a rack that only just touches a wall leaves it whole. It is drawn, and nobody can miss it.
+  return { full, bands: cuts.every(Boolean) ? cuts : [] };
 }
 
 function toSegment(p, a, b) {

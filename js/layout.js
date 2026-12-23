@@ -16,6 +16,7 @@
 import { centreDistance } from './gearmath.js';
 import { rimRadius } from './involute.js';
 import { isLoop, loopOf } from './loop.js';
+import { racksOf, placeRack } from './rack.js';
 import { geometryOf, gearSpec, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf } from './train.js';
 
 const DEG = Math.PI / 180;
@@ -156,19 +157,22 @@ export function layoutTrain(model) {
   const lowest = Math.min(0, ...Object.values(planes));
   if (lowest) for (const id of Object.keys(planes)) planes[id] -= lowest;
 
+  const racks = Object.fromEntries(racksOf(model).map((rack) => [rack.id, placeRack(model, rack, positions[rack.parent])]));
+
   return {
     positions,
     planets,
     radii,
     planes,
     loops,
+    racks,
     planeCount: Math.max(1, ...model.nodes.map((n) => planes[n.id] + rowsOf(model, n))),
-    bounds: boundsOf(model, positions, radii, planets),
+    bounds: boundsOf(model, positions, radii, planets, racks),
     collisions: collisionsIn(model, positions, radii, planes),
   };
 }
 
-function boundsOf(model, positions, radii, planets) {
+function boundsOf(model, positions, radii, planets, racks) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -188,6 +192,8 @@ function boundsOf(model, positions, radii, planets) {
       grow(planet.x, planet.y, (spec.m * (spec.zPlanet + 2)) / 2);
     }
   }
+  // Room for a rack from one end of its travel to the other.
+  for (const { corners } of Object.values(racks)) for (const { x, y } of corners) grow(x, y, 0);
   if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
 }

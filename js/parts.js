@@ -69,6 +69,13 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
     add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 
+  for (const { name, parent, place, width } of box.racks) {
+    const node = nodeById(model, parent);
+    const { geometry } = place;
+    const slant = geometry.betaDeg ? `, ${TOOTH_CUTS[geometry.helix].label.toLowerCase()} ${mm(geometry.betaDeg)}°` : '';
+    add('rack', name, `module ${Number(geometry.mn.toFixed(3))}, ${place.teeth} teeth, ${mm(place.length)} × ${mm(place.height)} × ${mm(width)} mm${slant}${geometry.alphaN !== 20 ? `, ${mm(geometry.alphaN)}° pressure angle` : ''}`, materialOf(materialIdOf(model, node)).label, true);
+  }
+
   for (const shaft of box.shafts) {
     const { design } = shaft;
     add('shaft', `Shaft ${shaft.name}`, `${mm(design.length)} mm long, from ${barOf(shaft)}`, 'Steel', true);
@@ -102,7 +109,7 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
   if (oil?.fill) add('oil', 'Gear oil', `${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${Number(oil.fill.litres.toPrecision(2))} litres`, '', false);
   else if (oil) add('oil', oil.viscosity ? 'Gear oil' : 'Gear grease', 'enough to wet every tooth', '', false);
 
-  const order = ['gear', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
+  const order = ['gear', 'rack', 'carrier', 'shaft', 'bearing', 'bush', 'nut', 'key', 'dowel', 'collar', 'spacer', 'ring', 'screw', 'chain', 'belt', 'box', 'oil'];
   return [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
     .map(({ names, ...row }, i) => ({ nr: i + 1, name: names.join(', '), ...row }));
 }

@@ -27,7 +27,8 @@ import { boreProblems, boreOutline, resolveBore, cornersOf, flatsOf, HEX_BARS, H
 import { rimRadius } from './involute.js';
 import { grooveOf } from './gearmath.js';
 import { flangeSteps } from './pulley.js';
-import { wrapOutline, standOn } from './wrap.js';
+import { wrapOutline, standOn, cutOut } from './wrap.js';
+import { racksOf, opening, crossed, SLIDE, strokeOf } from './rack.js';
 import { layShaft, partLabel } from './shaft.js';
 import { bandsOf } from './loop.js';
 import { roomOn, sideProblems, nameOf as named, dowelTorque, pinLengths, pinLength, stockOf, PIN_PLAY } from './holes.js';
@@ -127,7 +128,7 @@ export { shaftIdOf };
 export function shaftsOf(model, result = null) {
   const groups = shaftGroups(model);
   const driven = new Set(Object.keys(model.drives || {}).map((id) => shaftIdOf(model, id)));
-  const feeds = new Set(model.nodes
+  const feeds = new Set([...model.nodes, ...racksOf(model)]
     .filter((n) => n.parent && n.link !== 'shaft' && n.link !== 'tension')
     .map((n) => shaftIdOf(model, n.parent)));
 
@@ -393,6 +394,10 @@ export function gearboxOf(model, layout, result = null) {
     };
   });
   const gearOf = (id) => gears.find((g) => g.id === id);
+  const racks = racksOf(model).map((rack) => {
+    const { z0, z1 } = gearOf(rack.parent);
+    return { ...rack, place: layout.racks[rack.id], z0, z1, width: z1 - z0 };
+  });
 
   const dowels = addSides(gears, shafts);
 
@@ -413,10 +418,16 @@ export function gearboxOf(model, layout, result = null) {
     // Two teeth of slack is more than a chain or belt stretches before it is worn out.
     shaft.slot = { dx: dir.x, dy: dir.y, width: shaft.bearing.D, travel: shaft.settings.travel || Math.max(4, Math.round(2 * (loop?.pitch ?? 5))) };
   }
+  /** A gear with a rack needs room for the back of it. The ends go out through the wall. */
+  const beforeRack = (g) => racks.filter((r) => r.parent === g.id).map(({ place: { at, far } }) => {
+    const corners = [at(-g.r, 0), at(g.r, 0), at(g.r, far), at(-g.r, far)];
+    const [xs, ys] = [corners.map((p) => p.x), corners.map((p) => p.y)];
+    return { ...g, r: far, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  });
   /** A wheel in a slot needs room at both ends of it. */
   const placesOf = (set) => set.flatMap((g) => {
     const slot = shaftOf(shafts, g.id)?.slot;
-    return [g, ...(slot ? [-0.5, 0.5] : []).map((k) => {
+    return [g, ...beforeRack(g), ...(slot ? [-0.5, 0.5] : []).map((k) => {
       const [dx, dy] = [slot.dx * slot.travel * k, slot.dy * slot.travel * k];
       return { ...g, x: g.x + dx, y: g.y + dy, x0: g.x0 + dx, x1: g.x1 + dx, y0: g.y0 + dy, y1: g.y1 + dy };
     })];
@@ -502,16 +513,38 @@ export function gearboxOf(model, layout, result = null) {
   const round = (offset) => wrapOutline(circles.flat(), blend, offset);
   const skin = wrapped ? round(clearance + wall) : null;
   const flat = (rects, a, b) => rects.map((r) => ({ x0: r.x0, x1: r.x1, y0: r[`${a}0`], y1: r[`${b}1`] }));
+  const side = open ? NO_WALLS : wrapped
+    ? { inner: round(clearance), outer: box.base === null ? skin : standOn(skin, outer.y0) }
+    : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) };
+  // Where racks go through the wall. Gears in one plane are level, so their racks share one height.
+  const openings = open ? [] : racks.reduce((list, r) => {
+    const quad = opening(r.place);
+    const same = list.find((o) => r.z0 - SLIDE < o.z1 && o.z0 < r.z1 + SLIDE);
+    // Two racks through one place is reported as wrong. The first of them gets its opening.
+    if (same?.quads.some((other) => crossed(other, quad))) return list;
+    if (!same) list.push({ z0: r.z0 - SLIDE, z1: r.z1 + SLIDE, quads: [quad] });
+    else Object.assign(same, { z0: Math.min(same.z0, r.z0 - SLIDE), z1: Math.max(same.z1, r.z1 + SLIDE), quads: [...same.quads, quad] });
+    return list;
+  }, []);
   return {
-    ...box, gap, shafts, gears, dowels, rooms, outer, open, loops: layout.loops ?? {},
+    ...box, gap, shafts, gears, racks, openings, dowels, rooms, outer, open, loops: layout.loops ?? {},
     // Length along the train, height as seen from the side, width along the shafts.
     size: { length: outer.x1 - outer.x0, height: outer.y1 - outer.y0, width: outer.z1 - outer.z0 },
     top: open ? NO_WALLS : { inner: unionOutline(flat(rooms, 'z', 'z')), outer: unionOutline(flat(outsides, 'z', 'z')) },
-    side: open ? NO_WALLS : wrapped
-      ? { inner: round(clearance), outer: box.base === null ? skin : standOn(skin, outer.y0) }
-      : { inner: unionOutline(flat(rooms, 'y', 'y')), outer: unionOutline(flat(outsides, 'y', 'y')) },
+    side,
+    // The same walls with the openings in them, for a drawing: every edge has its material on the left.
+    pierced: openings.length ? { outer: openings.flatMap((o) => o.quads).reduce((loops, quad) => cutOut(loops, quad)?.rest ?? loops, walls(side)), inner: [] } : side,
+    // All of it, with everywhere a rack ever gets.
+    reach: [...racks.flatMap((r) => r.place.corners)].reduce((all, p) => ({ x0: Math.min(all.x0, p.x), x1: Math.max(all.x1, p.x), y0: Math.min(all.y0, p.y), y1: Math.max(all.y1, p.y) }), outer),
     problems: [...boxProblems({ model, shafts, gears, clearance, wall }), ...unheld, ...pinProblems({ model, shafts, gears, dowels, loops: layout.loops ?? {}, inside: open ? null : { z0: outer.z0 + wall, z1: outer.z1 - wall } })],
   };
+}
+
+/** The outline of a wall as loops with their material on the left: round the outside one way, and round the inside the other. */
+export function walls({ outer, inner }) {
+  const area = (loop) => loop.reduce((sum, p, i) => { const q = loop[(i + 1) % loop.length]; return sum + p.x * q.y - q.x * p.y; }, 0);
+  const way = (loop, sign) => (area(loop) * sign < 0 ? [...loop].reverse() : loop);
+  return [...outer.map((l) => way(l, 1)), ...inner.map((l) => way(l, -1))];
 }
 
 /**
@@ -1015,9 +1048,12 @@ export function trainStrength(model, result) {
 
   const gears = {};
   const thrust = {};
-  for (const mesh of meshes) {
-    const pair = [nodeById(model, mesh.parent), mesh];
-    const [driver, follower] = (steps[pair[0].id] ?? 0) <= (steps[pair[1].id] ?? 0) ? pair : [pair[1], pair[0]];
+  const racks = racksOf(model);
+  // A train that goes back and forth bends every tooth both ways.
+  const swings = !!strokeOf(model, result?.speeds);
+  for (const mesh of [...meshes, ...racks]) {
+    const pair = [nodeById(model, mesh.parent), ...(mesh.link ? [mesh] : [])];
+    const [driver, follower] = !mesh.link || (steps[pair[0].id] ?? 0) <= (steps[pair[1].id] ?? 0) ? pair : [pair[1], pair[0]];
 
     for (const node of pair) {
       if (gears[node.id]) continue;
@@ -1031,9 +1067,10 @@ export function trainStrength(model, result) {
       const able = toothCapacity(spec, {
         width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
       });
-      const factor = (idler ? factorsOf(model).idler : 1) / factorsOf(model).margin;
+      const both = idler || swings;
+      const factor = (both ? factorsOf(model).idler : 1) / factorsOf(model).margin;
       gears[node.id] = {
-        ...able, idler,
+        ...able, idler, both,
         force: able.force * factor,
         torque: able.torque * factor,
         load: Math.abs(load.torque),
@@ -1050,7 +1087,7 @@ export function trainStrength(model, result) {
     const way = Math.sign(body(driver.id)?.rpm || 0) * handOf(model, driver);
     const add = (id, value) => { thrust[id] = (thrust[id] || 0) + value; };
     add(shaftIdOf(model, driver.id), way * push);
-    add(shaftIdOf(model, follower.id), -way * push);
+    if (follower) add(shaftIdOf(model, follower.id), -way * push);
   }
 
   for (const node of model.nodes) if (node.kind === 'planetary') Object.assign(gears, setStrength(model, node, result));

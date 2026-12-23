@@ -14,7 +14,7 @@
 import { nodeById, geometryOf, handOf, isLoose, materialIdOf, planetarySpec, TOOTH_CUTS } from './train.js';
 import { boreSpecOf } from './gearbox.js';
 import { partById, partName, outputBody } from './stages.js';
-import { gearPart, shaftPart } from './assembly.js';
+import { gearPart, rackPart, shaftPart } from './assembly.js';
 import { shaftLoads, assumedLoads, shaftDuty } from './loads.js';
 import { coordinateTable, originNode } from './layout.js';
 import { resolveBore } from './bore.js';
@@ -26,6 +26,7 @@ import { barOf } from './parts.js';
 import { howOften } from './upkeep.js';
 import { BELTS } from './pulley.js';
 import { CHAINS } from './sprocket.js';
+import { strokeOf, turnsPerStroke, rackForces, SLIDE, SPARE } from './rack.js';
 import { fmtNum, fmtRatio, fmtHours, fmtDirection } from './format.js';
 
 /** All of it, one gear with its shaft, or just the gear. */
@@ -82,6 +83,19 @@ export function gearSheets({ model, box }) {
       geometry, width: long, hand: handOf(model, node), material, member, shaft, features: gear.features,
       bore: geometry.internal ? null : boreSpecOf(node, shaft),
     }, gear.id, node.name || gear.id);
+  }
+  return [...sheets.values()];
+}
+
+/** Every different rack. They say nothing of which way they point, because that is not in the part. */
+export function rackSheets({ model, box }) {
+  const sheets = new Map();
+  for (const rack of box.racks) {
+    const hand = handOf(model, nodeById(model, rack.parent));
+    const at = JSON.stringify([rackPart(rack.place, { width: rack.width, hand }).key, materialIdOf(model, nodeById(model, rack.parent))]);
+    if (!sheets.has(at)) sheets.set(at, { rack, ids: [], names: [] });
+    sheets.get(at).ids.push(rack.id);
+    sheets.get(at).names.push(rack.name);
   }
   return [...sheets.values()];
 }
@@ -183,6 +197,36 @@ function neighbours({ model, layout }, id) {
   });
 }
 
+function rackBlocks(work, { rack, ids, names }) {
+  const { model, box, result } = work;
+  const { place, parent, width } = rack;
+  const { geometry: g } = place;
+  const stroke = strokeOf(model, result.speeds);
+  const forces = rackForces(model, result);
+  const open = (v) => mm(v + 2 * SLIDE);
+  return [
+    names.length > 1 ? text(`Make ${names.length} of these, all the same: ${list(names)}.`) : null,
+    draw('rack', ids[0]),
+    facts([
+      ['Teeth', `${place.teeth}, of which ${SPARE} at each end are spare`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
+      ['Teeth are', g.betaDeg ? `${TOOTH_CUTS[g.helix].label.toLowerCase()}, ${fmtNum(g.betaDeg, 4)}°, to match the gear` : 'straight'],
+      ['Length', `${mm(place.length)} mm`], ['Height, back to tooth tip', `${mm(place.height)} mm`], ['Width', `${mm(width)} mm`],
+      ['From one tooth to the next', `${mm(place.pitch)} mm`], ['Depth of a tooth', `${mm(place.ha + place.hf)} mm`], ['Sides of a tooth lean over', `${fmtNum(g.alphaDeg, 4)}°`],
+      ['Material', materialOf(materialIdOf(model, nodeById(model, parent))).label],
+      box.open ? null : ['Opening in the wall, at both ends', `${open(width)} mm along the shafts × ${open(place.height)} mm`],
+    ]),
+    head('In the gearbox'),
+    grid([['name', 'Rack'], ['on', 'Moved by'], ['away', 'Its back to the middle of the gear, mm', 1], ['travel', 'Travel, mm', 1], ['turn', 'For one turn, mm', 1], ['speed', 'mm/s', 1], ['push', 'Push, N', 1]], ids.map((id) => {
+      const own = box.racks.find((r) => r.id === id);
+      const now = stroke?.racks.find((r) => r.id === id);
+      return {
+        name: own.name, on: partName(model, own.parent), away: mm(own.place.far), travel: mm(now?.moves ?? own.place.travel), turn: mm(own.place.perTurn),
+        speed: now?.speed ? fmtNum(now.speed, 3) : '—', push: forces[id] ? fmtNum(forces[id], 3) : '—',
+      };
+    })),
+  ].filter(Boolean);
+}
+
 /* ------------------------------------------------------------- one shaft -- */
 
 function runsIn(shaft) {
@@ -240,7 +284,7 @@ function gearboxBlocks(work) {
     ]),
     head('Shafts, and where they go'),
     grid([['name', 'Shaft'], ['role', 'It is the'], ['x', 'X, mm', 1], ['y', 'Y, mm', 1], ['rpm', 'rpm', 1], ['torque', 'N·m', 1], ['hole', 'Hole in the wall, mm', 1]], box.shafts.map((s) => ({
-      name: s.name, role: s.role, x: mm(s.x - from.x), y: mm(s.y - from.y),
+      name: s.name, role: s.role === 'idler' && box.racks.some((r) => s.gearIds.includes(r.parent)) ? 'shaft for the racks' : s.role, x: mm(s.x - from.x), y: mm(s.y - from.y),
       rpm: s.still ? 'still' : Number.isFinite(s.rpm) ? fmtNum(s.rpm, 4) : '—', torque: s.torque === null ? '—' : fmtNum(s.torque, 3),
       hole: s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
     }))),
@@ -279,11 +323,12 @@ export function buildSteps({ model, box, chains, belts, upkeep, result }) {
     box.open ? null : box.shafts.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time. Turn them until the teeth drop in between each other. Never force one.' : 'Lower the shaft in with its bearings.',
     sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
     chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
+    box.racks.length ? `Slide ${list(box.racks.map((r) => r.name))} in${box.open ? '' : ' through the opening in the wall'}, teeth to the gear, and turn the input until ${box.racks.length > 1 ? 'all of them are' : 'it is'} half-way.${box.racks.length > 1 ? ' If one is further along than the others, pull it out and put it in one tooth over.' : ''} Then fit whatever stops the motor at each end, such as a switch. The motor has to be one that can go both ways.` : null,
     slots.length ? `Slide ${list(slots.map((s) => s.name))} along until the chain or belt gives a little when you press on it, and no more. Then do up the nuts.` : null,
     oil?.fill ? `Pour in the oil: ${oil.viscosity ? `ISO VG ${oil.viscosity}, ` : ''}about ${fmtNum(oil.fill.litres, 2)} litres, until it is ${fmtNum(oil.fill.depth, 3)} mm deep.` : oil ? `Put ${oil.viscosity ? 'oil' : 'grease'} on all the teeth.` : null,
     box.open ? null : 'Put the lid on and press it down evenly, so that every bearing goes into its hole straight. The design has no screw holes yet: use clamps, glue, or drill your own where there is room.',
-    turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
-    'Then let it run without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.',
+    box.racks.length ? 'Turn the input by hand until the racks are at one end of their travel, and then all the way back. It should turn just as easily everywhere. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.' : turns > 0 && turns < 1000 ? `Turn the input round ${turns === 1 ? 'once' : `${turns} times`} by hand, so that the output goes round at least once. It should turn just as easily all the way. A tight spot that keeps coming back is a burr on a tooth, or a bent shaft.` : 'Turn the input by hand. It should turn just as easily all the way.',
+    `Then let it run${box.racks.length ? ' back and forth' : ''} without a load for ten minutes, and feel the walls beside each shaft. Warm is fine. Too hot to keep your hand on is not.`,
   ].filter(Boolean);
 }
 
@@ -310,17 +355,20 @@ function upkeepBlocks({ upkeep }) {
 export function reportOf(work, { scope = 'all', id = null } = {}) {
   const { model, box, result, strength, parts, problems } = work;
   const gears = gearSheets(work);
+  const racks = rackSheets(work);
   const shafts = shaftSheets(work);
   const gearPage = (sheet) => ({ id: `gear-${sheet.ids[0]}`, title: sheet.long ? sheet.names.join(' + ') : sheet.names[0], also: sheet.long ? 0 : sheet.names.length - 1, level: 2, sheet, blocks: gearBlocks(work, sheet) });
+  const rackPage = (sheet) => ({ id: `rack-${sheet.ids[0]}`, title: sheet.names[0], also: sheet.names.length - 1, level: 2, rack: sheet.rack, blocks: rackBlocks(work, sheet) });
   const shaftPage = (sheet) => ({ id: `shaft-${sheet.shaft.id}`, title: `Shaft ${sheet.names[0]}`, also: sheet.names.length - 1, level: 2, shaft: sheet.shaft, blocks: shaftBlocks(work, sheet) });
 
   if (scope !== 'all') {
     const own = gears.find((s) => s.ids.includes(id)) ?? gears.find((s) => s.ids[0]?.startsWith(`${id}.`)) ?? gears[0];
     const on = scope === 'pair' ? shafts.find((s) => s.shaft.gearIds.some((g) => g === id) || s.shaft.gearIds.some((g) => own.ids.includes(g))) : null;
-    return { title: own.names[0], front: null, chapters: [gearPage(own), on && shaftPage(on)].filter(Boolean).map((c) => ({ ...c, level: 1 })) };
+    return { title: own.names[0], front: null, chapters: [gearPage(own), on && shaftPage(on), ...(on ? racks.filter((s) => own.ids.includes(s.rack.parent)).map(rackPage) : [])].filter(Boolean).map((c) => ({ ...c, level: 1 })) };
   }
 
   const output = outputBody(model, result);
+  const stroke = strokeOf(model, result.speeds);
   const input = result.bodies.find((b) => b.id === result.referenceId);
   const open = problems.filter((p) => p.level !== 'info').length;
   const partRows = (make) => parts.filter((p) => !!p.make === make);
@@ -333,6 +381,7 @@ export function reportOf(work, { scope = 'all', id = null } = {}) {
         output && Number.isFinite(output.rpm) ? ['Out', `${fmtNum(Math.abs(output.rpm), 4)} rpm, ${fmtDirection(output.rpm)}`] : null,
         output?.ratio ? ['Ratio', fmtRatio(output.ratio)] : null,
         output?.torque ? ['Turning force out', `${fmtNum(Math.abs(output.torque), 4)} N·m from ${fmtNum(model.inputTorque, 3)} N·m in`] : null,
+        stroke ? ['Goes back and forth', `${mm(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s${input ? `, ${fmtNum(turnsPerStroke(stroke, input.rpm), 3)} turns of the input` : ''}, and then the other way`] : null,
         strength.maxInputTorque ? ['Can take', `${fmtNum(strength.maxInputTorque, 3)} N·m in`] : null,
         [box.open ? 'Over everything' : 'Outside', `${Math.round(box.size.length)} × ${Math.round(box.size.height)} × ${Math.round(box.size.width)} mm`],
         ['Shafts', String(box.shafts.length)],
@@ -342,6 +391,7 @@ export function reportOf(work, { scope = 'all', id = null } = {}) {
     chapters: [
       { id: 'gearbox', title: 'The gearbox', level: 1, blocks: gearboxBlocks(work) },
       ...gears.map(gearPage),
+      ...racks.map(rackPage),
       ...shafts.map(shaftPage),
       { id: 'build', title: 'Putting it together', level: 1, blocks: [steps(buildSteps(work))] },
       {

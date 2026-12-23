@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planetaryTrain, differentialTrain } from './fixtures.js';
-import { createTrain, addGear, addPlanetary, updateNode, setMember, solveTrain, migrateTrain, removeNode, nodeById, shaftIdOf, toggleGround, scaleTrain } from '../js/train.js';
+import { createTrain, addGear, addPlanetary, updateNode, setMember, solveTrain, migrateTrain, removeNode, nodeById, shaftIdOf, toggleGround, scaleTrain, planetarySpec } from '../js/train.js';
 import { MEMBERS, addStage, stagesOf, sidesOf, sendOut, canFlip, torquesOf, partById, setFix, buildOf, throughOf, outputBody } from '../js/stages.js';
 import { layoutTrain } from '../js/layout.js';
 import { gearboxOf, trainStrength, shaftOf, setCuts, applyGearSettings } from '../js/gearbox.js';
@@ -260,4 +260,12 @@ test('the Planetary page counts its stages, and only when something is held', ()
   assert.equal(planetaryModel({ ...p, stages: 1 }).nodes[0].name, 'Epicyclic');
   assert.equal(migrate({ ...defaults(), planetary: { ...p, stages: 1e9, shown: -4 } }).planetary.stages, 6);
   assert.equal(nodeById(planetaryModel(p), 'p3').parent, 'p2');
+});
+
+test('a file cannot give a set a ring its planets do not fit in, nor hang a belt on it', () => {
+  const nodes = [{ id: 'p1', kind: 'planetary', zSun: 24, zPlanet: 18, zRing: 3 }, { id: 'g2', kind: 'gear', z: 20, parent: 'p1', link: 'belt', parentMember: 'carrier' }];
+  const model = migrateTrain({ nodes });
+  assert.equal(planetarySpec(model, model.nodes[0]).zRing, 60);
+  assert.equal(model.nodes[1].link, 'shaft');
+  assert.equal(addGear(model, 'p1', 'belt').model.nodes.at(-1).link, 'shaft');
 });

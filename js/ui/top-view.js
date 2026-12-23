@@ -26,13 +26,14 @@ const EDGE = 14;
 const nutsOn = (shaft) => (shaft.design?.parts ?? []).filter((p) => p.kind === 'nut');
 
 export function buildTopView(model, layout, box, {
-  selectedShaft = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
+  selectedShaft = null, selectedRack = null, width = 300, height = 150, bare = false, small = false, showGrid = false, showLabels = true, onPick = null, onBox = null, boxPicked = false,
 } = {}) {
   // A bearing can be wider than the box is long. That is a problem, and it is
   // reported; the drawing still has to show it.
   const reach = box.shafts.map((s) => (s.bearing && !bare ? (nutsOn(s)[0]?.D ?? s.bearing.D) / 2 : 0));
-  const x0 = Math.min(box.outer.x0, ...box.shafts.map((s, i) => s.x - reach[i]));
-  const x1 = Math.max(box.outer.x1, ...box.shafts.map((s, i) => s.x + reach[i]));
+  const racks = bare ? [] : box.racks;
+  const x0 = Math.min(bare ? box.outer.x0 : box.reach.x0, ...box.shafts.map((s, i) => s.x - reach[i]));
+  const x1 = Math.max(bare ? box.outer.x1 : box.reach.x1, ...box.shafts.map((s, i) => s.x + reach[i]));
   const inside = { w: width - EDGE * 2, h: height - (MARK + EDGE) * 2 };
   // A nut is drawn at its real size, and may need more room than the stub of a shaft.
   const pins = box.gears.flatMap((gear) => gear.features.filter((f) => f.kind === 'pin')
@@ -116,8 +117,34 @@ export function buildTopView(model, layout, box, {
     root.appendChild(holder);
   }
   for (const ring of box.gears.filter((g) => g.member === 'ring')) drawPlanets(ring);
+  // A rack from above: a bar that slides out through the walls, with a line at every tooth if those are on top.
+  const sliding = [];
+  const drawRack = ({ id, parent, name, place, z0, z1 }) => {
+    const { along, dir, length } = place;
+    const [near, far] = [-place.ha, place.hf + place.back].map((n) => dir.x * n);
+    const half = Math.abs(along.x) * (length / 2);
+    const [from, to] = [Math.min(near, far) - half, Math.max(near, far) + half];
+    const twist = (handOf(model, nodeById(model, parent)) * Math.tan((place.geometry.betaDeg || 0) * DEG));
+    const middle = (z0 + z1) / 2;
+    const lean = (z) => (place.geometry.helix === 'double' ? Math.abs(z - middle) : z - middle) * twist;
+    const teeth = dir.y < -0.5 ? Array.from({ length: place.teeth }, (_, i) => (i - (place.teeth - 1) / 2) * place.pitch)
+      .map((s) => [z0, middle, z1].map((z, k) => `${k ? 'L' : 'M'}${((along.x * (s + lean(z))) * scale).toFixed(1)} ${pz(z).toFixed(1)}`).join('')).join('') : '';
+    const look = strokeFor({ selected: id === selectedRack });
+    const slide = svg('g', {}, [
+      svg('rect', { x: (from * scale).toFixed(1), y: pz(z0).toFixed(1), width: ((to - from) * scale).toFixed(1), height: ((z1 - z0) * scale).toFixed(1), fill: planeFill(layout.planes[parent] ?? 0), stroke: look.stroke, 'stroke-width': look.width }),
+      svg('path', { d: teeth, fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75' }),
+    ]);
+    root.appendChild(svg('g', { class: 'top-shaft', 'data-shaft': id }, [slide]));
+    const label = !small && showLabels ? svg('text', {
+      x: (from * scale + 6).toFixed(1), y: pz(middle) + 4, 'font-size': 11, 'font-weight': '600',
+      fill: 'var(--text)', 'font-family': 'var(--font)', 'paint-order': 'stroke', stroke: 'var(--panel)', 'stroke-width': 3.5,
+    }, name) : null;
+    if (label) names.push(label);
+    sliding.push({ id, place, moving: [slide, label].filter(Boolean) });
+  };
   // Highest last, because from above the highest is the nearest.
-  for (const shaft of [...box.shafts].sort((a, b) => a.y - b.y)) {
+  for (const shaft of [...box.shafts, ...racks.map((rack) => ({ rack, y: rack.place.y }))].sort((a, b) => a.y - b.y)) {
+    if (shaft.rack) { drawRack(shaft.rack); continue; }
     const selected = shaft.id === selectedShaft;
     const holder = svg('g', { class: 'top-shaft', 'data-shaft': shaft.id });
     const out = (side) => shaft.exit === side || shaft.exit === 'both';
@@ -173,6 +200,7 @@ export function buildTopView(model, layout, box, {
   root.append(...names);
 
   const apply = (phases) => {
+    for (const { id, place, moving } of sliding) for (const it of moving) it.setAttribute('transform', `translate(${px(place.x + place.along.x * (phases?.racks?.[id] ?? 0)).toFixed(2)} 0)`);
     for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, phases?.angles?.[t.id] ?? 0, px, pz, t.cut));
     for (const { set, x, arm, wide, rects } of orbiting) rects.forEach((rect, i) => rect.setAttribute('x', px(x + arm * Math.cos(phases?.orbits?.[set]?.[i] ?? (i * 2 * Math.PI) / rects.length) - wide / 2).toFixed(1)));
     for (const { gear, f, rects } of going) {

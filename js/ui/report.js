@@ -11,7 +11,8 @@
 
 import { el, field } from './dom.js';
 import { button, chipField, selectField, toggleField } from './widgets.js';
-import { buildTrainScene, renderSingleGear } from './gear-svg.js';
+import { buildTrainScene, renderSingleGear, renderRack } from './gear-svg.js';
+import { rackPanels } from './rack-panel.js';
 import { buildTopView } from './top-view.js';
 import { buildShaftView } from './shaft-view.js';
 import { buildForceView } from './force-view.js';
@@ -218,7 +219,7 @@ function tocRows(chapters) {
   const rows = [];
   let group = null;
   for (const c of chapters) {
-    const now = c.sheet ? 'Gears' : c.shaft ? 'Shafts' : null;
+    const now = c.sheet || c.rack ? 'Gears' : c.shaft ? 'Shafts' : null;
     if (now && now !== group) rows.push({ id: c.id, level: 1, text: now });
     group = now;
     rows.push({ id: c.id, level: c.level, text: `${c.title}${c.also ? `, and ${c.also} the same` : ''}` });
@@ -262,6 +263,7 @@ function drawing(work, { what, id }) {
     const { geometry, bore, features } = gearSheets(work).find((s) => s.ids.includes(id));
     return wrap(renderSingleGear(geometry, { width: 230, wide: 420, showCircles: !geometry.disc, boreProfile: bore ? boreOutline(bore, { steps: 40 }) : null, features }));
   }
+  if (what === 'rack') return wrap(renderRack(box.racks.find((r) => r.id === id).place, { width: ROOM.width }));
   const shaft = box.shafts.find((s) => s.id === id);
   if (what === 'shaft') return wrap(buildShaftView(shaft, { ...ROOM, height: 290, wall: box.wall, dowels: box.dowels.filter((p) => p.shaftId === id && p.length) }).node);
   const beam = beamOf(shaft, atWork(work, shaft).loads);
@@ -284,6 +286,7 @@ function explained(work, report, scope) {
     if (scope !== 'all' && strength.gears[ids[0]]) put(null, [toothPanel(model, strength, ids[0])]);
     if (!g.sprocket && !g.pulley && !g.disc) put(title, gearPanels(g, { name: title, load: strength.gears[ids[0]]?.load ?? 0 }));
   }
+  for (const { rack } of report.chapters.filter((c) => c.rack)) put(null, rackPanels(model, box, result, rack));
   for (const { shaft, title } of report.chapters.filter((c) => c.shaft)) {
     const { loads, duty } = atWork(work, shaft);
     put(title, shaftPanels({

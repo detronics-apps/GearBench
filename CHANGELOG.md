@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.8.0
+
+**Racks: a gear that goes along instead of round.** Choose *Rack* under *Add*, or under + in
+Interactive, and a straight bar with teeth slides past the gear. Say how far it should
+travel and the length follows, with two spare teeth at each end so it cannot run off. Or
+choose the teeth and see how far it goes. Swing it round the gear to where you want it.
+
+**It comes back.** A rack has an end, so the whole train slows down there, stops and turns
+round, the motor as well. You see the travel, the speed, and how long one way takes. With
+two racks the shorter one decides, and the app says which. It also says what a real one
+needs: a motor that can go both ways, and something at each end to stop it.
+
+**An example of its own.** *Rack gripper* under *Start from*: one motor, one gear and two
+racks that slide opposite ways, like the fingers of a hand.
+
+**All the way through.** The box gets an opening where a rack comes out, and a warning if
+that is under a flat base or if something is in the way. Racks are in the view from above,
+in 3D, in the DXF and STL files, on the parts list and in the report, with a page of
+their own. Their push counts for the teeth, the shaft and the bearings. Teeth pushed one
+way and then the other can take less, as on an idler, and the sum says so.
+
+**One more thing to find.**
+
+**Fixed:** a damaged file with a ring that does not fit its planetary set, or a belt hung on
+one, could stop the 3D view or put empty numbers in the report.
+
 ## 2.7.0
 
 **A report as a PDF.** *Report (PDF)*, under Export, puts the whole gearbox on paper: a

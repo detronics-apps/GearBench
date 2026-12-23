@@ -14,7 +14,7 @@ import { rimRadius } from './involute.js';
 import { partLabel, partKey } from './shaft.js';
 import { bandsOf } from './loop.js';
 import { spotsOf } from './holes.js';
-import { gearSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
+import { gearSolid, rackSolid, shaftSolid, tube, block, keySolid, bandSolid, housingSolids } from './solid.js';
 
 const HOLE = { steps: 48 };
 const mm = (v) => Math.round(v * 1e4) / 1e4;
@@ -29,6 +29,13 @@ export function gearPart(geometry, { width, hand = 1, bore = null, features = []
     build: (fine = false) => gearSolid(geometry, { width, hand, bore: bore && boreOutline(bore, HOLE), features, fine }),
   };
 }
+
+/** A rack, lying on its side. */
+export const rackPart = (spec, { width, hand = 1 }) => ({
+  kind: 'gear', name: spec.name, print: true,
+  key: `rack ${JSON.stringify([spec.teeth, spec.pitch, spec.thick, spec.ha, spec.hf, spec.back, spec.geometry.alphaDeg, spec.geometry.betaDeg, spec.geometry.helix, spec.geometry.r, width, hand])}`,
+  build: () => rackSolid(spec, { width, hand }),
+});
 
 export const shaftPart = (shaft) => ({
   kind: 'shaft', name: `Shaft ${shaft.name}`, print: true, shaftId: shaft.id,
@@ -105,6 +112,9 @@ export function assemblyOf(model, layout, box) {
       parts.push({ kind: 'gear', name: `${node.name || node.id}, back plate`, print: true, key: `tube ${[0, thick, r]}`, build: () => tube(0, thick, r), ...at, z });
     }
   }
+  for (const { id, parent, place, z0, width } of box.racks) {
+    parts.push({ ...rackPart(place, { width, hand: handOf(model, nodeById(model, parent)) }), x: place.x, y: place.y, z: z0, nodeId: id, rack: { id, along: place.along, turn: place.turn } });
+  }
   for (const shaft of box.shafts) {
     const at = { x: shaft.x, y: shaft.y, angleKey: shaft.still ? null : shaft.turning[0] ?? null };
     for (const part of [shaftPart(shaft), ...fittings(shaft)]) parts.push({ ...part, ...at, z: part.z ?? 0 });
@@ -127,7 +137,7 @@ export function assemblyOf(model, layout, box) {
     // Both pieces come out of one calculation, so do it once and only when asked.
     let made = null;
     const make = () => { made ??= housingSolids(box); return made; };
-    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot])]);
+    const key = JSON.stringify([box.side, box.outer, box.wall, box.shafts.map((s) => [s.x, s.y, s.design.seat, s.bearing?.D, s.reach, s.slot]), box.openings]);
     for (const [piece, name] of [['tray', 'Box'], ['lid', 'Lid']]) {
       parts.push({ kind: 'box', name, flip: piece === 'tray', print: true, key: `${piece} ${key}`, build: () => make()[piece], x: 0, y: 0, z: 0 });
     }
@@ -159,7 +169,7 @@ function carrierParts(model, box, gear, at) {
 /** The space it all takes up, shaft ends included. */
 export function reachOf(box) {
   const ends = [...box.shafts.map((s) => s.design), ...box.gears.flatMap((g) => g.features.filter((f) => f.kind === 'pin').map((f) => ({ z0: g.z0 - f.height, z1: g.z1 + f.height })))];
-  return { ...box.outer, z0: Math.min(box.outer.z0, ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
+  return { ...box.outer, ...box.reach, z0: Math.min(box.outer.z0, ...ends.map((d) => d.z0)), z1: Math.max(box.outer.z1, ...ends.map((d) => d.z1)) };
 }
 
 /** What has to be made, each shape once, with how many of it. */
@@ -175,7 +185,11 @@ export function printList(parts) {
 
 /** Where a part is and how far it has turned, at one moment. */
 export function poseOf(part, phases) {
-  const { x = 0, y = 0, z = 0, orbit } = part;
+  const { x = 0, y = 0, z = 0, orbit, rack } = part;
+  if (rack) {
+    const s = phases?.racks?.[rack.id] ?? 0;
+    return { x: x + rack.along.x * s, y: y + rack.along.y * s, z, angle: rack.turn };
+  }
   if (orbit) {
     const theta = phases?.orbits?.[orbit.set]?.[orbit.index] ?? 0;
     return { x: x + orbit.radius * Math.cos(theta), y: y + orbit.radius * Math.sin(theta), z, angle: phases?.planets?.[orbit.set]?.[orbit.index] ?? 0 };

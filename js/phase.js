@@ -18,6 +18,7 @@
  */
 
 import { nodeById, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf } from './train.js';
+import { racksOf, strokeOf, shuttle, rackShift } from './rack.js';
 
 const TAU = Math.PI * 2;
 
@@ -77,7 +78,9 @@ export function pinionInRingAngle(zPinion, zRing, phi, ringAngle) {
 export const beltAngle = (zDriver, zDriven, driverAngle) => (zDriver / zDriven) * driverAngle;
 
 /**
- * Every rotation in the train at time `t` seconds.
+ * Every rotation in the train at time `seconds`, and how far every rack is along.
+ *
+ * A train with a rack goes back and forth: `way` is -1 while it is on its way back.
  *
  * Two mechanisms, on purpose:
  *
@@ -91,9 +94,10 @@ export const beltAngle = (zDriver, zDriven, driverAngle) => (zDriver / zDriven) 
  * Where two parts are merely bolted to the same shaft the phase between them is
  * arbitrary — they are separate parts — so it is simply left at zero.
  *
- * @returns {{ angles: Record<string, number>, planets: Record<string, number[]> }}
+ * @returns {{ angles: Record<string, number>, planets: Record<string, number[]>, racks: Record<string, number>, way: 1|-1 }}
  */
-export function trainPhases(model, layout, speeds, t = 0) {
+export function trainPhases(model, layout, speeds, seconds = 0) {
+  const { t, way } = shuttle(seconds, strokeOf(model, speeds)?.full);
   const angles = {};
   const planets = {};
   const orbits = {};
@@ -168,7 +172,9 @@ export function trainPhases(model, layout, speeds, t = 0) {
   }
   for (const node of pending) angles[node.id] = angles[node.id] ?? 0;
 
-  return { angles, planets, orbits };
+  const racks = Object.fromEntries(racksOf(model).filter((r) => layout.racks?.[r.id])
+    .map((r) => [r.id, rackShift(layout.racks[r.id], angles[r.parent], speeds?.[r.parent], t)]));
+  return { angles, planets, orbits, racks, way };
 }
 
 const memberOf = (node) =>

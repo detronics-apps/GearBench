@@ -43,6 +43,7 @@ test('each find can be reached, by doing what it says', () => {
     stages: snap({ planetary: { ...base.planetary, stages: 2 } }),
     herringbone: snap({ gear: { ...base.gear, helix: 'double' } }),
     shifted: snap({}, ['shift']),
+    straight: snap({ train: PRESETS.rack.build() }),
     swapped: snap({ view: { ...base.view, main: 'box' } }),
     turned: snap({}, ['orbit']),
     swung: snap({}, ['swing']),

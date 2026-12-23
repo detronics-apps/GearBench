@@ -25,6 +25,8 @@ import { showBig } from '../../views.js';
 import { partById, partName, stagesOf, addStage, sendOut, canFlip, outputBody } from '../../stages.js';
 import { copiesOf, likenessOptions, makeSame, makeDifferent, shaftsAlike, canRepeat, repeatAround, ringOf, roomAround } from '../../copies.js';
 import { huntingPanel } from '../wear-map.js';
+import { addRackTo, takeRackOff, rackSection, rackStats, rackPanels } from '../rack-panel.js';
+import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { explainStack } from '../explain.js';
 import {
   LINKS, PRESETS, TOOTH_CUTS, GROOVES, DEFAULT_HELIX_DEG,
@@ -77,12 +79,13 @@ export function render(ctx) {
   // Nothing selected is a choice too: click the background for a clean picture.
   // The numbers and Add still have to be about something, and then it is the first gear.
   const boxPicked = state.selectedId === BOX;
+  const rack = box.racks.find((r) => r.id === state.selectedId) ?? null;
   const first = model.nodes[0]?.id;
   // Of a planetary set one shaft can be picked, as in `p1.sun`. The gear itself is then still the whole set.
   const [askedId] = String(state.selectedId ?? '').split('.');
-  const selectedId = boxPicked || state.selectedId === null ? null : nodeById(model, askedId) ? askedId : first;
+  const selectedId = boxPicked || rack || state.selectedId === null ? null : nodeById(model, askedId) ? askedId : first;
   const selected = selectedId ? nodeById(model, selectedId) : null;
-  const aboutId = selectedId ?? first;
+  const aboutId = selectedId ?? rack?.parent ?? first;
   const pick = (id) => update((draft) => { draft.selectedId = id; });
   const pickBox = () => { pick(BOX); if (!ctx.openSheet) ctx.openSection('box'); };
 
@@ -92,14 +95,14 @@ export function render(ctx) {
 
   /* -- the drawing ----------------------------------------------------- */
 
-  const extent = state.view.showBox ? { width: box.size.length, height: box.size.height } : layout.bounds;
+  const extent = state.view.showBox ? { width: box.reach.x1 - box.reach.x0, height: box.reach.y1 - box.reach.y0 } : layout.bounds;
   const shaft = selectedId ? shaftOf(box.shafts, state.selectedId) ?? shaftOf(box.shafts, selectedId) : null;
   const drawGears = (room) => {
     // A drawing going into a file has nothing selected in it and nothing to press.
     const file = room === FILE;
     const hands = !room.small && !file;
     const scene = buildTrainScene(model, layout, result, {
-      ...ctx.drawing, selectedId: file ? null : selectedId, box, showBox: state.view.showBox, boxPicked: boxPicked && !file,
+      ...ctx.drawing, selectedId: file ? null : selectedId, rackId: file ? null : rack?.id, box, showBox: state.view.showBox, boxPicked: boxPicked && !file,
       hands: hands && !!selectedId, hold: hands ? drag?.hold : null,
       ...(room.small ? { showLabels: false, showPitch: false, showGrid: false } : {}), ...room,
     });
@@ -107,7 +110,7 @@ export function render(ctx) {
     return { node: scene.svg, apply: (phases) => scene.apply(phases, result) };
   };
   const drawBox = (room) => buildTopView(model, layout, box, {
-    selectedShaft: room === FILE ? null : shaft?.id, boxPicked: boxPicked && room !== FILE, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
+    selectedShaft: room === FILE ? null : shaft?.id, selectedRack: room === FILE ? null : rack?.id, boxPicked: boxPicked && room !== FILE, showGrid: ctx.drawing.showGrid, showLabels: state.view.showLabels, ...room,
     onPick: room.small ? null : pick,
     onBox: pickBox,
   });
@@ -116,12 +119,12 @@ export function render(ctx) {
     gears: { label: 'Gears', aspect: extent.width / extent.height, draw: drawGears },
     box: {
       label: 'Gearbox', caption: `From above · ${mm0(box.size.length)} × ${mm0(box.size.width)} mm`,
-      aspect: box.size.length / box.size.width, draw: drawBox,
+      aspect: (box.reach.x1 - box.reach.x0) / box.size.width, draw: drawBox,
     },
     solid: {
       label: '3D', caption: 'In 3D', aspect: 1.4,
       draw: (room) => buildView3d(parts().filter((p) => state.view.showBox || p.kind !== 'box'), {
-        room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!selectedId && p.nodeId === selectedId),
+        room, of: 'train', bounds: reachOf(box), selected: (p) => (boxPicked ? p.kind === 'box' : !!(selectedId ?? rack) && p.nodeId === (selectedId ?? rack.id)),
         onPick: (p) => {
           if (p?.kind === 'box') { pickBox(); return; }
           pick(p?.nodeId || p?.shaftId || null);
@@ -153,6 +156,7 @@ export function render(ctx) {
       note: output?.reverses ? 'output turns the other way' : 'output turns the same way',
       info: 'Input speed divided by output speed. Above 1 is a reduction: slower, and stronger by the same factor.',
     }),
+    ...rackStats(model, result),
     stat('Output torque', output?.torque ? `${fmtNum(Math.abs(output.torque), 4)}` : '—', {
       level: 'advanced',
       note: `N·m from ${fmtNum(model.inputTorque, 3)} N·m in`,
@@ -184,11 +188,12 @@ export function render(ctx) {
   sidebar.append(
     presetSection(model, update, state.kept),
     trainDefaults(model, update),
-    gearListSection(model, result, selectedId, update),
+    gearListSection(model, box, result, selectedId, rack?.id, update),
     chains.length ? chainSection(model, chains.find((c) => c.node === chainOf(model, aboutId)), update) : null,
     belts.length ? beltSection(model, belts, aboutId, update) : null,
     markSection(model, marked, aboutId, result, met, ctx),
     selected ? selectedSection(model, selected, layout, shaft, result, box.gears.find((g) => g.id === selected.id), update) : null,
+    rack ? rackSection(model, rack, result, rackForces(model, result)[rack.id], update) : null,
     side ? holesSection(side, {
       group: 'train', name: nameOf(model, selectedId), geometry: geometryOf(model, selected), width: side.width,
       bore: boreSpecOf(selected, shaftOf(box.shafts, selectedId)), material: materialIdOf(model, selected), materialFor: (other) => materialIdOf(model, other.node),
@@ -209,9 +214,10 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack([...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
+  explainHost.append(...explainStack([...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
 
   const shift = selected ? shiftTo(model, selectedId) : null;
+  const stroke = strokeOf(model, result.speeds);
   return {
     frame: (seconds) => {
       const phases = trainPhases(model, layout, result.speeds, seconds);
@@ -225,13 +231,16 @@ export function render(ctx) {
     // What Interactive hangs on the drawing. Every action opens a section that
     // is already in the sidebar or runs a function one of them runs.
     touch: {
-      headline: output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
-      anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(boxPicked ? '[data-box]' : `[data-node="${CSS.escape(selectedId || '')}"], [data-shaft="${CSS.escape(shaft?.id || '')}"]`),
+      headline: stroke ? `${fmtNum(reference?.rpm ?? 0, 3)} rpm → ${mm0(stroke.racks.find((r) => r.id === stroke.limit).travel)} mm in ${fmtNum(stroke.seconds, 3)} s` : output?.ratio ? `${fmtNum(reference?.rpm ?? 0, 3)} → ${fmtNum(output.rpm, 3)} rpm · ${fmtRatio(output.ratio)}` : 'No single answer yet',
+      anchor: shown.main === 'solid' ? shown.big.node : shown.big.node.querySelector(boxPicked ? '[data-box]' : `[data-node="${CSS.escape(selectedId || rack?.id || '')}"], [data-shaft="${CSS.escape(shaft?.id || rack?.id || '')}"]`),
       camera: shown.big.camera,
       actions: boxPicked ? [
         { label: 'Design', sheet: 'box' },
         // What it would become, so one tap shows the other shape.
         { label: model.box.mode === 'wrap' ? 'Rectangle' : 'Shrink-wrap', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: model.box.mode === 'wrap' ? 'rect' : 'wrap' } }; }) },
+      ] : rack ? [
+        { label: rack.name, sheet: 'rack' },
+        { label: nameOf(model, rack.parent), run: () => pick(rack.parent) },
       ] : selected ? [
         { label: selected.name || selected.id, sheet: 'selected' },
         shift ? { label: 'Chain here', run: () => { note('shift'); update((draft) => { draft.train = shiftChain(draft.train, shift.chain, shift.front, shift.rear); }); } } : null,
@@ -245,7 +254,7 @@ export function render(ctx) {
       addTitle: `Add to ${nameOf(model, aboutId)}`,
       adds: Object.values(LINKS).filter((link) => canAdd(model, nodeById(model, aboutId), link)).map((link) => ({
         label: link.label, note: link.summary, run: () => addTo(update, aboutId, link.id),
-      })).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
+      })).concat(canRack(model, nodeById(model, aboutId)) ? { label: RACK.label, note: RACK.summary, run: () => addRackTo(update, aboutId) } : []).concat(box.open ? { label: 'A gearbox', note: 'Walls round all of it, with a bearing in them for every shaft.', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'rect' } }; draft.selectedId = BOX; }) } : [])
         .concat(atLeast('advanced') && canRepeat(model, aboutId) && roomAround(model, aboutId) > Math.max(1, ringOf(model, aboutId).length) ? [{
           label: 'One more of the same', note: `Another ${nameOf(model, aboutId)}, with everything on it, evenly spaced round ${nameOf(model, nodeById(model, aboutId).parent)}. Change one and all of them change.`,
           run: () => update((draft) => { draft.train = repeatAround(draft.train, aboutId, Math.max(1, ringOf(draft.train, aboutId).length) + 1); }),
@@ -259,7 +268,7 @@ export function render(ctx) {
           : { label: 'Let it turn freely', note: 'On a brass bush, so the shaft holds it up but does not turn it.', run: () => update((draft) => { draft.train = updateNode(draft.train, selectedId, { loose: true }); }) }] : []),
       remove: boxPicked && !box.open ? {
         label: 'Take the box away', run: () => update((draft) => { draft.train = { ...draft.train, box: { ...draft.train.box, mode: 'none' } }; draft.selectedId = null; }),
-      } : selected?.parent ? {
+      } : rack ? { label: `Remove ${rack.name}`, run: () => takeRackOff(update, rack) } : selected?.parent ? {
         label: `Remove ${nameOf(model, selectedId)}${childrenOf(model, selectedId).length ? ' and what hangs on it' : ''}`,
         run: () => removeGear(update, selectedId),
       } : null,
@@ -322,6 +331,8 @@ function markSection(model, marked, aboutId, result, met, { update, skip }) {
     ].filter(Boolean) : [button('Mark a tooth', () => markTooth(update, id), { small: true, primary: true, key: 'mark-on' })]),
   ], { key: 'mark', group: 'train', info: 'A chipped tooth damages what it touches. Whether that is a few teeth or all of them depends on the two tooth counts alone.' });
 }
+
+const RACK = { label: 'Rack', summary: 'A straight bar with teeth. The gear slides it along, so turning becomes going back and forth.' };
 
 /** What `selectedId` holds when it is the gearbox itself. No gear is ever called this. */
 const BOX = 'box';
@@ -721,7 +732,7 @@ function trainDefaults(model, update) {
  * planetary set gets a row per shaft, because a set has three of them and which
  * one you hold is the entire character of the thing.
  */
-function gearListSection(model, result, selectedId, update) {
+function gearListSection(model, box, result, selectedId, rackId, update) {
   const rows = [];
 
   for (const node of model.nodes) {
@@ -764,6 +775,15 @@ function gearListSection(model, result, selectedId, update) {
         ? el('div', { class: 'node-members' }, ['sun', 'ring', 'carrier'].map((member) =>
           shaftRow(model, result, `${node.id}.${member}`, MEMBER_LABEL[member], update)))
         : shaftRow(model, result, node.id, null, update),
+    ]));
+    for (const rack of box.racks.filter((r) => r.parent === node.id)) rows.push(el('div', { class: `node-group${rack.id === rackId ? ' is-selected' : ''}` }, [
+      el('button', {
+        class: 'node', type: 'button', 'aria-selected': rack.id === rackId ? 'true' : 'false', title: 'Select this rack', on: { click: () => update((draft) => { draft.selectedId = rack.id; }) },
+      }, [
+        el('span', { class: 'node__swatch', style: { background: `var(--plane-${rack.id === rackId ? 2 : 0})` } }),
+        el('span', { class: 'node__name' }, [el('span', { text: rack.name }), el('span', { class: 'node__from', text: `rack on ${node.name || node.id}` })]),
+        el('span', { class: 'node__meta' }, [el('span', { text: `z${rack.place.teeth}` }), el('span', { class: 'node__dia', text: `↔${fmtNum(rack.place.travel, 4)}` })]),
+      ]),
     ]));
   }
 
@@ -1395,7 +1415,10 @@ function addSection(model, selectedId, update) {
       class: 'chip', type: 'button', title: link.summary, text: link.label, 'data-field': `add:${link.id}`,
       disabled: canAdd(model, node, link) ? null : true,
       on: { click: () => addTo(update, selectedId, link.id) },
-    }))),
+    })), el('button', {
+      class: 'chip', type: 'button', title: RACK.summary, text: RACK.label, 'data-field': 'add:rack',
+      disabled: canRack(model, node) ? null : true, on: { click: () => addRackTo(update, selectedId) },
+    })),
     atLeast('advanced') && node?.kind === 'planetary' ? buttonRow([
       button('Another stage', () => stageOn(update, selectedId), { small: true, key: 'add-stage', title: 'One more set like it, turned by the output of this one. The ratios multiply.' }),
     ]) : null,
@@ -1775,7 +1798,7 @@ export function toothPanel(model, strength, id) {
     formula: 'F = σ · b · m · Y · K_v        what the tooth can take\nF = 2000 · T / d               what the torque asks of it\n\n  σ    working stress, MPa        b  face width, mm\n  Y    tooth shape, from the tooth count\n  K_v  6.1 / (6.1 + v), an allowance for speed',
     worked: [
       `${nameOf(model, node.id)}: ${materialOf(materialIdOf(model, node)).label}, σ = ${weak.sigma} MPa`,
-      `F = ${weak.sigma} × ${fmtNum(widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.idler ? ` × ${fmtNum(factorsOf(model).idler, 3)} (an idler bends both ways)` : ''}${factorsOf(model).margin === 1 ? '' : ` / ${fmtNum(factorsOf(model).margin, 3)} (your margin)`} = ${fmtNum(weak.force, 4)} N`,
+      `F = ${weak.sigma} × ${fmtNum(widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.both ? ` × ${fmtNum(factorsOf(model).idler, 3)} (${weak.idler ? 'an idler bends both ways' : 'it is pushed one way and then the other'})` : ''}${factorsOf(model).margin === 1 ? '' : ` / ${fmtNum(factorsOf(model).margin, 3)} (your margin)`} = ${fmtNum(weak.force, 4)} N`,
       `asked for: 2000 × ${fmtNum(weak.load, 4)} / ${fmtNum(weak.d, 4)} = ${fmtNum(weak.forces.tangential, 4)} N, ${fmtNum(weak.use * 100, 3)}% of it`,
       '',
       weak.use > 0 ? `so the input can take ${fmtNum(model.inputTorque, 4)} / ${fmtNum(weak.use, 4)} = ${fmtNum(model.inputTorque / weak.use, 4)} N·m` : 'so nothing is asked of it yet',

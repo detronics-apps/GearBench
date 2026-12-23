@@ -121,6 +121,12 @@ carry a load for a living still needs ISO 6336.
 **How it was decided:** the number of rows is counted from the belts and never stored, so it cannot be wrong and old projects get it too. The rows share one flange, unless wheels further along would touch: then that flange is thicker. Two loose pulleys on one shaft still work.
 **Show it:** Start from → 3D printer belt → 3D, then Gearbox.
 
+### Racks            (v2.8.0, 2026-12-23)
+**What it does:** a straight bar with teeth that a gear slides back and forth.
+**Why it is there:** "we either need to lock the travel… It can only rotate from when the rack gear is connected at the top or on one side until it is still connected on the opposite side, and then it needs to change direction. So it kind of then pulses between two set positions instead of doing full rotations." And: "add a rack example then as well."
+**How it was decided:** you say how far it should go, because that is what you know, and the length follows with spare teeth. The going back is worked out once, in the clock that every drawing uses, so everything joined to the rack turns back with it and nothing can get out of step. With two racks the shorter travel counts, or the other would run off. The motor turning back is said out loud, because a real one has to be able to.
+**Show it:** Start from → Rack gripper → play → 3D.
+
 ### A report as a PDF            (v2.7.0, 2026-12-23)
 **What it does:** puts a gear, a gear and its shaft, or the whole gearbox on A4 pages, with an index, the order to build it in, the parts list and every sum at the back.
 **Why it is there:** "want to be able to export a PDF. Either per gear or per gear and shaft. Or then the entire gearbox… a full sequence of then each gear's spec, each shaft spec, assembly instructions, part list, all of that in a nice clean format with an index at the beginning. And even the calculations and explanation at the end in appendix."

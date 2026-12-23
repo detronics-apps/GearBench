@@ -85,6 +85,12 @@ export const FINDS = [
     hint: 'Start from the bicycle and make the back wheel go faster.',
     earn: did('shift'),
   },
+  {
+    id: 'straight', name: 'Made something slide', group: 'What gears really do',
+    what: 'A rack is a gear so big that its edge is straight. Turning becomes sliding, π times the pitch diameter for every turn, until the teeth run out. That is why it always has to come back.',
+    hint: 'Every gear here goes round. One kind of gear goes along.',
+    earn: ({ model }) => (model.racks ?? []).length > 0,
+  },
 
   /* ------------------------------------------------------- worth finding -- */
   {

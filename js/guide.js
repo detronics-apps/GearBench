@@ -25,6 +25,7 @@ export const SEARCH_ALIASES = {
   belt: ['timing belt', 'gt2', 'htd', 't5', 't2.5', 'mxl', 'pulley', 'flange', '3d printer', 'steps per mm', 'toothed belt', 'double pulley', 'two belts'],
   bush: ['brass', 'bronze', 'bushing', 'sleeve', 'plain bearing', 'no ball bearing', 'sliding bearing'],
   slot: ['slotted hole', 'wing nut', 'butterfly nut', 'adjustable', 'clamp the shaft'],
+  rack: ['straight gear', 'linear', 'slide', 'back and forth', 'rack and pinion', 'stroke', 'travel', 'gripper', 'steering', 'reciprocating'],
   tensioner: ['jockey wheel', 'idler', 'slack', 'too loose', 'tighten', 'sagging', 'spring'],
   groove: ['slot', 'gap', 'notch', 'relief', 'herringbone', 'double helical'],
   forces: ['force diagram', 'moment', 'bending', 'shear', 'beam', 'f1', 'free body'],
@@ -385,6 +386,17 @@ export const HOWTOS = [
     ],
   },
   {
+    id: 'rack', title: 'Make something slide with a rack', category: 'Gear train',
+    steps: [
+      'Select the gear that should move it, and choose Rack under Add. Or start from Rack gripper to see two of them at work.',
+      'Set Travel to how far it has to go. The rack gets as many teeth as that takes, and two spare at each end.',
+      'Where it sits swings it round the gear: 0° is right, 90° is on top. Keep it clear of the other gears. The app says so if something is in the way.',
+      'Press play. At the end of the rack everything slows down and turns back. One way takes says how long that is.',
+      'A real one needs a motor that can go both ways, and a switch or a stop at each end.',
+      'To take it off, select the rack and press Take it off.',
+    ],
+  },
+  {
     id: 'upkeep', title: 'Make a maintenance plan', category: 'Gearbox',
     steps: [
       'At Advanced, open Oil and upkeep on the Gear train tab.',
@@ -551,6 +563,7 @@ export const FEATURES = [
   { name: 'A page for shafts and bearings', where: 'Shafts and bearings', what: 'One shaft from end to end: steps, end stop, collar, key slots and how long the bearings last. It works on a shaft of its own or on one out of the train.' },
   { name: 'Shifting a chain', where: 'Gear train → Start from → Bicycle gears', what: 'Move the chain between the wheels and see every ratio side by side, with the ones that are nearly the same marked.' },
   { name: 'Upkeep plan', where: 'Gear train → Oil and upkeep, at Advanced', what: 'When to change the oil and look inside, and how long the bearings last, from the hours it runs and how rough the work is.' },
+  { name: 'A rack, for going back and forth', where: 'Gear train → Add → Rack, or Start from → Rack gripper', what: 'Turns turning into sliding. Give the travel and the length follows. The whole train turns back at each end, and the box gets an opening for it.' },
   { name: 'A report as a PDF', where: 'Export → Report (PDF)', what: 'One gear, a gear and its shaft, or the whole gearbox on A4: an index, a page for every gear and shaft, how to put it together, the parts list, and every sum at the back.' },
   { name: 'Parts list', where: 'Gear train → Parts list, at Advanced', what: 'Everything there is to make or buy, counted, as a spreadsheet file or a printed sheet.' },
   { name: 'Play between teeth', where: 'Gear train → Train defaults, at Advanced', what: 'Thins every tooth a little so they never jam. The drawing, the DXF and the STL all have it.' },

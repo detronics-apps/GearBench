@@ -1,6 +1,6 @@
 {
   "name": "gear-bench",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "private": true,
   "type": "module",
   "description": "Design, simulate and export interconnected gear trains and planetary gearsets. Runs entirely in your browser.",

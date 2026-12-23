@@ -112,3 +112,77 @@ export function standOn(loops, floor) {
   const top = round.slice(0, round.indexOf(left) + 1);
   return [[...top, { x: left.x, y: floor }, { x: right.x, y: floor }]];
 }
+
+/* ------------------------------------------------------- an opening in it -- */
+
+const ON = 1e-6;
+
+/**
+ * Take a rectangle out of a flat shape. Pure.
+ *
+ * `loops` have their material on the left of every edge, so an outside goes round
+ * anticlockwise and a hole clockwise. `quad` is any four-sided shape, anticlockwise.
+ *
+ * @returns {null|{split, rest, taken}} the same loops with a corner wherever the
+ *          rectangle crosses them, what is left, and what came out. Null when the two
+ *          only just touch, and there is no saying which side a line is on.
+ */
+export function cutOut(loops, quad) {
+  const sides = quad.map((a, k) => {
+    const b = quad[(k + 1) % 4];
+    const long = Math.hypot(b.x - a.x, b.y - a.y);
+    const [ux, uy] = [(b.x - a.x) / long, (b.y - a.y) / long];
+    return { a, b, long, on: [], off: (p) => ux * (p.y - a.y) - uy * (p.x - a.x), far: (p) => ux * (p.x - a.x) + uy * (p.y - a.y) };
+  });
+  const mark = (side, p) => { const s = side.far(p); if (s < -ON || s > side.long + ON) return false; side.on.push(p); return true; };
+
+  const split = loops.map((loop) => loop.flatMap((p, i) => {
+    const q = loop[(i + 1) % loop.length];
+    const hits = [];
+    for (const side of sides) {
+      const [from, to] = [side.off(p), side.off(q)];
+      if (Math.abs(from) < ON) mark(side, p);
+      else if (Math.abs(to) >= ON && from * to < 0) {
+        const t = from / (from - to);
+        const hit = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, t };
+        if (mark(side, hit)) hits.push(hit);
+      }
+    }
+    return [p, ...hits.sort((a, b) => a.t - b.t)];
+  }));
+
+  const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const inQuad = (p) => sides.every((side) => side.off(p) > 0);
+  const inShape = (p) => split.reduce((odd, loop) => loop.reduce((o, a, i) => {
+    const b = loop[(i + 1) % loop.length];
+    return (a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x)) / (b.y - a.y) ? !o : o;
+  }, odd), false);
+
+  const [rest, taken] = [new Map(), new Map()];
+  for (const loop of split) loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length]; (inQuad(middle(p, q)) ? taken : rest).set(p, q); });
+  for (const side of sides) {
+    const points = [side.a, ...side.on.filter((p) => side.far(p) > ON && side.far(p) < side.long - ON).sort((a, b) => side.far(a) - side.far(b)), side.b];
+    for (let i = 1; i < points.length; i += 1) {
+      const [p, q] = [points[i - 1], points[i]];
+      if (!inShape(middle(p, q))) continue;
+      if (taken.has(p) || rest.has(q)) return null;
+      taken.set(p, q);
+      rest.set(q, p);
+    }
+  }
+  const [left, out] = [linked(rest), linked(taken)];
+  return left && out && { split, rest: left, taken: out };
+}
+
+/** Edges, from corner to corner, joined up into loops. Null if one of them leads nowhere. */
+function linked(edges) {
+  const loops = [];
+  while (edges.size) {
+    const loop = [];
+    let [p] = edges.keys();
+    while (edges.has(p)) { loop.push(p); const next = edges.get(p); edges.delete(p); p = next; }
+    if (p !== loop[0]) return null;
+    loops.push(loop);
+  }
+  return loops;
+}

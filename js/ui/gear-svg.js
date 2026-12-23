@@ -30,6 +30,7 @@ import { boreOutline } from '../bore.js';
 import { BELTS } from '../pulley.js';
 import { slotOutline } from '../shaft.js';
 import { spotsOf } from '../holes.js';
+import { racksOn, rackOutline } from '../rack.js';
 
 
 /* ------------------------------------------------------- outline cache -- */
@@ -295,6 +296,19 @@ export function strokeFor({ selected, driven, grounded }) {
 
 /* ------------------------------------------------------- a single gear -- */
 
+/** One rack on its own, teeth up, with its pitch line. */
+export function renderRack(place, { width = 660, most = 150 } = {}) {
+  const margin = 24;
+  const scale = Math.min(7, (width - margin * 2) / place.length, (most - margin * 2) / place.height);
+  const [w, h] = [place.length * scale + margin * 2, place.height * scale + margin * 2 + 16];
+  const root = svg('svg', { viewBox: `${((w - width) / 2).toFixed(1)} 0 ${width.toFixed(1)} ${h.toFixed(1)}`, class: 'gear-svg', role: 'img', 'aria-label': `Rack with ${place.teeth} teeth` });
+  root.append(svg('g', { transform: `translate(${(w / 2).toFixed(2)} ${(margin + place.ha * scale).toFixed(2)}) scale(${scale.toFixed(5)})` }, [
+    svg('path', { d: toPath(rackOutline(place)), fill: 'var(--plane-0)', stroke: 'var(--border-strong)', 'stroke-width': 1 / scale, 'stroke-linejoin': 'round' }),
+    svg('path', { d: `M${-place.length / 2} 0H${place.length / 2}`, fill: 'none', stroke: 'var(--accent-strong)', 'stroke-width': 1 / scale, 'stroke-dasharray': `${4 / scale} ${3 / scale}` }),
+  ]), scaleBar(scale, { x: (w - width) / 2 + 10, y: h - 18, grid: 0 }));
+  return root;
+}
+
 /**
  * One gear on its own, with its reference circles — the drawing for the
  * single-gear tool.
@@ -364,14 +378,14 @@ const STAGE_MIN_WIDTH = 380;
  * label. Nothing is regenerated per frame.
  */
 export function buildTrainScene(model, layout, result, {
-  zoom = 1, selectedId = null, front = null, showPitch = true, showLabels = true, steps = 10,
+  zoom = 1, selectedId = null, rackId = null, front = null, showPitch = true, showLabels = true, steps = 10,
   showGrid = false, box = null, showBox = false, boxPicked = false, small = false, canvas = false, hold = null, hands = false,
   width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
   // With the enclosure drawn, that is the outside edge rather than the gears.
   const bounds = box && showBox ? {
-    minX: box.outer.x0, maxX: box.outer.x1, minY: box.outer.y0, maxY: box.outer.y1,
-    width: box.size.length, height: box.size.height,
+    minX: box.reach.x0, maxX: box.reach.x1, minY: box.reach.y0, maxY: box.reach.y1,
+    width: box.reach.x1 - box.reach.x0, height: box.reach.y1 - box.reach.y0,
   } : layout.bounds;
   const contentWidth = Math.max(bounds.width, 1);
   const contentHeight = Math.max(bounds.height, 1);
@@ -417,13 +431,14 @@ export function buildTrainScene(model, layout, result, {
   const running = [];
   const overlay = svg('g', { class: 'overlay' });
   if (showGrid) root.appendChild(gridLayer(scale, px(0), py(0)));
-  if (box && showBox) root.appendChild(enclosurePath(box.side, px, py, boxPicked));
+  if (box && showBox) root.appendChild(enclosurePath(box.pierced, px, py, boxPicked));
   root.append(belts, stack, chains, overlay);
 
   const drives = model.drives || {};
   const grounds = new Set(model.grounds || []);
   const chosen = nodeById(model, selectedId);
   const parts = [];
+  const sliding = [];
 
   // Lower planes first, so a compound stack reads as a stack. A set of sprockets
   // goes biggest first instead, or one big cog hides the ones you shift between.
@@ -478,6 +493,13 @@ export function buildTrainScene(model, layout, result, {
         svg('path', { d: `${outline.join('')}Z`, fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1.2, 'stroke-dasharray': '4 2', 'pointer-events': 'none' }),
         svg('circle', { cx: px(position.x), cy: py(position.y), r: (shaft.bearing.d / 2) * scale, fill: 'var(--border-strong)', stroke: 'var(--text-dim)', 'stroke-width': 1, 'pointer-events': 'none' }),
       );
+    }
+
+    for (const rack of racksOn(model, node.id)) {
+      const drawn = rackGroup(layout.racks[rack.id], { px, py, scale, selected: rack.id === rackId, fill: planeFill(layout.planes[node.id] ?? 0), small, label: showLabels ? rack.name : '', rpm: result?.speeds?.[node.id] });
+      stack.appendChild(drawn.node);
+      overlay.appendChild(drawn.mark);
+      sliding.push(drawn);
     }
 
     parts.push({
@@ -597,6 +619,7 @@ export function buildTrainScene(model, layout, result, {
       const along = -((phases.angles?.[key] ?? 0) * r) % pitch;
       for (const link of links) link.setAttribute('stroke-dashoffset', along.toFixed(2));
     }
+    for (const rack of sliding) rack.apply(phases);
     for (const part of parts) {
       const angle = part.orbit
         ? phases.planets?.[part.setId]?.[part.planetIndex] ?? 0
@@ -619,7 +642,7 @@ export function buildTrainScene(model, layout, result, {
       part.arrow.setAttribute('opacity', spinning ? '0.9' : '0.2');
       // The arrow is drawn anticlockwise, which is what a positive speed does.
       // Mirroring it in x gives the clockwise one.
-      part.arrow.setAttribute('transform', spinning && turnsClockwise(rpm) ? 'scale(-1 1)' : 'scale(1 1)');
+      part.arrow.setAttribute('transform', spinning && turnsClockwise(rpm * (phases.way ?? 1)) ? 'scale(-1 1)' : 'scale(1 1)');
       if (part.speedText) {
         part.speedText.textContent = Number.isFinite(rpm) ? `${fmtNum(rpm, 4)} rpm` : '— rpm';
       }
@@ -635,6 +658,44 @@ export function buildTrainScene(model, layout, result, {
   const unpy = (screenY) => bounds.maxY - (screenY - offsetY) / scale;
 
   return { svg: root, apply, scale, width, height, parts, px, py, unpx, unpy };
+}
+
+/**
+ * A rack: it slides along instead of turning. The dashed line is all the room it
+ * needs, from one end of its travel to the other.
+ */
+function rackGroup(place, { px, py, scale, selected, fill, small, label, rpm }) {
+  const { id, along, dir, turn, corners, hf, back } = place;
+  const look = strokeFor({ selected });
+  const outline = (points) => `M${points.map((p) => `${px(p.x).toFixed(1)} ${py(p.y).toFixed(1)}`).join('L')}Z`;
+  const body = svg('g', {}, [svg('path', { d: toPath(rackOutline(place)), fill, stroke: look.stroke, 'stroke-width': look.width / scale, 'stroke-linejoin': 'round' })]);
+  const node = svg('g', { class: 'gear-holder', 'data-node': id, 'data-body': id }, [
+    svg('path', { d: outline(corners), fill: 'transparent', stroke: selected ? 'var(--accent-strong)' : 'var(--text-faint)', 'stroke-width': 1, 'stroke-dasharray': '3 4', opacity: small ? 0.5 : 0.9 }),
+    body,
+  ]);
+  // The arrow lies in the back of the rack, and the name stands outside it.
+  const long = Math.min(26, place.length * scale * 0.3);
+  const arrow = svg('path', { d: `M${-long} 0H${long}M${long - 5} -4L${long} 0L${long - 5} 4`, fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1.3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  const mark = svg('g', { class: 'gear-mark', 'data-node': id }, small ? [] : [arrow]);
+  const speed = Math.abs(rpm || 0) / 60 * place.perTurn;
+  const text = label && svg('text', {
+    'text-anchor': dir.x > 0.5 ? 'start' : dir.x < -0.5 ? 'end' : 'middle', 'font-size': 11, 'font-family': 'var(--font)', 'paint-order': 'stroke',
+    stroke: 'var(--panel)', 'stroke-width': 3.5, 'stroke-linejoin': 'round', fill: 'var(--text-dim)',
+  }, [svg('tspan', { 'font-weight': '600', fill: 'var(--text)' }, label), speed ? ` ${fmtNum(speed, 3)} mm/s` : '']);
+  if (text) mark.appendChild(text);
+  // Halfway through the back, and just outside it.
+  const [middle, outside] = [hf + back * 0.5, hf + back + 9 / scale];
+  const apply = (phases) => {
+    const s = phases.racks?.[id] ?? 0;
+    const at = (n) => `translate(${px(place.x + along.x * s + dir.x * n).toFixed(2)} ${py(place.y + along.y * s + dir.y * n).toFixed(2)})`;
+    body.setAttribute('transform', `${at(0)} scale(${scale.toFixed(5)}) rotate(${screenRotationDeg(turn).toFixed(3)})`);
+    // It goes along the way its gear turns, so an arrow drawn that way turns round with it.
+    const way = Math.sign(rpm || 0) * (phases.way ?? 1);
+    arrow.setAttribute('transform', `${at(middle)} rotate(${screenRotationDeg(turn).toFixed(1)}) scale(${way < 0 ? -1 : 1} 1)`);
+    arrow.setAttribute('opacity', way ? '0.9' : '0.2');
+    if (text) text.setAttribute('transform', `${at(outside)} translate(0 ${dir.y > 0.5 ? 0 : dir.y < -0.5 ? 9 : 4})`);
+  };
+  return { node, mark, apply };
 }
 
 /**

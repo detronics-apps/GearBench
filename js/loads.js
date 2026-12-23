@@ -13,6 +13,7 @@ import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf } from '
 import { torquesOf } from './stages.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
+import { rackForces } from './rack.js';
 
 /** How much a belt or chain pulls its shafts together, for each newton it drives with. */
 const PULL = { belt: 1.5, chain: 1.1 };
@@ -90,6 +91,21 @@ export function shaftLoads(model, box, result) {
     const along = axial * spin * handOf(model, a);
     push(follower, fx, fy, -along, internal ? (follower.internal ? -1 : 1) : -1);
     push(driver, -fx, -fy, along, out);
+  }
+
+  // A rack pushes back at its gear the way a mating gear would, but it has no shaft of its own to push on.
+  const forces = rackForces(model, result);
+  for (const { id, parent, place } of box.racks ?? []) {
+    const gear = gearAt(parent);
+    if (!gear || !Number.isFinite(forces[id])) continue;
+    const torque = (forces[id] * gear.geometry.r) / 1000;
+    const { tangential, radial, axial } = meshForces(gear.geometry, torque);
+    const spin = Math.sign(body(parent)?.rpm || 1);
+    const { dir, along } = place;
+    loads[shaftFor(parent).id].push({
+      gearId: parent, z: gear.rows[0], r: gear.geometry.r, ux: dir.x, uy: dir.y, turn: twists(parent) ? -spin * torque : 0,
+      fx: -along.x * spin * tangential - dir.x * radial, fy: -along.y * spin * tangential - dir.y * radial, fz: axial * spin * handOf(model, gear.node),
+    });
   }
 
   // The planets push from all round, so in the middle of a set nothing is left of it but the twist.

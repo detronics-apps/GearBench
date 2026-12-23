@@ -25,50 +25,18 @@ extrudes in any CAD program.
 
 ---
 
-## Rack gears
+## More for racks
 
-**Where:** Gear train (as a link type under *Add*) and Single gear (as a kind of
-gear in its own right).
+Racks shipped in 2.8.0 (js/rack.js). What is left:
 
-A rack is a gear of infinite radius: its pitch circle is a straight line and its
-teeth are the basic rack profile itself — straight-sided flanks at the pressure
-angle, which is *why* the involute system works the way it does. That makes it
-both a real thing people need and the clearest possible teaching object, because
-the rack is the shape the cutter has.
-
-**Agreed on 2026-12-23.** The owner: "it can disengage; thus we either need to lock the
-travel… It can only rotate from when the rack gear is connected at the top or on one side
-until it is still connected on the opposite side, and then it needs to change direction."
-So:
-
-- You choose the travel, and the rack is as long as that needs, with a few teeth to spare
-  at each end. Or you choose the teeth and see the travel.
-- It goes back and forth. The gear slows down at each end and turns back, and everything
-  joined to it does too, the motor included.
-- The numbers are travel, mm per turn, turns before it has to go back, and seconds per stroke.
-- It says what a real one needs: a motor that can go both ways and something at each end to
-  stop it. With two racks in a train the shorter travel counts, and it says which.
-- It gets an example of its own.
-
-What it has to do:
-
-- **In a train**, a rack meshes with a pinion and converts rotation to travel.
-  The readout is no longer a speed but a **linear velocity**, `v = π·m·z·n / 60`
-  mm/s, and the ratio becomes **mm of travel per turn** (`π·m·z`). That is a new
-  kind of output, so `js/train.js` needs a body type whose motion is linear, and
-  the solver's equations gain one row relating the rack's travel to the pinion's
-  rotation.
-- **Geometry** is simpler than an involute gear, which is the point: flanks are
-  straight lines at the pressure angle, pitch is `π·m`, addendum `m`, dedendum
-  `1.25·m`. A new pure module (`js/rack.js`) generating the profile, plus its
-  tests, mirroring `js/involute.js`.
-- **Layout** — a rack has a position and an angle but no centre; the pinion sits
-  one pitch radius off the pitch line. `js/layout.js` needs to place it.
-- **Length** is the user's, not derived: how many teeth long the rack is.
-- **Export** falls out for free once the profile exists.
-
-Worth doing early because it also gives the "How this works" panel the honest
-explanation of where the involute comes from.
+- **A handle to swing it round its gear.** Now that is a slider, *Where it sits*.
+- **Its own width and material.** Now both are its gear's.
+- **A groove in a double helical rack**, as its gear has.
+- **Something at each end**: a stop, or a place for a switch, on the box.
+- **Holes to fix something to it**, such as the finger of the gripper.
+- **For a motor that only goes one way**: a crank, or a gear with teeth on part of it
+  between two racks. That comes after hidden teeth, below.
+- **Racks in copies.** *Same as* skips them.
 
 ---
 
@@ -170,8 +138,8 @@ rotates."*
 
 The pin itself shipped in 2.2.0. What is missing is the thing that follows it. In a
 straight slot the pin gives `x = r·cos θ`, a stroke of twice its distance from the
-middle. That is motion in a line, the same new kind of output a rack needs, so do
-it after racks.
+middle. That is motion in a line, which racks now have (js/rack.js), but this one never
+needs to turn back.
 
 ---
 

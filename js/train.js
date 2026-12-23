@@ -26,6 +26,7 @@ import {
   ringTeeth, planetTeeth, carrierRadius, planetaryProblems, MEMBER_LABEL,
 } from './planetary.js';
 import { sideOn } from './stages.js';
+import { racksOn, dropRacks, racksFrom } from './rack.js';
 
 export const MODEL_VERSION = 6;
 
@@ -387,7 +388,7 @@ const TOOTHED = ['mesh', 'internal', 'belt'];
 
 /** Could this be a sprocket? Not while anything meshes with it. */
 export const canSprocket = (model, node) => node?.kind === 'gear' && !TOOTHED.includes(node.link)
-  && !model.nodes.some((n) => n.parent === node.id && TOOTHED.includes(n.link));
+  && !model.nodes.some((n) => n.parent === node.id && TOOTHED.includes(n.link)) && !racksOn(model, node.id).length;
 
 /** Every sprocket on the same shaft as this one, itself included. */
 export const sprocketsBeside = (model, id) => model.nodes.filter((n) => n.chain && shaftIdOf(model, n.id) === shaftIdOf(model, id));
@@ -399,7 +400,7 @@ const BELTED = ['belt', 'tension'];
 const meshed = (model, id) => model.nodes.some((n) => n.parent === id && MESHING.includes(n.link));
 
 /** Could this be a pulley? Not while a gear or a chain runs on it. */
-export const canPulley = (model, node) => node?.kind === 'gear' && !node.chain && !MESHING.includes(node.link) && !meshed(model, node.id);
+export const canPulley = (model, node) => node?.kind === 'gear' && !node.chain && !MESHING.includes(node.link) && !meshed(model, node.id) && !racksOn(model, node.id).length;
 
 /** The wheel that stops this belt from being one you can buy, if there is one. */
 export const beltStopper = (model, id) => [...meshGroup(model, id, BELTED)].map((n) => nodeById(model, n)).find((n) => !canPulley(model, n)) ?? null;
@@ -502,6 +503,8 @@ export function settleChains(model) {
   for (const node of model.nodes) {
     if (node.kind !== 'gear') continue;
     const parent = nodeById(model, node.parent);
+    // A set has shafts to hang something on, and no pulley or teeth on the outside.
+    if (parent?.kind === 'planetary') node.link = 'shaft';
     if (TOOTHED.includes(node.link) && parent?.chain) node.link = 'chain';
     if (node.link === 'chain') {
       if (parent && !parent.chain && !canSprocket(model, parent)) node.link = 'belt';
@@ -616,7 +619,8 @@ export function planetarySpec(model, node) {
     alphaDeg: node.alphaDeg ?? model.defaults.alphaDeg,
     zSun,
     zPlanet,
-    zRing: node.zRing ?? ringTeeth(zSun, zPlanet),
+    // Never what the node says: a file could name a ring that the planets do not fit in.
+    zRing: ringTeeth(zSun, zPlanet),
     planets: node.planets ?? 3,
     play: model.defaults.backlash || 0,
     carrierR: carrierRadius(m, zSun, zPlanet),
@@ -1099,7 +1103,7 @@ export function removeNode(model, id) {
     if (doomed.has(key.split('.')[0])) delete next.drives[key];
   }
   for (const key of Object.keys(next.shafts ?? {})) if (doomed.has(key.split('.')[0])) delete next.shafts[key];
-  return settleChains(next);
+  return settleChains(dropRacks(next, doomed));
 }
 
 /** Every node hanging below `id`, itself included. */
@@ -1199,6 +1203,7 @@ export function scaleTrain(model, factor) {
       if (f.kind === 'dowel') f.d = pinSize(f.d, f.stock);
     }
   }
+  for (const rack of next.racks ?? []) scale(rack, ['travel']);
   for (const shaft of Object.values(next.shafts || {})) scale(shaft, ['d', 'tail', 'stopD', 'stopW', 'travel']);
   return next;
 }
@@ -1418,6 +1423,8 @@ export function migrateTrain(incoming) {
     }
   }
   settleChains(model);
+  const racks = racksFrom(incoming.racks, model, { ownId, nameFrom, within, most: MAX_GEARS });
+  if (racks.length) model.racks = racks;
 
   const shaftIds = new Set(bodies(model).filter((b) => b.member !== 'planet').map((b) => b.id));
   for (const [key, raw] of Object.entries(incoming.shafts || {})) {
@@ -1439,7 +1446,7 @@ export function migrateTrain(incoming) {
   }
   if (Array.isArray(incoming.grounds)) model.grounds.push(...new Set(incoming.grounds.filter((id) => known.has(id))));
 
-  const maxId = Math.max(0, ...model.nodes.map((n) => Number(String(n.id).slice(1)) || 0));
+  const maxId = Math.max(0, ...[...model.nodes, ...racks].map((n) => Number(String(n.id).slice(1)) || 0));
   model.nextId = Math.max(model.nextId, maxId + 1);
   return model;
 }
@@ -1574,6 +1581,25 @@ export const PRESETS = {
         { id: 'g3', kind: 'gear', name: 'Output', z: 20, parent: 'g2', link: 'belt', angle: 0, distance: 50, belt: 'gt2' },
       ],
       nextId: 4,
+    }),
+  },
+  rack: {
+    label: 'Rack gripper',
+    hint: 'One motor, two racks. They slide opposite ways, so a finger on each makes a hand that opens and closes. At the end of the racks everything turns back, the motor as well.',
+    build: () => ({
+      ...createTrain(),
+      defaults: { m: 1.5, alphaDeg: 20, width: 12, material: 'pla', backlash: 0.1 },
+      box: { mode: 'wrap', clearance: 5, wall: 4, base: null },
+      inputTorque: 0.1,
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Motor', z: 18, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Middle gear', z: 36, parent: 'g1', link: 'mesh', angle: 0 },
+      ],
+      nextId: 5,
+      racks: [
+        { id: 'r3', name: 'Upper finger', parent: 'g2', angle: 90, travel: 40 },
+        { id: 'r4', name: 'Lower finger', parent: 'g2', angle: 270, travel: 40 },
+      ],
     }),
   },
   hunting: {
