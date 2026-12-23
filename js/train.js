@@ -31,6 +31,7 @@ import { racksOn, dropRacks, racksFrom } from './rack.js';
 import { motorFrom } from './motor.js';
 import { mountFrom, screwOf } from './mount.js';
 import { coneOf, MOST_FACE } from './bevel.js';
+import { wormOf, wormTooth, wheelTooth, wormFriction, wormForces, wormWork, MOST_THREADS } from './worm.js';
 
 export const MODEL_VERSION = 6;
 
@@ -66,6 +67,13 @@ export const LINKS = {
     short: 'Round the corner from',
     summary: 'Two gears shaped like cones, with their shafts square to each other. It turns the drive round a corner.',
     detail: 'The two roll on each other like cones whose points meet, and that is where the shafts would cross. Speeds go by the teeth as always: n₂ = n₁·z₁/z₂. The front drawing is laid flat, as if you had folded the corner open, so there they turn opposite ways like any two gears.',
+  },
+  worm: {
+    id: 'worm',
+    label: 'Worm',
+    short: 'Turned by the worm',
+    summary: 'A screw that turns a wheel. Very slow and strong in one step, and round a corner.',
+    detail: 'A worm is a gear with one tooth, or a few, that goes round it like the thread of a screw. It goes by the teeth as always: n₂ = n₁·z₁/z₂, but with z₁ = 1 a wheel of 40 teeth turns 40 times slower. The thread slides along the teeth instead of rolling, so a good part of the work turns into heat.',
   },
   shaft: {
     id: 'shaft',
@@ -211,10 +219,12 @@ export function gearSpec(model, node) {
     const base = { z: node.z, m: mn, mn, alphaDeg: alphaN, alphaN, x: 0, xn: 0, helix: 'spur', betaDeg: 0, internal: false, play };
     return { ...base, cone: coneOf({ z: node.z, mate: mate.z, m: mn, alphaDeg: alphaN, play, width: node.width ?? model.defaults.width ?? 10 * mn, own: !!node.width }), tip: tipOf(model, node) };
   }
+  const [worm, play] = [wormFor(model, node), model.defaults.backlash || 0];
+  if (worm) return wormTurns(node) ? { ...wheelTooth(worm, node.z, alphaN, play), onWorm: worm } : { ...wormTooth(worm, alphaN, play), worm };
   const shape = isShaped(node) ? shapeOf(node.shape, mn) : null;
   const xn = shape ? 0 : node.x ?? 0;
   const helix = TOOTH_CUTS[node.helix] && !shape ? node.helix : 'spur';
-  const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix, play: model.defaults.backlash || 0 };
+  const base = { z: node.z, internal: node.link === 'internal', mn, alphaN, xn, helix, play };
   if (helix === 'spur') return { ...base, m: mn, alphaDeg: alphaN, x: xn, betaDeg: 0, ...(shape ? { shape } : {}) };
 
   const betaDeg = node.betaDeg ?? DEFAULT_HELIX_DEG;
@@ -252,8 +262,8 @@ export function geometryOf(model, node) {
       zMin: cone.like.zMin * Math.cos(cone.delta), undercut: cone.like.undercut, pointed: cone.like.pointed,
     };
   }
-  const { mn, alphaN, xn, helix, betaDeg, groove, grooveW } = spec;
-  const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}) };
+  const { mn, alphaN, xn, helix, betaDeg, groove, grooveW, worm, onWorm } = spec;
+  const geometry = { ...gearGeometry(spec), mn, alphaN, xn, helix, betaDeg, ...(groove ? { groove, grooveW } : {}), ...(worm ? { worm, m: worm.m } : {}), ...(onWorm ? { onWorm } : {}) };
   if (missesTeeth(node)) {
     const [teeth, from] = [teethOf(node), (node.from || 0) * DEG];
     geometry.cut = { teeth, left: teeth.length, from, turn: from - (node.gone ? 0 : ((node.left - 1) * Math.PI) / node.z) };
@@ -284,13 +294,16 @@ const isSmooth = (node) => node.link === 'tension' && !node.chain && !node.insid
 /** A wheel cut to suit something you buy, a chain or a belt, so its teeth are not yours to design. */
 export const isWheel = (node) => !!(node?.chain || node?.belt);
 
-export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : node.belt ? pulleyWidth(node) : null) ?? coneFor(model, node)?.length ??
+export const widthOf = (model, node) => (node.chain ? sprocketWidth(node.chain) : node.belt ? pulleyWidth(node) : null) ?? coneFor(model, node)?.length ?? wormWidth(model, node) ??
   node.width ?? model.defaults.width ?? 10 * (node.m ?? model.defaults.m);
 /** The width of tooth that carries the load: all of it, less any groove round the middle. */
 export const faceOf = (model, node) => {
   const cone = coneFor(model, node);
   if (cone) return cone.face;
   const width = widthOf(model, node);
+  // A worm and its wheel only touch near the middle of the wheel, so that much of the wheel is what carries, for both of them.
+  const worm = wormFor(model, node);
+  if (worm) return Math.min(worm.carries, ...(wormTurns(node) ? [node] : wheelsOn(model, node)).map((n) => widthOf(model, n)));
   return width - (node.groove ? grooveOf(geometryOf(model, node), width)?.lost ?? 0 : 0);
 };
 
@@ -322,16 +335,18 @@ export function tipOf(model, node) {
 export function sideOf(model, id) {
   const above = (n) => (n?.parent ? nodeById(model, n.parent) : null);
   let node = nodeById(model, id);
-  while (above(node) && node.link !== 'bevel') node = above(node);
+  while (above(node) && !turnsCorner(node)) node = above(node);
   // What a spoiled file has cut loose lies flat with the rest.
   return above(node) ? node.id : model.nodes.find((n) => !above(n))?.id ?? null;
 }
-export const hasCorner = (model) => model.nodes.some((n) => n.link === 'bevel');
+export const hasCorner = (model) => model.nodes.some(turnsCorner);
 
 const FLAT_LINKS = ['mesh', 'internal', 'belt', 'chain', 'tension'];
 /** Could this gear turn a corner itself? If not it gets one beside it on its shaft that does. */
 export const canBevel = (model, node) => node?.kind === 'gear' && !isWheel(node) && !FLAT_LINKS.includes(node.link)
-  && !model.nodes.some((n) => (n.parent === node.id && FLAT_LINKS.includes(n.link)) || n.also === node.id) && !(model.racks ?? []).some((r) => r.parent === node.id)
+  && !model.nodes.some((n) => n.parent === node.id && n.link === 'worm') && node.link !== 'worm' && plainGear(model, node);
+/** Nothing on it, or running on it, that a gear for a corner cannot have. */
+const plainGear = (model, node) => !model.nodes.some((n) => (n.parent === node.id && FLAT_LINKS.includes(n.link)) || n.also === node.id) && !(model.racks ?? []).some((r) => r.parent === node.id)
   && !node.shape && !node.left && !node.gone && !node.also && !node.features?.length;
 
 /** All that mesh round corners with this one, and with those: an even and an odd half, and within a half all have as many teeth. */
@@ -347,9 +362,14 @@ function coneGroup(model, id) {
   return half;
 }
 
+/** The walls of a box are square to each other, so there are four ways to go round a corner. */
+const squareAngle = (angle) => { const a = ((Math.round((Number(angle) || 0) / 90) * 90 + 540) % 360) - 180; return a === -180 ? 180 : a; };
+/** What only an ordinary gear can have. */
+const ORDINARY = ['x', 'helix', 'betaDeg', 'groove', 'grooveW', 'shape', 'gone', 'left', 'from', 'also', 'over', 'rim', 'distance', 'belt', 'beltW', 'flange', 'chain', 'on', 'same', 'around'];
+
 /** Keep the corners such that they can be made. Changes `model`. */
 function settleCorners(model) {
-  if (!hasCorner(model)) return;
+  if (!model.nodes.some((n) => n.link === 'bevel')) return;
   for (const node of parentFirst(model)) {
     const parent = nodeById(model, node.parent);
     if (node.link === 'bevel' && (!parent || !canBevel(model, parent))) node.link = parent?.kind === 'gear' ? 'mesh' : parent ? 'shaft' : null;
@@ -360,16 +380,70 @@ function settleCorners(model) {
   for (const node of model.nodes) {
     if (!isBevel(model, node)) { delete node.tip; continue; }
     if (node.link === 'bevel') {
-      // The walls of a box are square to each other, so there are four ways to go.
-      node.angle = ((Math.round((Number(node.angle) || 0) / 90) * 90 + 540) % 360) - 180;
-      if (node.angle === -180) node.angle = 180;
+      node.angle = squareAngle(node.angle);
       delete node.tip;
     }
-    for (const key of ['x', 'helix', 'betaDeg', 'groove', 'grooveW', 'shape', 'gone', 'left', 'from', 'also', 'over', 'features', 'rim', 'distance', 'belt', 'beltW', 'flange', 'chain', 'on', 'same', 'around']) delete node[key];
+    for (const key of [...ORDINARY, 'features']) delete node[key];
     if (seen.has(node.id)) continue;
     const half = coneGroup(model, node.id);
     const first = [0, 1].map((k) => model.nodes.find((n) => half[n.id] === k));
     for (const id of Object.keys(half)) { seen.add(id); nodeById(model, id).z = first[half[id]].z; }
+  }
+}
+
+/* -------------------------------------------------------- worms -- */
+
+/*
+ * A `worm` link: the gear above is the worm, and the one below is the wheel it turns. The number of
+ * teeth of a worm is how many threads it has. The wheel's shaft lies square to that of the worm and passes it.
+ */
+
+/** Does it go on square to what came before? */
+export const turnsCorner = (node) => node.link === 'bevel' || node.link === 'worm';
+/** The wheels a worm turns. */
+export const wheelsOn = (model, node) => model.nodes.filter((n) => n.link === 'worm' && n.parent === node.id);
+/** Is it a worm? One on its own says so itself, in `mate`: the teeth of a wheel it could turn. */
+export const isWorm = (model, node) => node?.kind === 'gear' && (!!node.worm?.mate || wheelsOn(model, node).length > 0);
+/** Does a worm turn it? One on its own, on the gear page, brings that worm along. */
+const wormTurns = (node) => node.link === 'worm' || !!node.onWorm;
+/** The worm a gear is, or the one that turns it, as js/worm.js has it. Null for any other gear. */
+function wormFor(model, node) {
+  if (node.onWorm) return node.onWorm;
+  const worm = node.link === 'worm' ? nodeById(model, node.parent) : isWorm(model, node) ? node : null;
+  if (!worm) return null;
+  const mates = wheelsOn(model, worm).map((n) => n.z);
+  return wormOf({ m: worm.m ?? model.defaults.m, threads: worm.z, d: worm.worm?.d, mates: mates.length ? mates : [worm.worm?.mate], length: worm.width });
+}
+const wormWidth = (model, node) => {
+  const worm = wormFor(model, node);
+  return !worm ? null : !wormTurns(node) ? worm.length : node.width ?? Math.min(model.defaults.width ?? Infinity, worm.wheel);
+};
+/** Could this gear be a worm? If not it gets one beside it on its shaft. */
+export const canWorm = (model, node) => node?.kind === 'gear' && !isWheel(node) && !turnsCorner(node) && !FLAT_LINKS.includes(node.link)
+  && !model.nodes.some((n) => n.parent === node.id && n.link === 'bevel') && plainGear(model, node);
+
+/** Keep the worms such that they can be made, and make a gear of one that has lost its wheel. Changes `model`. */
+function settleWorms(model) {
+  if (!model.nodes.some((n) => n.link === 'worm' || n.worm)) return;
+  for (const node of parentFirst(model)) {
+    const parent = nodeById(model, node.parent);
+    if (node.link === 'worm' && (!parent || !canWorm(model, parent))) node.link = parent?.kind === 'gear' ? 'mesh' : parent ? 'shaft' : null;
+    // The teeth of the wheel are as steep as the thread, and no other gear's are. So all it can do is turn its shaft.
+    if (parent?.link === 'worm' && node.link !== 'shaft') { node.link = 'shaft'; delete node.over; }
+  }
+  for (const node of model.nodes) {
+    if (isWorm(model, node)) {
+      if (!node.worm) { node.worm = {}; delete node.width; }
+      if (node.z > MOST_THREADS) node.z = 1;
+      for (const key of [...ORDINARY, 'features']) delete node[key];
+    } else if (node.worm) {
+      delete node.worm;
+      delete node.width;
+      if (node.z <= MOST_THREADS) node.z = 20;
+    }
+    if (node.link !== 'worm') continue;
+    node.angle = squareAngle(node.angle);
+    for (const key of ORDINARY) delete node[key];
   }
 }
 
@@ -427,6 +501,7 @@ export function shaftIdOf(model, id) {
 export function meshApart(model, a, b, z = b.z) {
   const [first, second] = [a, b].map((n) => (isShaped(n) ? gearSpec(model, n).shape : null));
   if (fits(first, second)) return shaftsApart(first, second);
+  if (b.link === 'worm') { const worm = wormFor(model, b); return (worm.d + worm.m * z) / 2; }
   return centreDistance({ m: gearSpec(model, a).m, z1: a.z, z2: z, internal: b.link === 'internal' });
 }
 
@@ -529,7 +604,7 @@ export function turnsWith(model) {
 /* --------------------------------------------------------------- chains -- */
 
 /** Links that are teeth of the ordinary kind, which a sprocket has not got. */
-const TOOTHED = ['mesh', 'internal', 'bevel', 'belt'];
+const TOOTHED = ['mesh', 'internal', 'bevel', 'worm', 'belt'];
 
 /** Could this be a sprocket? Not while anything meshes with it. */
 export const canSprocket = (model, node) => node?.kind === 'gear' && !TOOTHED.includes(node.link)
@@ -540,7 +615,7 @@ export const sprocketsBeside = (model, id) => model.nodes.filter((n) => n.chain 
 
 /* --------------------------------------------------------------- belts -- */
 
-const MESHING = ['mesh', 'internal', 'bevel'];
+const MESHING = ['mesh', 'internal', 'bevel', 'worm'];
 const BELTED = ['belt', 'tension'];
 const meshed = (model, id) => model.nodes.some((n) => n.parent === id && MESHING.includes(n.link));
 
@@ -683,6 +758,7 @@ export function settleChains(model) {
   }
   settleBelts(model);
   settleCorners(model);
+  settleWorms(model);
   return model;
 }
 
@@ -692,16 +768,20 @@ export function settleChains(model) {
  * Not a setting, because it is not a choice. Two gears meshing side by side
  * must slant opposite ways; inside a ring they slant the same way. Two gears on
  * one shaft are given the *same* hand, which is what a designer does: one is
- * driven and the other drives, so their sideways pushes oppose.
+ * driven and the other drives, so their sideways pushes oppose. Only the thread
+ * of a worm is a choice, because it decides which way the wheel goes.
  */
 export function handOf(model, node) {
   let hand = 1;
-  for (let n = node; n?.parent; n = nodeById(model, n.parent)) if (n.link === 'mesh') hand = -hand;
+  for (let n = node; n; n = nodeById(model, n.parent)) {
+    if (isWorm(model, n)) return n.worm?.left ? -hand : hand;
+    if (n.parent && n.link === 'mesh') hand = -hand;
+  }
   return hand;
 }
 
 /** Every gear that has to share a tooth size with this one, itself included. */
-export function meshGroup(model, id, links = ['mesh', 'internal', 'bevel', 'belt', 'tension']) {
+export function meshGroup(model, id, links = ['mesh', 'internal', 'bevel', 'worm', 'belt', 'tension']) {
   const group = new Set([id]);
   for (let grew = true; grew;) {
     grew = false;
@@ -758,7 +838,7 @@ function roundFor(model, n) {
   const on = model.nodes.filter((o) => o.parent === n.id).map((o) => o.link);
   if (isWheel(n) || [n.link, ...on].some((link) => ['tension', 'belt', 'chain'].includes(link))) return 'A chain or a belt needs a round wheel.';
   if ([n.link, ...on].includes('internal')) return 'A gear in a ring has to be round.';
-  if ([n.link, ...on].includes('bevel')) return 'A gear that turns a corner has to be round.';
+  if ([n.link, ...on].some((link) => ['bevel', 'worm'].includes(link))) return 'A gear that turns a corner has to be round.';
   if ((model.racks ?? []).some((r) => r.parent === n.id)) return 'A gear that moves a rack has to be round.';
   if (n.also || model.nodes.some((o) => o.also === n.id)) return 'It takes turns with a gear that has missing teeth, so it has to be round.';
   return null;
@@ -1035,7 +1115,8 @@ export function buildSystem(model) {
         why: 'Same shaft: nothing is geared, so the speeds are identical.',
       });
     } else {
-      const sign = ['mesh', 'bevel'].includes(link) ? 1 : -1;         // external meshes reverse, and so do cones seen from where they meet
+      // External meshes reverse, and so do cones seen from where they meet. With a worm it depends on which way its thread goes round.
+      const sign = link === 'worm' ? handOf(model, parent) : ['mesh', 'bevel'].includes(link) ? 1 : -1;
       coefficients[i] = zParent;
       coefficients[j] = sign * zChild;
       add(coefficients, 0, {
@@ -1163,6 +1244,7 @@ export function solveTrain(model) {
   const referenceId = referenceBody(model, system);
   const reference = speeds[referenceId];
   const torque = Number(model.inputTorque) || 0;
+  const worms = solution.x ? wormsAt(model, speeds, referenceId) : {};
 
   const results = system.bodies.map((body) => {
     const rpm = solution.x ? speeds[body.id] : null;
@@ -1174,11 +1256,17 @@ export function solveTrain(model) {
       ratio,
       reverses: rpm !== null && reference !== null && rpm !== 0 && Math.sign(rpm) !== Math.sign(reference),
       // Only true if this shaft is the only one taking power out — said so in the UI.
-      torque: ratio === null ? null : body.idle ? 0 : clean(torque * ratio),
+      torque: ratio === null ? null : body.idle ? 0 : clean(torque * ratio * shareAt(model, referenceId, body.id, worms)),
       // A loose wheel passes nothing on, but its shaft still has to stand up to the pull.
-      ...(body.idle && ratio !== null ? { stands: clean(torque * ratio) } : {}),
+      ...(body.idle && ratio !== null ? { stands: clean(torque * ratio * shareAt(model, referenceId, body.id, worms)) } : {}),
     };
   });
+  // What each worm turns into heat, in W: what goes in there, less what comes out.
+  for (const [id, worm] of Object.entries(worms)) {
+    const { parent } = nodeById(model, id);
+    const [out, into] = [id, parent].map((b) => { const body = results.find((r) => r.id === b); return Math.abs((body.torque ?? 0) * (body.rpm ?? 0) * Math.PI) / 30; });
+    worm.lost = Math.abs(into - out);
+  }
 
   return {
     status: solution.status,
@@ -1187,11 +1275,62 @@ export function solveTrain(model) {
     referenceId,
     referenceRpm: reference ?? null,
     speeds,
+    worms,
     bodies: results,
     rows: system.rows,
     system,
-    problems: trainProblems(model, solution, standing),
+    problems: [...trainProblems(model, solution, standing), ...stuckWorms(model, referenceId, results, worms)],
   };
+}
+
+/* ---- what a worm keeps for itself ---- */
+
+/** Every worm and wheel at these speeds, by the id of the wheel: how much they rub, what gets through, and if it is the wheel that turns the worm. */
+function wormsAt(model, speeds, from) {
+  return Object.fromEntries(model.nodes.filter((n) => n.link === 'worm').map((wheel) => {
+    const worm = nodeById(model, wheel.parent);
+    const spec = gearSpec(model, worm);
+    const slide = (Math.PI * spec.worm.d * Math.abs(speeds[worm.id] ?? 0)) / 60000 / Math.cos(spec.worm.gamma);
+    const friction = wormFriction([worm, wheel].map((n) => materialIdOf(model, n)), slide, { dry: model.service?.oil === 'dry', own: model.factors?.friction || null });
+    return [wheel.id, { ...wormWork(spec.worm, spec.alphaN, friction), slide, backwards: wormsAbove(model, from).includes(wheel.id) }];
+  }));
+}
+
+const wormsAbove = (model, id) => { const out = []; for (let n = nodeById(model, String(id).split('.')[0]); n; n = nodeById(model, n.parent)) if (n.link === 'worm') out.push(n.id); return out; };
+
+/** The worms between two parts of the train: those on the way `up` to the first gear, turned by their wheels, and those on the way `down`. */
+function wormsBetween(model, from, to) {
+  const [a, b] = [from, to].map((id) => wormsAbove(model, id));
+  return { up: a.filter((id) => !b.includes(id)), down: b.filter((id) => !a.includes(id)) };
+}
+/**
+ * What the thread and the teeth push on each other, in N, or null while nothing is known. The rubbing goes against
+ * whichever of the two is turned by the other, and so it is part of it.
+ */
+export function wormPush(model, wheel, result) {
+  const torque = result?.bodies.find((b) => b.id === wheel.id)?.torque;
+  const worm = result?.worms?.[wheel.id];
+  if (!worm || !Number.isFinite(torque)) return null;
+  const { onWorm, alphaN, z } = gearSpec(model, wheel);
+  return wormForces(onWorm, z, alphaN, worm.mu, torque, worm.backwards);
+}
+/** How much of the work that goes in at one part of the train is left at another. */
+function shareAt(model, from, to, worms) {
+  const { up, down } = wormsBetween(model, from, to);
+  return [...up.map((id) => worms[id].back), ...down.map((id) => worms[id].eta)].reduce((all, share) => all * share, 1);
+}
+
+/** A wheel that is made to turn its worm, and cannot. */
+function stuckWorms(model, from, results, worms) {
+  const ids = new Set(results.flatMap((body) => wormsBetween(model, from, body.id).up));
+  const name = (id) => nodeById(model, id).name || id;
+  const stuck = (id) => worms[id].back === 0 || worms[id].holds === 'yes';
+  return [...ids].filter((id) => worms[id] && worms[id].holds !== 'no').map((id) => {
+    const { parent } = nodeById(model, id);
+    return stuck(id)
+      ? { level: 'error', nodeId: id, hits: [id, parent], text: `${name(id)} cannot turn ${name(parent)}, so nothing moves. The thread of the worm is so flat that pushing on it only presses it harder. Drive the worm instead, or give it more threads.` }
+      : { level: 'warn', nodeId: id, text: `${name(id)} turns ${name(parent)}, and that may stick when it has to start from standing still. A worm with more threads turns back more easily.` };
+  });
 }
 
 /** Float noise from the elimination is not information. */
@@ -1266,7 +1405,7 @@ export function trainProblems(model, solution, standing = []) {
       }
       continue;
     }
-    if (!Number.isFinite(node.z) || node.z < 6) {
+    if (!isWorm(model, node) && (!Number.isFinite(node.z) || node.z < 6)) {
       problems.push({
         level: 'error', nodeId: node.id,
         text: `${node.name || node.id} has ${node.z} teeth. Below about 6 there is no usable tooth left after undercut.`,
@@ -1278,6 +1417,11 @@ export function trainProblems(model, solution, standing = []) {
     const parent = nodeById(model, node.parent);
     if (!parent || parent.kind === 'planetary') continue;
     if (node.link === 'bevel') { problems.push(...coneProblems(model, node)); continue; }
+    if (node.link === 'worm') {
+      const { undercut, zMin } = geometryOf(model, node);
+      if (undercut) problems.push({ level: 'warn', nodeId: node.id, text: `${node.name || node.id} has ${node.z} teeth, and with this worm fewer than ${Math.ceil(zMin)} are cut away at the bottom, which makes them weaker. Give it more teeth.` });
+      continue;
+    }
     for (const problem of meshProblems(geometryOf(model, parent), geometryOf(model, node), {
       internal: node.link === 'internal',
     })) {
@@ -1317,14 +1461,19 @@ export function addGear(model, parentId, link, spec = {}) {
     const { model: ready, id: pulley } = addGear(model, parentId, 'shaft', { z: spec.z, belt: spec.belt, name: spec.name });
     return addGear(ready, pulley, 'belt', spec);
   }
+  if (host?.kind === 'gear' && (link === 'worm' ? !isWorm(model, host) && !canWorm(model, host) : host.link === 'worm' && link !== 'shaft')) {
+    // Any other gear keeps the teeth it has, and gets a worm beside it on its shaft. And a wheel gets a gear for what cannot run on it.
+    const { model: ready, id: beside } = addGear(model, parentId, 'shaft', { chain: null, belt: null, ...(link === 'worm' ? { name: 'Worm' } : { z: host.z }) });
+    return addGear(ready, beside, link, spec);
+  }
   if (host?.kind === 'gear' && !host.chain && !host.belt && (link === 'bevel' ? !isBevel(model, host) && !canBevel(model, host) : ['mesh', 'internal', 'belt'].includes(link) && isBevel(model, host))) {
     // The teeth of a cone and those of an ordinary gear do not go together: a second gear beside it, of the right kind.
     const { model: ready, id: beside } = addGear(model, parentId, 'shaft', { z: link === 'bevel' ? spec.z : host.z });
     return addGear(ready, beside, link, spec);
   }
-  if (link === 'bevel') {
+  if (link === 'bevel' || (link === 'worm' && host)) {
     // The four ways are taken one by one, and never the one the gear itself came from.
-    const taken = model.nodes.filter((n) => n.link === 'bevel' && n.parent === parentId).map((n) => n.angle).concat(host.link === 'bevel' ? [host.angle <= 0 ? host.angle + 180 : host.angle - 180] : []);
+    const taken = model.nodes.filter((n) => n.link === link && n.parent === parentId).map((n) => n.angle).concat(host.link === 'bevel' ? [host.angle <= 0 ? host.angle + 180 : host.angle - 180] : []);
     const asked = Math.round((spec.angle ?? 0) / 90) * 90;
     const free = [asked, 0, 180, 90, -90].find((a) => !taken.some((t) => (a - t) % 360 === 0));
     spec = { ...spec, angle: free ?? asked };
@@ -1332,7 +1481,7 @@ export function addGear(model, parentId, link, spec = {}) {
   // Behind a corner the next gear goes on the end of the shaft that is not at the crossing.
   const cone = link === 'shaft' && host?.kind === 'gear' ? model.nodes.filter((n) => isBevel(model, n) && shaftIdOf(model, n.id) === shaftIdOf(model, parentId)) : [];
   const chain = link === 'chain' || (link === 'shaft' && spec.chain === undefined && !spec.belt) ? host?.chain : spec.chain;
-  const belt = (['belt', 'shaft'].includes(link) && !chain && host?.belt) || spec.belt;
+  const belt = spec.belt === null ? null : (['belt', 'shaft'].includes(link) && !chain && host?.belt) || spec.belt;
   const next = copy(model);
   const id = `g${next.nextId}`;
   next.nextId += 1;
@@ -1340,7 +1489,7 @@ export function addGear(model, parentId, link, spec = {}) {
     id,
     kind: 'gear',
     name: spec.name || `${belt ? 'Pulley' : 'Gear'} ${next.nodes.filter((n) => n.kind === 'gear').length + 1}`,
-    z: spec.z ?? 20,
+    z: spec.z ?? (link === 'worm' ? 40 : 20),
     parent: parentId,
     link,
     angle: spec.angle ?? 0,
@@ -1349,6 +1498,8 @@ export function addGear(model, parentId, link, spec = {}) {
     ...(host?.kind === 'planetary' ? onPart(model, host, spec.parentMember ?? 'carrier') : {}),
     ...(link === 'tension' ? { run: spec.run === 1 ? 1 : -1, along: spec.along ?? 0.5 } : {}),
     ...(spec.m ? { m: spec.m } : {}),
+    // Steel on steel rubs twice as much, so the wheel of a worm is bronze unless the train is of something softer.
+    ...(link === 'worm' && ['steel', 'hardened'].includes(model.defaults.material ?? 'steel') ? { material: 'bronze' } : {}),
     // A shaft does not force the teeth to match, but the same cut is the
     // likeliest wish, and it is one tap to change.
     ...(link === 'shaft' && !chain && !belt && parentCut(model, parentId)),
@@ -1490,6 +1641,7 @@ export function scaleTrain(model, factor) {
   scale(next.box, ['clearance', 'wall', 'base']);
   for (const node of next.nodes) {
     scale(node, ['m', 'width', 'distance', 'push']);
+    scale(node.worm, ['d']);
     for (const fix of [node.fix, ...Object.values(node.fixes ?? {})]) scale(fix, ['slotWidth', 'slotDepth', 'major']);
     for (const f of node.features ?? []) {
       scale(f, ['d', 'r', 'height', 'length']);
@@ -1678,7 +1830,7 @@ export function migrateTrain(incoming) {
     }
     model.nodes.push({
       id: raw.id, kind: 'gear', name: nameFrom(raw),
-      z: positive(raw.z, ...TEETH) || 20,
+      z: positive(raw.z, ...(raw.worm ? [1, TEETH[1]] : TEETH)) || 20,
       parent: raw.parent || null,
       link: raw.parent ? (inTable(LINKS, link) ? link : 'mesh') : null,
       angle: turned(raw.angle),
@@ -1700,6 +1852,7 @@ export function migrateTrain(incoming) {
       ...(raw.side === 'below' ? { side: 'below' } : {}),
       ...(raw.locked === true ? { locked: true } : {}),
       ...(raw.tip === 1 || raw.tip === -1 ? { tip: raw.tip } : {}),
+      ...(raw.worm && typeof raw.worm === 'object' ? { worm: { ...(positive(raw.worm.d) ? { d: positive(raw.worm.d) } : {}), ...(raw.worm.left === true ? { left: true } : {}) } } : {}),
       ...(ownId(raw.over) ? { over: raw.over } : {}),
       ...(goneFrom(raw.gone).length ? { gone: goneFrom(raw.gone) } : positive(raw.left) ? { left: Math.round(positive(raw.left, 1, TEETH[1])) } : {}),
       ...(within(raw.from, -1e9, 1e9, 0) % 360 ? { from: within(raw.from, -1e9, 1e9, 0) % 360 } : {}),
@@ -1967,6 +2120,18 @@ export const PRESETS = {
         { id: 'g3', kind: 'gear', name: 'Back', z: 27, parent: 'g1', link: 'bevel', angle: 180 },
       ],
       nextId: 4,
+    }),
+  },
+  worm: {
+    label: 'Worm gear',
+    hint: 'A screw turns a wheel, and each turn of it moves the wheel on by one tooth. So a single step makes it 40 times slower, and a lot stronger. Let go, and the wheel usually stays where it is: that is how a guitar string keeps its note.',
+    build: () => settleChains({
+      ...createTrain(),
+      nodes: [
+        { id: 'g1', kind: 'gear', name: 'Worm', z: 1, parent: null, link: null, angle: 0 },
+        { id: 'g2', kind: 'gear', name: 'Wheel', z: 40, parent: 'g1', link: 'worm', angle: -90, material: 'bronze' },
+      ],
+      nextId: 3,
     }),
   },
   halfRing: {

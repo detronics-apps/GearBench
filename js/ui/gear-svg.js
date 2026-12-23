@@ -20,8 +20,10 @@
 
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
+import { wormSide } from '../worm.js';
+import { wormAcross, WORM_STUB } from '../layout.js';
 import { curveOf } from '../oval.js';
-import { geometryOf, planetarySpec, chainEnds, nodeById } from '../train.js';
+import { geometryOf, planetarySpec, chainEnds, nodeById, handOf, turnsCorner } from '../train.js';
 import { partById, ringMount } from '../stages.js';
 import { gearGeometry } from '../gearmath.js';
 import { fmtNum, turnsClockwise } from '../format.js';
@@ -45,7 +47,7 @@ const wayAt = (phases, body) => phases.ways?.[String(body ?? '').split('.')[0]] 
 
 /** The tooth outline for a spec, generated once and kept. */
 export function outlineFor(geometry, steps = 10) {
-  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.cone?.delta, geometry.cone?.R, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, geometry.shape?.n, geometry.shape?.by, steps].join('|');
+  const key = [geometry.m, geometry.z, geometry.alphaDeg, geometry.x, geometry.internal, geometry.haCoef, geometry.smooth, geometry.belt, geometry.chain, geometry.cone?.delta, geometry.cone?.R, geometry.hfCoef, geometry.toothThickness, geometry.cut?.teeth, geometry.cut?.turn, geometry.shape?.n, geometry.shape?.by, steps].join('|');
   let value = cache.get(key);
   if (!value) {
     const points = gearOutline(geometry, {
@@ -208,6 +210,30 @@ export function gearGroup(geometry, {
   return group;
 }
 
+/**
+ * A worm lying across, the way its wheel sees it: its shaft from top to bottom, and the thread going over the side that
+ * faces you. In millimetres about its own middle. `turn` draws it as it is when it has turned that far, in radians.
+ */
+export function wormGroup(geometry, { hand = 1, fill = 'var(--plane-0)', stroke = 'var(--border-strong)', strokeWidth = 1, shaft = 0 } = {}) {
+  const { length, m } = geometry.worm;
+  const line = { stroke, 'stroke-width': strokeWidth, 'stroke-linejoin': 'round' };
+  const [body, crests] = [svg('path', { ...line, fill }), svg('path', { ...line, fill: 'none', 'stroke-width': strokeWidth * 0.8 })];
+  const long = length / 2 + WORM_STUB * m;
+  const node = svg('g', { class: 'gear' }, [
+    shaft ? svg('rect', { x: -shaft / 2, y: -long, width: shaft, height: 2 * long, rx: Math.min(1, shaft / 6), fill: 'var(--panel-2)', stroke: 'var(--text-faint)', 'stroke-width': strokeWidth }) : null,
+    body, crests,
+    ...[-1, 1].map((side) => svg('path', { d: `M${side * geometry.r} ${-length / 2}V${length / 2}`, fill: 'none', stroke: 'var(--accent)', 'stroke-width': strokeWidth * 0.9, 'stroke-dasharray': `${m * 1.6} ${m * 1.1}` })),
+  ].filter(Boolean));
+  const turn = (angle) => {
+    const side = wormSide(geometry, length, hand, angle);
+    const path = (points) => points.map(({ u, z }, i) => `${i ? 'L' : 'M'}${u.toFixed(3)} ${(z - length / 2).toFixed(3)}`).join('');
+    body.setAttribute('d', `${path(side.edge)}Z`);
+    crests.setAttribute('d', side.crests.map(path).join(''));
+  };
+  turn(0);
+  return { node, turn };
+}
+
 /* ------------------------------------------------------------ overlays -- */
 
 /**
@@ -258,6 +284,11 @@ export function directionArrow(radius, { colour = 'var(--text-dim)', width = 1.3
     fill: 'none', stroke: colour, 'stroke-width': width, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
   }));
   return group;
+}
+
+/** The same for something that you see from the side: the near side goes to the left when it turns anticlockwise. */
+function straightArrow(half) {
+  return svg('path', { class: 'direction', d: `M${half} 0H${-half}M${-half + 5} -4L${-half} 0L${-half + 5} 4`, fill: 'none', stroke: 'var(--text-dim)', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 }
 
 /**
@@ -353,9 +384,11 @@ export function renderRack(place, { width = 660, most = 150 } = {}) {
  * paints on screen. See references/pitfalls.md #4.
  */
 export function renderSingleGear(geometry, {
-  width = 520, wide: atLeast = 0, showCircles = true, caption = '', boreProfile = null, features = [], showGrid = false, small = false,
+  width = 520, wide: atLeast = 0, showCircles = true, caption = '', boreProfile = null, features = [], showGrid = false, small = false, hand = 1, shaft = 0,
 } = {}) {
-  const reach = geometry.internal ? rimRadius(geometry) : Math.max(geometry.ra, geometry.reach ?? 0);
+  const { worm } = geometry;
+  // Of a worm the end says nothing. It is drawn from the side, lying down.
+  const reach = worm ? Math.max(geometry.ra, worm.length / 2 + WORM_STUB * worm.m) : geometry.internal ? rimRadius(geometry) : Math.max(geometry.ra, geometry.reach ?? 0);
   const margin = small ? 8 : 24;
   const captionRoom = caption ? 24 : 0;
   const scale = Math.max(0.3, Math.min(7, (width - margin * 2) / (reach * 2)));
@@ -366,17 +399,17 @@ export function renderSingleGear(geometry, {
   const root = svg('svg', {
     viewBox: `${((size - wide) / 2).toFixed(1)} 0 ${wide.toFixed(1)} ${(size + captionRoom).toFixed(1)}`,
     class: 'gear-svg', role: 'img',
-    'aria-label': `${geometry.z} tooth gear, module ${geometry.m}`,
+    'aria-label': worm ? `Worm with ${geometry.z} thread${geometry.z > 1 ? 's' : ''}, module ${geometry.m}` : `${geometry.z} tooth gear, module ${geometry.m}`,
   });
 
   const centre = size / 2;
   if (showGrid) root.appendChild(gridLayer(scale, centre, centre));
   const scene = svg('g', { transform: `translate(${centre.toFixed(2)} ${centre.toFixed(2)}) scale(${scale.toFixed(5)})` });
-  scene.appendChild(gearGroup(geometry, {
+  scene.appendChild(worm ? svg('g', { transform: 'rotate(-90)' }, [wormGroup(geometry, { hand, strokeWidth: 1 / scale, shaft }).node]) : gearGroup(geometry, {
     strokeWidth: 1 / scale, steps: 18, showPitch: false, boreProfile, features,
   }));
 
-  if (showCircles) {
+  if (showCircles && !worm) {
     const ring = (r, colour, dashed) => rolling({ ...geometry, r }, {
       fill: 'none', stroke: colour, 'stroke-width': 1 / scale,
       'stroke-dasharray': dashed ? `${(4 / scale).toFixed(3)} ${(3 / scale).toFixed(3)}` : null,
@@ -417,10 +450,12 @@ export function buildTrainScene(model, layout, result, {
   width: roomWidth = STAGE_WIDTH, height: roomHeight = STAGE_WIDTH * 0.6,
 } = {}) {
   // With the enclosure drawn, that is the outside edge rather than the gears.
-  const bounds = box && showBox ? {
-    minX: box.reach.x0, maxX: box.reach.x1, minY: box.reach.y0, maxY: box.reach.y1,
-    width: box.reach.x1 - box.reach.x0, height: box.reach.y1 - box.reach.y0,
-  } : layout.bounds;
+  // A worm that lies across may stick out of that.
+  const { reach } = box ?? {};
+  const [first, last] = box && showBox ? [
+    { x: Math.min(reach.x0, layout.bounds.minX), y: Math.min(reach.y0, layout.bounds.minY) }, { x: Math.max(reach.x1, layout.bounds.maxX), y: Math.max(reach.y1, layout.bounds.maxY) },
+  ] : [];
+  const bounds = first ? { minX: first.x, maxX: last.x, minY: first.y, maxY: last.y, width: last.x - first.x, height: last.y - first.y } : layout.bounds;
   const contentWidth = Math.max(bounds.width, 1);
   const contentHeight = Math.max(bounds.height, 1);
 
@@ -458,6 +493,9 @@ export function buildTrainScene(model, layout, result, {
   const px = (x) => offsetX + (x - bounds.minX) * scale;
   const py = (y) => offsetY + (bounds.maxY - y) * scale;
 
+  // The worms that lie across, by the direction of their wheel.
+  const across = new Map(model.nodes.filter((n) => n.kind === 'gear' && layout.positions[n.id]).map((n) => [n.id, wormAcross(model, layout.positions, n)]));
+  const lies = (id) => across.get(id) ?? null;
   const belts = svg('g', { class: 'belts' });
   const stack = svg('g', { class: 'planes' });
   // A sprocket's teeth go between the plates, so a chain is drawn over its wheels.
@@ -477,7 +515,7 @@ export function buildTrainScene(model, layout, result, {
   }
   root.append(belts, stack, chains, overlay);
   // What is behind the wall is dashed: a motor, its big hole and its screws.
-  for (const { x, y, motor, id } of showBox ? box?.shafts.filter((s) => s.motor) ?? [] : []) {
+  for (const { x, y, motor, id } of showBox ? box?.shafts.filter((s) => s.motor && lies(s.id) === null) ?? [] : []) {
     const at = (p) => ({ x: px(x + p.x), y: py(y + p.y) });
     const hit = isRed(red, `motor ${id}`);
     const line = { fill: 'none', stroke: hit ? 'var(--danger)' : 'var(--text-dim)', 'stroke-width': hit ? 2 : 1, 'stroke-dasharray': '5 3' };
@@ -524,7 +562,11 @@ export function buildTrainScene(model, layout, result, {
       grounded: grounds.has(node.id),
     });
     const holder = svg('g', { class: 'gear-holder', 'data-node': node.id, 'data-body': node.id });
-    holder.appendChild(gearGroup(geometry, {
+    const lying = lies(node.id) === null ? null : wormGroup(geometry, {
+      hand: handOf(model, node), fill: clash ? RED : planeFill(layout.planes[node.id] ?? 0), stroke: look.stroke, strokeWidth: look.width / scale,
+      shaft: (box && shaftOf(box.shafts, node.id)?.d) || boreRadius(geometry) * 2,
+    });
+    holder.appendChild(lying?.node ?? gearGroup(geometry, {
       fill: clash ? RED : planeFill(layout.planes[node.id] ?? 0),
       stroke: look.stroke,
       strokeWidth: look.width / scale,
@@ -565,7 +607,7 @@ export function buildTrainScene(model, layout, result, {
       cy: py(position.y),
       radius: (geometry.internal ? geometry.r : geometry.reach ?? geometry.ra) * scale,
       label: node.name || node.id,
-      geometry,
+      geometry, lying,
     });
 
     if ((node.link === 'belt' || node.link === 'chain') && node.parent) {
@@ -620,7 +662,7 @@ export function buildTrainScene(model, layout, result, {
   }
 
   // A shaft is hardly seen from here, so one that is in the way gets a red ring.
-  for (const s of box?.shafts.filter((it) => isRed(red, `shaft ${it.id}`)) ?? []) {
+  for (const s of box?.shafts.filter((it) => isRed(red, `shaft ${it.id}`) && lies(it.id) === null) ?? []) {
     overlay.appendChild(svg('circle', {
       class: 'clash', cx: px(s.x).toFixed(2), cy: py(s.y).toFixed(2), r: Math.max(5, ((s.design.body || s.d) / 2) * scale).toFixed(2),
       fill: RED, stroke: 'var(--danger)', 'stroke-width': 2, 'pointer-events': 'none',
@@ -628,7 +670,8 @@ export function buildTrainScene(model, layout, result, {
   }
 
   // Where a corner is folded. The drawing is laid flat, so both gears of it are seen from where their shafts cross.
-  for (const node of model.nodes.filter((n) => n.link === 'bevel' && layout.positions[n.id])) {
+  // With a worm that lies across there is nothing to fold: the two are drawn as they are.
+  for (const node of model.nodes.filter((n) => turnsCorner(n) && layout.positions[n.id] && lies(n.parent) === null)) {
     const [a, b] = [layout.positions[node.parent], layout.positions[node.id]];
     const [r1, r2] = [node.parent, node.id].map((id) => geometryOf(model, nodeById(model, id)).r);
     const [ux, uy] = [(b.x - a.x) / (r1 + r2), (b.y - a.y) / (r1 + r2)];
@@ -647,7 +690,7 @@ export function buildTrainScene(model, layout, result, {
   // Direction arrows and labels sit in an overlay, because they must stay
   // upright while the gear under them turns.
   for (const part of parts) {
-    part.arrow = directionArrow(Math.max(6, part.radius * 0.46));
+    part.arrow = part.lying ? straightArrow(Math.max(8, part.radius * 0.8)) : directionArrow(Math.max(6, part.radius * 0.46));
     part.arrowHolder = svg('g', {
       class: 'gear-mark', 'data-node': part.nodeId,
       transform: `translate(${part.cx.toFixed(2)} ${part.cy.toFixed(2)})`,
@@ -690,7 +733,7 @@ export function buildTrainScene(model, layout, result, {
 
   const apply = (phases, solved) => {
     for (const part of phases.wear ? parts : []) {
-      if (!part.geometry) continue;
+      if (!part.geometry || part.lying) continue;
       if (part.nodeId === phases.wear.id) paint(part, 0, 1);
       else phases.wear.hits[part.nodeId]?.forEach((n, k) => { if (n) paint(part, k, 1 - 0.75 * 0.85 ** (n - 1)); });
     }
@@ -711,9 +754,12 @@ export function buildTrainScene(model, layout, result, {
         part.cy = py(centre.y + part.orbitRadius * Math.sin(theta));
         part.arrowHolder.setAttribute('transform', `translate(${part.cx.toFixed(2)} ${part.cy.toFixed(2)})`);
       }
+      // One that lies across stays as it lies, and its thread runs along.
+      const lean = lies(part.bodyId);
+      part.lying?.turn(angle - lean);
       part.holder.setAttribute(
         'transform',
-        `translate(${part.cx.toFixed(2)} ${part.cy.toFixed(2)}) scale(${scale.toFixed(5)}) rotate(${screenRotationDeg(angle).toFixed(3)})`,
+        `translate(${part.cx.toFixed(2)} ${part.cy.toFixed(2)}) scale(${scale.toFixed(5)}) rotate(${screenRotationDeg(part.lying ? lean : angle).toFixed(3)})`,
       );
 
       const rpm = solved?.speeds?.[part.bodyId];
@@ -722,7 +768,9 @@ export function buildTrainScene(model, layout, result, {
       part.arrow.setAttribute('opacity', spinning ? '0.9' : '0.2');
       // The arrow is drawn anticlockwise, which is what a positive speed does.
       // Mirroring it in x gives the clockwise one.
-      part.arrow.setAttribute('transform', spinning && turnsClockwise(rpm * way) ? 'scale(-1 1)' : 'scale(1 1)');
+      const turn = spinning && turnsClockwise(rpm * way) ? 'scale(-1 1)' : 'scale(1 1)';
+      // Of a worm you see the side that faces you go across, beyond the end of its thread.
+      part.arrow.setAttribute('transform', part.lying ? `rotate(${screenRotationDeg(lean).toFixed(2)}) translate(0 ${((part.geometry.worm.length / 2 + part.geometry.m * WORM_STUB * 0.6) * scale).toFixed(1)}) ${turn}` : turn);
       if (part.speedText) {
         part.speedText.textContent = Number.isFinite(rpm) ? `${fmtNum(rpm, 4)} rpm` : '— rpm';
       }

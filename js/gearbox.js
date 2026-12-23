@@ -19,7 +19,7 @@
 
 import {
   nodeById, geometryOf, gearSpec, planetarySpec, widthOf, rowsOf, faceOf, materialIdOf, handOf, BEARING_SERIES, SHAFT_EXITS,
-  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, tipOf, sideOf, mateOf, MODEL_VERSION,
+  shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, tipOf, sideOf, mateOf, MODEL_VERSION, wormPush, wheelsOn,
 } from './train.js';
 import { MEMBERS, ringMount, partById, partName, sidesOf, throughOf, torquesOf, buildOf, discGeometry, carrierProblems, sideProblems as setProblems, setStrength, setFix } from './stages.js';
 import { layoutTrain } from './layout.js';
@@ -722,9 +722,24 @@ export function walls({ outer, inner }) {
  * between them. Where a wheel has a row of teeth in two of them it needs no gap: the
  * rows share the flange that is between them. Then the planes go as close as that, but
  * for gears that would be in each other's way.
+ *
+ * The wheel of a worm stands on its edge beside it, and takes up its whole diameter along
+ * the worm's shaft. A bigger gear on that shaft has to stay clear of it.
  */
 function planesOf(model, layout, gap, builds) {
   const planes = [];
+  const middleOf = (k) => (planes[k].z0 + planes[k].z1) / 2;
+  const beside = model.nodes.filter((n) => n.link === 'worm').flatMap((wheel) => {
+    const [at, from] = [layout.positions[wheel.id], layout.positions[wheel.parent]];
+    const reach = Math.max(...model.nodes.filter((n) => shaftIdOf(model, n.id) === shaftIdOf(model, wheel.id)).map((n) => layout.radii[n.id]));
+    const away = Math.hypot(at.x - from.x, at.y - from.y);
+    return model.nodes.filter((n) => n.id !== wheel.parent && layout.planes[n.id] !== layout.planes[wheel.parent] && sideOf(model, n.id) === sideOf(model, wheel.parent)).filter((n) => {
+      const p = layout.positions[n.id];
+      // How far out towards the wheel its middle is, and whether it gets there.
+      const out = ((p.x - from.x) * (at.x - from.x) + (p.y - from.y) * (at.y - from.y)) / away;
+      return Math.abs(out - away) < reach + layout.radii[n.id];
+    }).map((n) => ({ planes: [layout.planes[wheel.parent], layout.planes[n.id]], apart: reach + gap + (builds[n.id]?.thick ?? widthOf(model, n)) / 2 }));
+  });
   const wheels = model.nodes.map((n) => ({ first: layout.planes[n.id] ?? 0, last: (layout.planes[n.id] ?? 0) + rowsOf(model, n) - 1, width: builds[n.id]?.thick ?? widthOf(model, n), r: layout.radii[n.id], ...layout.positions[n.id], n }));
   for (let k = 0; k < layout.planeCount; k += 1) {
     const half = Math.max(0, ...wheels.filter((w) => w.first <= k && k <= w.last).map((w) => w.width)) / 2;
@@ -738,6 +753,7 @@ function planesOf(model, layout, gap, builds) {
         .map((b) => (planes[a.last].z0 + planes[a.last].z1) / 2 + (a.width + b.width) / 2 + gap));
       middle = Math.max(...through.map((w) => before + w.width - (geometryOf(model, w.n).flange?.rim ?? 0)), ...apart);
     }
+    for (const it of beside) if (Math.max(...it.planes) === k) middle = Math.max(middle, middleOf(Math.min(...it.planes)) + it.apart);
     planes.push({ z0: middle - half, z1: middle + half });
   }
   return planes;
@@ -890,7 +906,7 @@ export function setCuts(model, box, setId) {
 
 /** A gear with a flat side to put things on: a wheel of its own, with teeth outside. */
 // A cone has no flat side to put them in, except at its back, and that is where its strength is.
-const hasSides = (gear) => gear.node.kind === 'gear' && !gear.internal && !gear.set && !gear.geometry.cone;
+const hasSides = (gear) => gear.node.kind === 'gear' && !gear.internal && !gear.set && !gear.geometry.cone && !gear.geometry.worm;
 
 /** The gears right beside this one on its shaft, nearest first on each side. */
 export function besideOnShaft(gears, shafts, id) {
@@ -967,7 +983,7 @@ function addSides(gears, shafts) {
 }
 
 const NO_WALLS = Object.freeze({ inner: [], outer: [] });
-const APART = ['shaft', 'bevel'];
+const APART = ['shaft', 'bevel', 'worm'];
 const joined = (a, b) => (a.of && a.of === b.of) || (a.parent === b.id && !APART.includes(a.link)) || (b.parent === a.id && !APART.includes(b.link));
 const squareRound = ({ x, y, r }) => ({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, z0: 0, z1: 0 });
 
@@ -1210,11 +1226,12 @@ export function gearSettings(model, nodeId, result = null) {
   const bore = boreSpecOf(node, shaftOf(shaftsOf(model, result), nodeId));
   const mate = mateOf(model, node);
   return {
-    m: spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
+    m: (spec.worm ?? spec.onWorm)?.m ?? spec.mn, z: spec.z, alphaDeg: spec.alphaN, x: spec.xn, internal: spec.internal,
     bore: bore.diameter, boreType: bore.type, boreSlotWidth: bore.slotWidth,
     boreSlotDepth: bore.slotDepth, borePocket: bore.pocket ?? null, boreCount: bore.count, boreMajor: bore.majorDiameter, borePlay: bore.play ?? HEX_PLAY, boreCut: !!bore.cut,
     features: node.features ?? [],
     width: mate ? faceOf(model, node) : widthOf(model, node), material: materialIdOf(model, node), ...(mate ? { mate: mate.z, tip: tipOf(model, node) } : {}),
+    ...(spec.worm ? { worm: { d: spec.worm.d, left: !!node.worm?.left, mate: Math.max(...wheelsOn(model, node).map((n) => n.z)) } } : spec.onWorm ? { onWorm: spec.onWorm } : {}),
     helix: spec.helix, betaDeg: node.betaDeg ?? 20, groove: node.groove ?? 'none', grooveW: node.grooveW ?? 0, backlash: model.defaults.backlash || 0,
     ...(missesTeeth(node) ? { left: node.left, gone: node.gone, from: node.from } : {}), ...(isShaped(node) ? { shape: node.shape } : {}),
   };
@@ -1232,7 +1249,7 @@ export function applyGearSettings(model, nodeId, values) {
     return setFix(model, nodeId, { type: 'plain', slotWidth: 0, slotDepth: 0, count: 0, major: 0, ...part.fix, ...fix });
   }
   let next = setGroup(model, nodeId, pick(['m', 'alphaDeg', 'helix', 'betaDeg', 'groove', 'grooveW']));
-  const own = pick(['z', 'x', 'width', 'material', 'features']);
+  const own = pick(['z', 'x', 'width', 'material', 'features', 'worm']);
   const fix = Object.entries(FIX_KEYS).filter(([from]) => from in values).map(([from, to]) => [to, values[from]]);
   if (fix.length) {
     own.fix = {
@@ -1257,6 +1274,7 @@ export function soloTrain(g) {
       link: g.internal ? 'internal' : null, angle: 0, helix: g.helix, betaDeg: g.betaDeg, groove: g.groove, grooveW: g.grooveW,
       fix: { type: g.boreType, slotWidth: g.boreSlotWidth, slotDepth: g.boreSlotDepth, count: g.boreCount, major: g.boreMajor, play: g.borePlay },
       features: g.features, ...(g.left || g.gone ? { left: g.left, gone: g.gone, from: g.from } : {}), ...(g.shape ? { shape: g.shape } : {}), ...(g.mate ? { mate: g.mate, tip: g.tip ?? 1, width: g.width } : {}),
+      ...(g.worm || g.onWorm ? { width: g.width, ...(g.worm ? { worm: g.worm } : { onWorm: g.onWorm }) } : {}),
     }],
     drives: {}, grounds: [], inputTorque: 0,
     shafts: { solo: { d: g.bore, exit: 'both', bearing: 'none', ...(g.boreCut ? { hex: 'cut' } : {}) } },
@@ -1280,7 +1298,7 @@ export function trainStrength(model, result) {
   const meshes = model.nodes.flatMap((n) => {
     const parent = n.parent && nodeById(model, n.parent);
     return [
-      ...(parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal', 'bevel'].includes(n.link) ? [n] : []),
+      ...(parent && parent.kind !== 'planetary' && n.kind !== 'planetary' && ['mesh', 'internal', 'bevel', 'worm'].includes(n.link) ? [n] : []),
       // The second gear that one with missing teeth pushes.
       ...(n.also ? [{ ...n, link: 'mesh', parent: n.also }] : []),
     ];
@@ -1308,8 +1326,10 @@ export function trainStrength(model, result) {
       const idler = mates.length > 1 && node.id !== input && (alone || !model.nodes.some((n) =>
         (n.link === 'shaft' && n.parent === node.id) || (n === node && n.link === 'shaft')));
       const spec = gearSpec(model, node);
+      const worm = mesh.link === 'worm' ? result.worms[mesh.id] : null;
+      const push = worm && wormPush(model, mesh, result);
       const able = toothCapacity(spec, {
-        width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm,
+        width: faceOf(model, node), material: materialIdOf(model, node), rpm: load.rpm, ...(worm ? { share: worm.backwards ? worm.back : 1 / worm.eta } : {}),
       });
       const both = idler || swings || swung.has(node.id);
       const factor = (both ? factorsOf(model).idler : 1) / factorsOf(model).margin;
@@ -1318,9 +1338,17 @@ export function trainStrength(model, result) {
         force: able.force * factor,
         torque: able.torque * factor,
         load: Math.abs(load.torque),
-        forces: meshForces(spec, load.torque),
-        use: Math.abs(load.torque) / (able.torque * factor),
+        forces: push ? push[node === mesh ? 'wheel' : 'worm'] : meshForces(spec, load.torque),
+        use: able.torque ? Math.abs(load.torque) / (able.torque * factor) : 0,
       };
+    }
+
+    if (mesh.link === 'worm') {
+      const push = wormPush(model, mesh, result);
+      if (!push) continue;
+      const [worm, wheel] = [mesh.parent, mesh.id].map((id) => Math.sign(body(id)?.rpm || 0) * (result.worms[mesh.id].backwards ? -1 : 1));
+      for (const [id, value] of [[mesh.parent, -wheel * push.worm.axial], [mesh.id, worm * push.wheel.axial]]) { const at = shaftIdOf(model, id); thrust[at] = (thrust[at] || 0) + value; }
+      continue;
     }
 
     // Which way each shaft is pushed. A right-hand driver pushes itself along

@@ -76,9 +76,9 @@ export function downloadGearDxf(geometry, { name = 'gear', bore = 0, reference =
   note('export');
 }
 
-/** A bevel gear from the side, before its teeth are cut. */
-export function downloadBlankDxf(geometry, bore = 0) {
-  download(new Blob([dxfDocument(blankEntities(geometry, { bore }))], { type: 'application/dxf' }), dxfFilename(['bevel-blank', `m${Number(geometry.m.toFixed(3))}`, `z${geometry.z}`]));
+/** A bevel gear or a worm from the side, before its teeth are cut. */
+export function downloadBlankDxf(geometry, made) {
+  download(new Blob([dxfDocument(blankEntities(geometry, made))], { type: 'application/dxf' }), dxfFilename([geometry.worm ? 'worm-blank' : 'bevel-blank', `m${Number(geometry.m.toFixed(3))}`, `z${geometry.z}`]));
   toast('DXF saved');
   note('export');
 }

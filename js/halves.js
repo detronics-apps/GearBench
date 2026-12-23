@@ -26,7 +26,7 @@
 
 import {
   teethOf, nodeById, geometryOf, turnsWith, isWheel, addGear, updateNode, removeNode, setSoleDrive, shaftIdOf, solveTrain, childrenOf, missesTeeth, bringsBack,
-  settleShapes, isShaped, isBevel,
+  settleShapes, isShaped, isBevel, isWorm,
 } from './train.js';
 import { flankAngle, profileRadii } from './involute.js';
 import { centreDistance } from './gearmath.js';
@@ -136,7 +136,7 @@ const nameOf = (model, id) => nodeById(model, id)?.name || id;
 const straight = (node) => !node.helix || node.helix === 'spur';
 
 /** Could teeth be left out of this one? Not of a wheel for a belt or chain, nor where a rack or an ordinary train hangs on every tooth. */
-export const canMiss = (model, node) => node?.kind === 'gear' && !isBevel(model, node) && !isWheel(node) && !isShaped(node) && node.link !== 'tension' && !racksOn(model, node.id).length;
+export const canMiss = (model, node) => node?.kind === 'gear' && !isBevel(model, node) && !isWorm(model, node) && node.link !== 'worm' && !isWheel(node) && !isShaped(node) && node.link !== 'tension' && !racksOn(model, node.id).length;
 
 /** Every place where a gear with missing teeth pushes another. `back` is one the tree of the train knows nothing about. */
 function pushesOf(model) {

@@ -15,6 +15,7 @@ import { buildTrainScene, renderSingleGear, renderRack } from './gear-svg.js';
 import { rackPanels } from './rack-panel.js';
 import { shapePanels } from './shape-panel.js';
 import { cornerPanels, conePanel } from './corner-panel.js';
+import { wormPanels } from './worm-panel.js';
 import { buildTopView } from './top-view.js';
 import { buildShaftView } from './shaft-view.js';
 import { buildForceView } from './force-view.js';
@@ -287,6 +288,7 @@ function explained(work, report, scope) {
     const { geometry: g, ids } = sheet;
     if (scope !== 'all' && strength.gears[ids[0]]) put(null, [toothPanel(model, strength, ids[0])]);
     if (g.shape) put(null, shapePanels(model, layout, result, ids[0]));
+    else if (g.worm || g.onWorm) put(null, wormPanels(model, result, box, ids[0]));
     else if (g.cone) put(null, model.nodes.length > 1 ? cornerPanels(model, result, strength, ids[0]) : [conePanel(g, title)]);
     else if (!g.sprocket && !g.pulley && !g.disc) put(title, gearPanels(g, { name: title, load: strength.gears[ids[0]]?.load ?? 0 }));
   }

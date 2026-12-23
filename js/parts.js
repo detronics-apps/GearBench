@@ -78,6 +78,13 @@ export function partsList(model, box, { chains = [], oil = null } = {}) {
       add('gear', node.name, `bevel gear, module ${Number(cone.m.toFixed(3))}, ${node.z} teeth to go with ${cone.mate}, teeth ${mm(cone.face)} mm long, ${mm(cone.length)} mm along its shaft${angle}${hole}`, material, true);
       continue;
     }
+    const { worm, onWorm } = geometry;
+    if (worm || onWorm) {
+      const hand = handOf(model, node) > 0 ? 'right-hand' : 'left-hand';
+      add('gear', node.name, worm ? `worm, module ${Number(worm.m.toFixed(3))}, ${node.z} thread${node.z > 1 ? 's' : ''}, ${hand}, Ø${mm(geometry.da)} mm over the thread, ${mm(gear.width)} mm long${angle}${hole}`
+        : `worm wheel, module ${Number(onWorm.m.toFixed(3))}, ${node.z} teeth, slanted ${mm(onWorm.gammaDeg)}° ${hand}, for a worm of Ø${mm(onWorm.d)} mm, ${wide}${angle}${hole}`, material, true);
+      continue;
+    }
     add('gear', node.name, `module ${Number(geometry.mn.toFixed(3))}, ${node.z} teeth${missing}, ${wide}${slant}${groove}${shift}${angle}${hole}`, material, true);
   }
 

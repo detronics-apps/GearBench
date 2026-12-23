@@ -17,7 +17,7 @@
  * profile generator.
  */
 
-import { nodeById, geometryOf, isShaped, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf, bringsBack } from './train.js';
+import { nodeById, geometryOf, isShaped, handOf, planetarySpec, chainEnds, turnsWith, bodyOf, parentBodyOf, bringsBack } from './train.js';
 import { movesOf, standing } from './halves.js';
 import { racksOf, strokeOf, shuttle, rackShift } from './rack.js';
 import { fits, ovalAngle } from './oval.js';
@@ -216,6 +216,9 @@ function followed(model, layout, speeds, t) {
       // is on, it is the shafts that this sets.
       const [front, rear] = chainEnds(model, node);
       angles[node.id] = beltAngle(front.z, rear.z, parentAngle);
+    } else if (node.link === 'worm' && handOf(model, parent) < 0) {
+      // With a left-hand thread the wheel goes round the same way as the worm, but a tooth still has to meet a gap.
+      angles[node.id] = theta + Math.PI - (parent.z * (theta - parentAngle) + Math.PI) / node.z;
     } else {
       const [a, b] = [parent, node].map((n) => (isShaped(n) ? geometryOf(model, n).shape : null));
       angles[node.id] = fits(a, b) ? ovalAngle(a, b, theta, parentAngle) : meshAngle(parent.z, node.z, theta, parentAngle);

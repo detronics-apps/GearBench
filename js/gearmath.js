@@ -46,6 +46,22 @@ export function dimensionRows(geometry, m) {
     ['Longest, along its shaft', 'back to narrow end', cone.length],
     ['Teeth it counts as for strength', 'z / cos δ', cone.like.z],
   ].map(([name, from, value]) => ({ name, from, value }));
+  const { worm, onWorm } = geometry;
+  // A worm goes by the module it has along its length, which is that of the wheel seen from the side.
+  if (worm || onWorm) return [
+    ['Module, along the worm', 'm', (worm ?? onWorm).m],
+    ['Pitch diameter', worm ? 'd, yours to choose' : 'd = m·z', geometry.d],
+    ['Tip diameter', 'd_a = d + 2m', geometry.da],
+    ['Root diameter', 'd_f = d − 2.5m', geometry.df],
+    ['Addendum', 'h_a = m', geometry.addendum],
+    ['Dedendum', 'h_f = 1.25m', geometry.dedendum],
+    ['Whole depth', 'h = h_a + h_f', geometry.wholeDepth],
+    [worm ? 'Slope of the thread, in degrees' : 'Slant of the teeth, in degrees', 'tan γ = m·threads / d of the worm', (worm ?? onWorm).gammaDeg],
+    ...(worm ? [
+      ['The wheel moves on, for each turn', 'L = π·m·threads', worm.lead],
+      ['Length of the thread', 'at least 2m·√(z of the wheel + 1)', worm.length],
+    ] : [['From shaft to shaft', 'a = (d of the worm + d) / 2', (onWorm.d + geometry.d) / 2]]),
+  ].map(([name, from, value]) => ({ name, from, value }));
   return [
     ['Module', slanted ? 'of the cutter, m' : 'm', m],
     ['Pitch diameter', slanted ? 'd = m·z / cos β' : 'd = m·z', geometry.d],
@@ -84,7 +100,8 @@ export const involute = (alphaRad) => Math.tan(alphaRad) - alphaRad;
 export function involuteInverse(value, { tolerance = 1e-12, maxSteps = 60 } = {}) {
   if (!Number.isFinite(value) || value < 0) return NaN;
   if (value === 0) return 0;
-  let a = Math.cbrt(3 * value);
+  // Both of these are past the answer, and from there every step comes closer without overshooting. The second is for a worm, whose angles are steep.
+  let a = Math.min(Math.cbrt(3 * value), Math.atan(value + Math.PI / 2));
   for (let i = 0; i < maxSteps; i += 1) {
     const f = Math.tan(a) - a - value;
     const slope = Math.tan(a) ** 2;          // d/da (tan a − a) = tan²a

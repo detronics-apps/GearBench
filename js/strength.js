@@ -98,7 +98,15 @@ export const speedFactor = (v) => 6.1 / (6.1 + Math.abs(v));
  *                       tooth as the cutter sees it; `m` is what sets the diameter
  * @param {{width:number, material:string, rpm?:number}} made
  */
-export function toothCapacity(spec, { width, material, rpm = 0 }) {
+export function toothCapacity(spec, { width, material, rpm = 0, share = 1 }) {
+  if (spec.worm) {
+    // The thread is a rack that is pushed along. `share` is how much more, or less, than that the torque has to be because of the rubbing.
+    const { sigma } = materialOf(material);
+    const Y = lewisY(Infinity, { alphaDeg: spec.alphaN });
+    const v = pitchLineVelocity(spec.worm.m * spec.z, Number.isFinite(rpm) ? rpm : 0);
+    const force = sigma * Math.max(0, width) * spec.mn * Y * speedFactor(v);
+    return { force, torque: (force * spec.worm.lead * share) / (2000 * Math.PI), sigma, Y, v, speed: speedFactor(v), d: spec.worm.d, mn: spec.mn };
+  }
   const beta = (spec.betaDeg || 0) * DEG;
   // The teeth of a bevel gear get thinner towards the crossing, so it goes by the middle of them.
   const { cone } = spec;
@@ -137,9 +145,10 @@ export function meshForces(spec, torqueNm) {
  *   idler   how much of that is left for a gear bent both ways
  *   twist   MPa a shaft is sized for from its torque alone
  *   bend    MPa a shaft may reach with bending and twisting together
+ *   friction  between a worm and its wheel; 0 goes by the materials and the speed
  */
-export const FACTORS = Object.freeze({ margin: 1, idler: 0.7, twist: 30, bend: 60 });
-export const FACTOR_RANGE = { margin: [0.5, 10], idler: [0.1, 1], twist: [1, 500], bend: [1, 1000] };
+export const FACTORS = Object.freeze({ margin: 1, idler: 0.7, twist: 30, bend: 60, friction: 0 });
+export const FACTOR_RANGE = { margin: [0.5, 10], idler: [0.1, 1], twist: [1, 500], bend: [1, 1000], friction: [0.01, 1] };
 export const factorsOf = (model) => model?.factors || FACTORS;
 export const migrateFactors = (raw) => Object.fromEntries(Object.entries(FACTORS).map(([key, base]) => {
   const value = Number(raw?.[key]);

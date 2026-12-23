@@ -184,7 +184,7 @@ export function gearSolid(geometry, { width, hand = 1, bore = null, features = [
   const runs = geometry.helix === 'double' ? [[0, width / 2], [width / 2, width]] : [[0, width]];
   const heights = [0];
   for (const [z0, z1] of runs) {
-    const n = Math.max(1, Math.min(40, Math.ceil(Math.abs(twist(z1) - twist(z0)) / ((fine ? 2 : 5) * DEG))));
+    const n = Math.max(1, Math.min(geometry.worm ? 2000 : 40, Math.ceil(Math.abs(twist(z1) - twist(z0)) / ((fine ? 2 : 5) * DEG))));
     for (let i = 1; i <= n; i += 1) heights.push(z0 + ((z1 - z0) * i) / n);
   }
   const ring = geometry.internal;

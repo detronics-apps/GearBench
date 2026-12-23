@@ -159,6 +159,12 @@ function gearBlocks(work, sheet) {
     ['Teeth', `${g.z}, for one with ${g.cone.mate}`], ['Module, at the wide end', `${fmtNum(g.cone.m, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`], ['Teeth are', 'straight, on a cone'],
     ['Slope of the cone', `${fmtNum(g.cone.deltaDeg, 4)}°`], ['Widest, over the tips', `${mm(2 * g.cone.tip)} mm`], ['Length of the teeth', `${mm(g.cone.face)} mm`], ['Along its shaft', `${mm(g.cone.length)} mm`],
     ['From its back to where the shafts cross', `${mm(g.cone.back)} mm`],
+  ] : g.worm ? [
+    ['Threads', `${g.z}, ${hand > 0 ? 'right' : 'left'}-hand`], ['Module, along its length', `${fmtNum(g.worm.m, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`], ['Slope of the thread', `${fmtNum(g.worm.gammaDeg, 4)}°`],
+    ['Over the thread', `${mm(g.da)} mm`], ['At the bottom of the thread', `${mm(g.df)} mm`], ['Length', `${mm(width)} mm`],
+  ] : g.onWorm ? [
+    ['Teeth', `${g.z}, for a worm with ${g.onWorm.threads} thread${g.onWorm.threads > 1 ? 's' : ''} and a pitch diameter of ${mm(g.onWorm.d)} mm`], ['Module', `${fmtNum(g.onWorm.m, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
+    ['Teeth are', `slanted, ${fmtNum(g.betaDeg, 4)}°, ${hand > 0 ? 'right' : 'left'}-hand`], ['Width', `${mm(width)} mm`],
   ] : [
     ['Teeth', `${g.z}${g.internal ? ', on the inside' : ''}${g.cut ? `, of which only ${g.cut.left} ${g.cut.left > 1 ? 'are' : 'is'} there${node?.gone ? `: ${teethText(g.cut.teeth)}, counted anticlockwise` : g.cut.left > 1 ? ', side by side' : ''}` : ''}`], ['Module', `${fmtNum(g.mn, 4)} mm`], ['Pressure angle', `${fmtNum(g.alphaN, 4)}°`],
     g.shape ? ['Shape', `${SHAPES[g.shape.n].toLowerCase()}, ${mm(g.shape.least)} mm from its middle at the narrowest and ${mm(g.shape.most)} mm at the widest`] : null,
@@ -222,7 +228,7 @@ const PLACES = ({ box }) => [['x', 'X, mm', 1], ['y', 'Y, mm', 1], ...(box.corne
 /** The gears this one touches, or shares a chain or belt with, and how far away they are. */
 function neighbours({ model, layout }, id) {
   if (id.includes('.')) return [];
-  return model.nodes.filter((n) => ['mesh', 'internal', 'bevel', 'belt', 'chain'].includes(n.link) && (n.id === id || n.parent === id)).map((n) => {
+  return model.nodes.filter((n) => ['mesh', 'internal', 'bevel', 'worm', 'belt', 'chain'].includes(n.link) && (n.id === id || n.parent === id)).map((n) => {
     const other = nodeById(model, n.id === id ? n.parent : n.id);
     const [a, b] = [layout.positions[id], layout.positions[other.id]];
     return { name: other.name || other.id, z: other.kind === 'planetary' ? `${planetarySpec(model, other).zSun}/${planetarySpec(model, other).zRing}` : other.z, a: n.link === 'bevel' ? 'they cross' : a && b ? mm(Math.hypot(a.x - b.x, a.y - b.y)) : '—' };
@@ -382,6 +388,7 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
   const [loose, motors] = [box.shafts.filter((s) => !s.motor && front(s)), box.open ? [] : box.shafts.filter((s) => s.motor && front(s))];
   const round = box.corner && !box.open ? box.shafts.filter((s) => !front(s)) : [];
   const cones = model.nodes.filter((n) => n.link === 'bevel').map((n) => [nodeById(model, n.parent), n]);
+  const worms = model.nodes.filter((n) => n.link === 'worm').map((n) => [nodeById(model, n.parent), n]);
   // Coming down from the open side, a cone that points down goes onto the other one. One that points up has to be there first.
   const conesLast = cones.some(([a]) => tipOf(model, a) < 0 && front(box.shafts.find((s) => s.gearIds.includes(a.id))));
   const corners = round.map((s) => {
@@ -431,6 +438,7 @@ export function buildSteps({ model, layout, box, chains, belts, upkeep, result }
     box.open || !loose.length ? null : loose.length > 1 ? 'Lower the shafts in with their bearings, all of them a little at a time.' + (model.nodes.some((n) => ['mesh', 'internal'].includes(n.link) || n.kind === 'planetary') ? ' Turn them until the teeth drop in between each other.' : '') + ' Never force one.' : 'Lower the shaft in with its bearings.',
     ...(conesLast ? corners : []),
     ...cones.map(([a, b]) => { const [ca, cb] = [a, b].map((n) => geometryOf(model, n).cone); return `Look at the corner between ${partName(model, a.id)} and ${partName(model, b.id)}. The back of ${partName(model, a.id)} has to be ${mm(ca.back)} mm from the middle of the other shaft, and that of ${partName(model, b.id)} ${mm(cb.back)} mm. Put thin rings behind them until they turn with a little play and no more.`; }),
+    ...worms.map(([a, b]) => { const [worm, wheel] = [a, b].map((n) => partName(model, n.id)); return `Turn ${worm} while it goes in, so that it screws itself in between the teeth of ${wheel}. The middle of ${wheel} has to be straight across from the shaft of ${worm}: colour the thread with a marker, turn it a few times, and see if the marks are in the middle of the teeth. If not, put thin rings on one side of the wheel.`; }),
     sets.length ? 'Turn the sun a little until all the planets drop in between the teeth of the ring. If one will not go, move that planet one tooth round.' : null,
     chains.length ? 'Lay each chain round its sprockets and close it with its joining link.' : null,
     above.length ? `Slide ${list(above.map((r) => r.name))} into the ${up}, teeth to where the gear will be. ${above.length > 1 ? 'They go' : 'It goes'} on together with it.` : null,
@@ -570,11 +578,13 @@ export const SOURCES = Object.freeze([
 /** The judgements in it, as they stand for this train. */
 export function assumptionsOf(model) {
   const f = factorsOf(model);
+  const worm = model.nodes.some((n) => n.link === 'worm');
   return [
     ['Safety margin on the teeth', fmtNum(f.margin, 3)],
     ['A gear bent both ways may carry', `${fmtNum(f.idler, 3)} × the rest`],
     ['Shafts are sized for a twist of', `${fmtNum(f.twist, 3)} MPa`],
     ['Bending and twisting together up to', `${fmtNum(f.bend, 3)} MPa`],
-    ['Lost to friction', 'nothing: a real pair loses 1 to 2%'],
+    ['Lost to friction', `${worm ? 'only in the worm' : 'nothing'}: a real pair ${worm ? 'of ordinary gears ' : ''}loses 1 to 2%`],
+    ...(worm ? [['Friction of the worm', f.friction ? fmtNum(f.friction, 3) : 'by the materials and the speed: AGMA 6034 for oiled metal, an estimate for plastic']] : []),
   ];
 }

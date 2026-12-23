@@ -13,7 +13,7 @@ import { nodeById, geometryOf } from './train.js';
 import { gcd } from './format.js';
 import { swungBy } from './halves.js';
 
-const touching = (model) => model.nodes.filter((n) => ['mesh', 'internal', 'bevel'].includes(n.link) && nodeById(model, n.parent)?.kind === 'gear');
+const touching = (model) => model.nodes.filter((n) => ['mesh', 'internal', 'bevel', 'worm'].includes(n.link) && nodeById(model, n.parent)?.kind === 'gear');
 const did = (what) => ({ events }) => events.includes(what);
 
 export const FINDS = [
@@ -55,6 +55,12 @@ export const FINDS = [
     what: 'Two cones roll on each other just as well as two tins, as long as their points come together. That is where the two shafts would cross.',
     hint: 'Not every shaft lies beside the last one. Add a gear that goes round a corner.',
     earn: ({ model }) => model.nodes.some((n) => n.link === 'bevel'),
+  },
+  {
+    id: 'worm', name: 'Turned it with a screw', group: 'What gears really do',
+    what: 'One turn of the worm moves the wheel on by one tooth, so a single step gives what would take an ordinary train two or three. The price is that it slides instead of rolls, and a good part of the work turns into heat.',
+    hint: 'There is a gear that has only one tooth. Let it turn another one.',
+    earn: ({ model }) => model.nodes.some((n) => n.link === 'worm'),
   },
   {
     id: 'uneven', name: 'Left the circle behind', group: 'What gears really do',

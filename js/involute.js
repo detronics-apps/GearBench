@@ -220,6 +220,7 @@ export function filletArc(geometry, rho, { steps = 6 } = {}) {
  * @param {number|null} [options.filletCoef] fillet radius in modules; null for none
  */
 export function gearOutline(geometry, options = {}) {
+  if (geometry.worm && !options.filletCoef) return gearOutline(geometry, wormSteps(geometry, options));
   if (geometry.shape) return ovalOutline(geometry, options);
   if (geometry.cone) return bevelOutline(geometry, options);
   if (geometry.sprocket) return sprocketOutline(geometry, options);
@@ -304,6 +305,14 @@ export function gearOutline(geometry, options = {}) {
     for (let s = 1; s < bare * rootSteps; s += 1) points.push(polar(rootR, a + rootEnd + (s / rootSteps) * pitchAngle));
   });
   return points;
+}
+
+/** A worm has a tooth or two that go most of the way round it, so it takes a point every few degrees. Its fillet goes by its own module. */
+function wormSteps(geometry, { flankSteps = 14 }) {
+  const step = ((flankSteps > 12 ? 3 : 6) * TAU) / 360;
+  const [tip, foot] = [flankAngle(geometry, geometry.ra), flankAngle(geometry, Math.max(geometry.rf, geometry.rb))];
+  const steps = (angle) => Math.max(3, Math.ceil(angle / step));
+  return { flankSteps: steps(foot - tip), tipSteps: steps(2 * tip), rootSteps: steps(TAU / geometry.z - 2 * foot), filletCoef: 0.38 };
 }
 
 /** A circle as a closed polyline, for bores, rims and reference circles. */

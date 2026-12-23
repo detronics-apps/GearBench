@@ -19,7 +19,7 @@ import { racksOf, placeRack } from './rack.js';
 import { ringMount } from './stages.js';
 import { closingOf } from './halves.js';
 import { fold } from './corner.js';
-import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf, sideOf, hasCorner } from './train.js';
+import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf, sideOf, hasCorner, wheelsOn, widthOf } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -177,6 +177,20 @@ export function layoutTrain(model) {
   };
 }
 
+/** How far a shaft is drawn sticking out of a worm that lies across, in modules. */
+export const WORM_STUB = 2.5;
+/**
+ * From the front a worm is drawn as its wheel sees it: lying across, like a screw. That can only be done if
+ * nothing else has to be seen on its shaft, and its wheels are straight across from each other.
+ * @returns the direction of the wheel, in radians, or null for a worm that is seen from its end
+ */
+export function wormAcross(model, positions, node) {
+  const wheels = wheelsOn(model, node);
+  if (!wheels.length || model.nodes.some((n) => n !== node && shaftIdOf(model, n.id) === shaftIdOf(model, node.id))) return null;
+  const [first, ...rest] = wheels.map((n) => Math.atan2(positions[n.id].y - positions[node.id].y, positions[n.id].x - positions[node.id].x));
+  return rest.some((a) => Math.abs(Math.sin(a - first)) > 1e-6) ? null : first;
+}
+
 function boundsOf(model, positions, radii, planets, racks) {
   let minX = Infinity;
   let minY = Infinity;
@@ -192,6 +206,11 @@ function boundsOf(model, positions, radii, planets, racks) {
     const p = positions[node.id];
     if (!p) continue;
     grow(p.x, p.y, radii[node.id] || 0);
+    const across = node.kind === 'gear' ? wormAcross(model, positions, node) : null;
+    if (across !== null) for (const end of [-1, 1]) for (const side of [-1, 1]) {
+      const [along, out] = [end * (widthOf(model, node) / 2 + WORM_STUB * gearSpec(model, node).worm.m), side * radii[node.id]];
+      grow(p.x + along * Math.sin(across) + out * Math.cos(across), p.y - along * Math.cos(across) + out * Math.sin(across), 0);
+    }
     for (const planet of planets[node.id] || []) {
       const spec = planetarySpec(model, node);
       grow(planet.x, planet.y, (spec.m * (spec.zPlanet + 2)) / 2);

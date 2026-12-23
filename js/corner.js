@@ -9,11 +9,14 @@
  * Two bevel gears lie side by side in the flat drawing with their narrow ends up. Fold the paper
  * between them, towards those ends, until it stands square, and their shafts cross where they should.
  *
+ * A worm and its wheel are not folded but twisted: the wheel stays where it is, and turns a quarter
+ * about the line from the one to the other. So their shafts pass each other, as far apart as in the drawing.
+ *
  * With every fold a right angle, each direction stays along one of the three of the first side.
  * So the box is a plain box with six flat walls, and every wall is square to the shafts in it.
  */
 
-import { nodeById, isBevel, tipOf, sideOf, hasCorner, geometryOf } from './train.js';
+import { nodeById, isBevel, tipOf, sideOf, hasCorner, turnsCorner, geometryOf } from './train.js';
 
 const near0 = (v) => (Math.abs(v) < 1e-9 ? 0 : v);
 const add = (...list) => [0, 1, 2].map((i) => near0(list.reduce((sum, v) => sum + v[i], 0)));
@@ -39,21 +42,24 @@ export function sidesOf(model, gears) {
   if (!hasCorner(model)) return null;
   const at = (id) => gears.find((g) => g.id === id);
   const sides = [{ id: sideOf(model, null), frame: FLAT }];
-  const waiting = model.nodes.filter((n) => n.link === 'bevel');
+  const waiting = model.nodes.filter(turnsCorner);
   for (let guard = waiting.length ** 2 + 1; waiting.length && guard; guard -= 1) {
     const node = waiting.shift();
     const from = sides.find((s) => s.id === sideOf(model, node.parent));
     if (!from) { waiting.push(node); continue; }
     const [first, own] = [at(node.parent), at(node.id)];
-    const tip = tipOf(model, node);
+    const tip = node.link === 'bevel' ? tipOf(model, node) : 0;
     const [c, s] = [Math.round(Math.cos((node.angle * Math.PI) / 180)), Math.round(Math.sin((node.angle * Math.PI) / 180))];
     const { X, Y, Z } = from.frame;
     // Away from the first gear in the drawing becomes along its shaft, and its shaft becomes away from it.
     const out = add(by(X, c), by(Y, s));
-    const [far, across, deep] = [by(Z, tip), add(by(X, -s), by(Y, c)), by(out, -tip)];
+    const beside = add(by(X, -s), by(Y, c));
+    const [far, across, deep] = tip ? [by(Z, tip), beside, by(out, -tip)] : [out, by(Z, -1), beside];
     const frame = { X: add(by(far, c), by(across, -s)), Y: add(by(far, s), by(across, c)), Z: add(deep) };
-    const cross = fold(from.frame, [first.x, first.y, zAt(first)]);
-    frame.O = add(cross, by(frame.X, -own.x), by(frame.Y, -own.y), by(frame.Z, -zAt(own)));
+    // Where the one gear is on its own shaft and on the other's: for cones both are the crossing, and for a worm the middles of the two.
+    const middle = ({ z0, z1 }) => (z0 + z1) / 2;
+    const [here, there] = tip ? [[first.x, first.y, zAt(first)], zAt(own)] : [[own.x, own.y, middle(first)], middle(own)];
+    frame.O = add(fold(from.frame, here), by(frame.X, -own.x), by(frame.Y, -own.y), by(frame.Z, -there));
     sides.push({ id: node.id, frame, from: from.id, node: node.id });
   }
   return sides;
@@ -134,7 +140,7 @@ export function cornerProblems(model, box) {
     ...box.gears.map((g) => ({ id: g.id, side: g.side, name: nameOf(g.id), hit: g.id, shaft: box.shafts.find((s) => s.gearIds.includes(g.id))?.id, discs: discsOf(frameOf(g.side), g) })),
     ...box.shafts.map((s) => ({ id: s.id, side: s.side, name: `the shaft of ${s.name}`, hit: `shaft ${s.id}`, shaft: s.id, discs: [round(frameOf(s.side), { x: s.x, y: s.y, r: Math.max(s.d, s.design.body) / 2, z0: s.design.z0, z1: s.design.z1 })] })),
   ];
-  const meets = (a, b) => [[a, b], [b, a]].some(([p, q]) => { const n = nodeById(model, p.id.split('.')[0]); return n.link === 'bevel' && n.parent === q.id; });
+  const meets = (a, b) => [[a, b], [b, a]].some(([p, q]) => { const n = nodeById(model, p.id.split('.')[0]); return turnsCorner(n) && n.parent === q.id; });
   const out = [];
   const said = new Set();
   things.forEach((a, i) => things.slice(i + 1).forEach((b) => {

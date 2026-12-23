@@ -19,6 +19,7 @@ import { enclosurePath, planeFill, strokeFor, RED, gridLayer, gridStep, scaleBar
 import { handOf, chainEnds, rowOf, nodeById, geometryOf, sideOf } from '../train.js';
 import { FLAT, fold, zAt } from '../corner.js';
 import { bevelBlank } from '../bevel.js';
+import { wormSide } from '../worm.js';
 import { boreSpecOf } from '../gearbox.js';
 import { boreOutline } from '../bore.js';
 import { partById } from '../stages.js';
@@ -121,14 +122,15 @@ export function buildTopView(model, layout, box, {
     // A ring is hollow: its rim is drawn, and what runs inside shows through.
     if (gear.internal) Object.assign(body, { 'fill-opacity': '0.35' });
     const cut = !gear.internal ? grooveOf(gear.geometry, gear.width) : null;
-    const shape = gear.geometry.cone ? coneBody(gear, px, pz) : cut ? groovedBody(gear, cut, px, pz) : gear.geometry.flange?.edge ? flangedBody(gear, px, pz) : null;
-    holder.appendChild(shape ? svg('path', { ...body, x: null, y: null, width: null, height: null, d: shape }) : svg('rect', body));
+    const shape = gear.geometry.worm ? wormBody(gear, handOf(model, gear.node) * viewOf(gear).up, 0, px, pz).body : gear.geometry.cone ? coneBody(gear, px, pz) : cut ? groovedBody(gear, cut, px, pz) : gear.geometry.flange?.edge ? flangedBody(gear, px, pz) : null;
+    const drawn = shape ? svg('path', { ...body, x: null, y: null, width: null, height: null, 'stroke-linejoin': 'round', d: shape }) : svg('rect', body);
+    holder.appendChild(drawn);
     if (!gear.internal) {
       const teeth = svg('path', {
         fill: 'none', stroke: look.stroke, 'stroke-width': 0.7, opacity: '0.75',
       });
       holder.appendChild(teeth);
-      if (!gear.geometry.smooth) turning.push({ id, gear, cut, teeth, hand: handOf(model, gear.node) * viewOf(gear).up, up: viewOf(gear).up });
+      if (!gear.geometry.smooth) turning.push({ id, gear, cut, teeth, body: gear.geometry.worm ? drawn : null, hand: handOf(model, gear.node) * viewOf(gear).up, up: viewOf(gear).up });
     }
     if (!small && !bare && !gear.set && showLabels && gear.width * scale > 15) {
       const [nameX, nameY] = viewOf(gear).screen(x, pz((gear.z0 + gear.z1) / 2));
@@ -318,7 +320,13 @@ export function buildTopView(model, layout, box, {
 
   const apply = (phases) => {
     for (const { id, place, moving } of sliding) for (const it of moving) it.setAttribute('transform', `translate(${px(place.x + place.along.x * (phases?.racks?.[id] ?? 0)).toFixed(2)} 0)`);
-    for (const t of turning) t.teeth.setAttribute('d', toothLines(t.gear, t.hand, t.up * (phases?.angles?.[t.id] ?? 0), px, pz, t.cut));
+    for (const t of turning) {
+      const angle = t.up * (phases?.angles?.[t.id] ?? 0);
+      if (!t.body) { t.teeth.setAttribute('d', toothLines(t.gear, t.hand, angle, px, pz, t.cut)); continue; }
+      const { body, crests } = wormBody(t.gear, t.hand, angle, px, pz);
+      t.body.setAttribute('d', body);
+      t.teeth.setAttribute('d', crests);
+    }
     for (const { it, x, y, turn, arm = 0, at, slide, id } of standing) {
       const [s, theta] = [phases?.racks?.[id] ?? 0, at?.(phases) ?? 0];
       it.setAttribute('transform', slide ? `translate(${(slide.x * s).toFixed(3)} ${(-slide.y * s).toFixed(3)})`
@@ -354,6 +362,13 @@ function groovedBody(gear, cut, px, pz) {
   const across = (z, deep) => `M${deep ? left.in : left.out} ${n(pz(z))}H${deep ? right.in : right.out}`;
   return `M${left.out} ${n(pz(gear.z0))}H${right.out}${notch(right, a, b)}L${right.out} ${n(pz(gear.z1))}H${left.out}${notch(left, b, a)}Z`
     + across(a, cut.shape === 'square') + across(b, cut.shape === 'square') + (cut.shape === 'vee' ? across(middle, true) : '');
+}
+
+/** A worm seen from the side: its edge goes in and out with the thread, and runs along as it turns. */
+function wormBody(gear, hand, angle, px, pz) {
+  const { edge, crests } = wormSide(gear.geometry, gear.width, hand, angle);
+  const path = (points) => points.map(({ u, z }, i) => `${i ? 'L' : 'M'}${px(gear.x + u).toFixed(1)} ${pz(gear.z0 + z).toFixed(1)}`).join('');
+  return { body: `${path(edge)}Z`, crests: crests.map(path).join('') };
 }
 
 /** A bevel gear seen on its edge: narrow at the end where its shaft crosses the other one. */

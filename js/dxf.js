@@ -18,6 +18,7 @@ import { gearGeometry } from './gearmath.js';
 import { gearOutline, rimRadius } from './involute.js';
 import { curveOf } from './oval.js';
 import { bevelBlank } from './bevel.js';
+import { wormSide } from './worm.js';
 import { geometryOf, planetarySpec } from './train.js';
 import { shaftOutline, slotOutline } from './shaft.js';
 import { ringMount } from './stages.js';
@@ -111,8 +112,8 @@ export function gearEntities(geometry, outline, {
   const sin = Math.sin(angle);
   const place = (p) => ({ x: cx + p.x * cos - p.y * sin, y: cy + p.x * sin + p.y * cos });
 
-  // A cone cannot be cut out of a plate, so its teeth are only there to look at.
-  const entities = [polyline(outline.map(place), { layer: (geometry.cone ? DXF_LAYERS.reference : DXF_LAYERS.profile).name })];
+  // A cone or a worm cannot be cut out of a plate, so its teeth are only there to look at.
+  const entities = [polyline(outline.map(place), { layer: (geometry.cone || geometry.worm ? DXF_LAYERS.reference : DXF_LAYERS.profile).name })];
 
   if (geometry.internal && rim) {
     entities.push(circle(cx, cy, rim, { layer: DXF_LAYERS.profile.name }));
@@ -149,9 +150,24 @@ export function gearEntities(geometry, outline, {
   return entities;
 }
 
-/** A bevel gear before its teeth are cut, seen from the side with its shaft lying down: what to turn on a lathe. The crossing is at 0. */
-export function blankEntities(geometry, { bore = 0 } = {}) {
-  const { cone } = geometry;
+/**
+ * A bevel gear before its teeth are cut, seen from the side with its shaft lying down: what to turn on a lathe. The crossing is at 0.
+ * Or a worm, with its thread drawn on it for the eye.
+ */
+export function blankEntities(geometry, { bore = 0, width = 0, hand = 1 } = {}) {
+  const { cone, worm } = geometry;
+  if (worm) {
+    const { edge, crests } = wormSide(geometry, width, hand);
+    const lay = ({ u, z }) => ({ x: z, y: u });
+    return [
+      polyline([[0, -1], [width, -1], [width, 1], [0, 1]].map(([x, way]) => ({ x, y: way * geometry.ra })), { layer: DXF_LAYERS.profile.name }),
+      polyline(edge.map(lay), { layer: DXF_LAYERS.reference.name }),
+      ...crests.flatMap((c) => c.slice(1).map((p, i) => line(c[i].z, c[i].u, p.z, p.u, { layer: DXF_LAYERS.reference.name }))),
+      ...(bore > 0 ? [1, -1].map((way) => line(0, way * bore, width, way * bore, { layer: DXF_LAYERS.bore.name })) : []),
+      ...[1, -1].map((way) => line(0, way * geometry.r, width, way * geometry.r, { layer: DXF_LAYERS.pitch.name })),
+      line(-geometry.m, 0, width + geometry.m, 0),
+    ];
+  }
   const side = bevelBlank(cone);
   const at = (way) => ({ a, r }) => ({ x: a, y: way * r });
   return [

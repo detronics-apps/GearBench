@@ -9,7 +9,7 @@
  * Forces are in newtons on the shaft, x and y as in js/layout.js, z along it.
  */
 
-import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf, bringsBack } from './train.js';
+import { nodeById, geometryOf, handOf, stepsFromInput, chainEnds, rowOf, bringsBack, wormPush } from './train.js';
 import { torquesOf } from './stages.js';
 import { tightRun } from './loop.js';
 import { meshForces, FACTORS } from './strength.js';
@@ -88,6 +88,22 @@ export function shaftLoads(model, box, result) {
         loads[shaftFor(gear.id).id].push({
           gearId: gear.id, z: zAt(gear, cone.mean.a), r: cone.mean.r, fx, fy, fz: -tip * at.axial, ux: ux * side, uy: uy * side,
           turn: twists(gear.id) ? (cone.mean.r * side * (ux * fy - uy * fx)) / 1000 : 0,
+        });
+      }
+      continue;
+    }
+    if (node.link === 'worm') {
+      // In the flat drawing as well, the one is pushed round by what pushes the other along.
+      const [worm, wheel] = [gearAt(node.parent), gearAt(node.id)];
+      const forces = wormPush(model, node, result);
+      const way = result.worms[node.id].backwards ? -1 : 1;
+      const [turnsWorm, turnsWheel] = [worm, wheel].map((g) => Math.sign(body(g.id)?.rpm || 1) * way);
+      const [ex, ey] = [(wheel.x - worm.x) / away, (wheel.y - worm.y) / away];
+      for (const [gear, { tangential, radial, axial }, side, round, fz] of [[worm, forces.worm, 1, -turnsWorm, -turnsWheel], [wheel, forces.wheel, -1, -turnsWheel, turnsWorm]]) {
+        const [fx, fy] = [-ey * round * tangential - ex * side * radial, ex * round * tangential - ey * side * radial];
+        loads[shaftFor(gear.id).id].push({
+          gearId: gear.id, z: (gear.z0 + gear.z1) / 2, r: gear.geometry.r, fx, fy, fz: fz * axial, ux: ex * side, uy: ey * side,
+          turn: twists(gear.id) ? (gear.geometry.r * side * (ex * fy - ey * fx)) / 1000 : 0,
         });
       }
       continue;

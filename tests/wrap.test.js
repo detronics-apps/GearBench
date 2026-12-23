@@ -28,7 +28,7 @@ const sharpest = (loop) => Math.max(...loop.map((p, i) => {
 const belt = () => updateNode(addGear(createTrain(), 'g2', 'belt', { z: 20 }).model, 'g3', { distance: 160 });
 const TRAINS = {
   // Round a corner a box is always a rectangle: see corner.test.js.
-  ...Object.fromEntries(Object.entries(PRESETS).filter(([k]) => k !== 'corner').map(([k, p]) => [k, p.build()])),
+  ...Object.fromEntries(Object.entries(PRESETS).filter(([k]) => !['corner', 'worm'].includes(k)).map(([k, p]) => [k, p.build()])),
   belt: belt(),
   steep: updateNode(PRESETS.idler.build(), 'g3', { angle: 70 }),
 };

@@ -68,7 +68,11 @@ export function toothWear(model, result, factor = 1) {
   const out = [];
   for (const node of model.nodes) {
     const parent = node.parent && nodeById(model, node.parent);
-    if (!parent || parent.kind !== 'gear' || !['mesh', 'internal', 'bevel'].includes(node.link)) continue;
+    if (!parent || parent.kind !== 'gear' || !['mesh', 'internal', 'bevel', 'worm'].includes(node.link)) continue;
+    if (node.link === 'worm') {
+      if (Number.isFinite(torque(node.id))) out.push({ small: parent, big: node, stress: null, limit: null, use: null, verdict: 'rubs', speed: result.worms[node.id].slide });
+      continue;
+    }
     const [small, big] = node.z < parent.z ? [node, parent] : [parent, node];
     const T = torque(small.id) * factor;
     if (!Number.isFinite(T)) continue;
@@ -111,6 +115,7 @@ const VERDICT = {
   lasts: 'The teeth are squeezed gently enough to outlast the rest. Look at them when you change the oil.',
   watch: 'Close to what the teeth can take. Look for small pits in the middle of each tooth every time the lid is off.',
   pits: 'The teeth are squeezed too hard and will pit: small craters in the middle of each tooth, then noise. Make the gears wider, bigger or harder.',
+  rubs: 'The thread slides along the teeth of the wheel, and they get thinner and thinner, like a brake block. Hold the worm and feel how far the wheel moves back and forth. When that has doubled, or a tooth looks sharp, replace the wheel.',
   wears: 'This material wears away instead of pitting. When the teeth look sharp or thin, replace the pair together.',
 };
 
@@ -131,7 +136,7 @@ export function upkeepOf(model, box, result, chains = []) {
   const duties = box.shafts.filter((s) => s.bearing).map((shaft) => ({ shaft, duty: shaftDuty(shaft, loads[shaft.id]) }));
   const bearings = duties.filter(({ shaft }) => !shaft.bearing.kind).map(({ shaft, duty }) => ({ shaft, hours: duty.hours / factor ** 3 }));
 
-  const toothed = model.nodes.some((n) => !n.chain && n.link !== 'belt' && (['mesh', 'internal', 'bevel'].includes(n.link) || n.kind === 'planetary'));
+  const toothed = model.nodes.some((n) => !n.chain && n.link !== 'belt' && (['mesh', 'internal', 'bevel', 'worm'].includes(n.link) || n.kind === 'planetary'));
   const slow = wear.length ? Math.min(...wear.map((w) => w.speed)) : null;
   const bath = toothed && !box.open && ['mineral', 'synthetic'].includes(service.oil);
   const interval = toothed && service.oil !== 'dry' ? oilInterval(service) : null;

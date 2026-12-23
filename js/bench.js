@@ -19,6 +19,8 @@ import { bandProblems, redOf } from './clash.js';
 import { speedsOver } from './phase.js';
 import { gramsOf } from './holes.js';
 import { fmtNum } from './format.js';
+import { warmerBy } from './worm.js';
+import { materialOf } from './strength.js';
 
 export function workOut(model) {
   const layout = layoutTrain(model);
@@ -36,7 +38,7 @@ export function workOut(model) {
   }));
   const problems = [
     ...result.problems, ...clashes, ...box.problems, ...bandProblems(model, box), ...rackProblems(model, layout, box, result), ...halvesProblems(model, layout, result), ...loadProblems(model, strength), ...chainProblems(chains), ...beltProblems(belts),
-    ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box), ...shakeProblems(model, layout, result),
+    ...tensionerProblems(model, layout, result), ...upkeep.problems, ...fitProblems(model, box), ...shakeProblems(model, layout, result), ...heatProblems(model, box, result),
   ];
   return { model, layout, result, box, strength, chains, belts, upkeep, parts, problems, red: redOf(problems) };
 }
@@ -70,6 +72,23 @@ export function shakeTorque(model, layout, result) {
     for (let i = 1; i < curve.length - 1; i += 1) sums[i] += inertia * (((curve[i + 1] - curve[i - 1]) * PER * (curve.length - 1)) / (2 * turn)) * curve[i] * PER;
   }
   return Math.max(...sums.map(Math.abs)) / Math.abs(result.speeds[drive] * PER);
+}
+
+/** How much warmer than the room the worms make the box, in °C. Null without a worm, or without a box to keep the heat in. */
+export function warmthOf(box, result) {
+  const lost = Object.values(result.worms ?? {}).reduce((sum, worm) => sum + (worm.lost || 0), 0);
+  return lost > 0 && !box.open ? { lost, warmer: warmerBy(lost, box.size) } : null;
+}
+
+/** Oil goes off quickly past about 80 °C, and printed plastic gets soft at 60. The room is taken to be 20. */
+function heatProblems(model, box, result) {
+  const heat = warmthOf(box, result);
+  const soft = model.nodes.some((n) => ['pla', 'nylon', 'pom'].includes(materialOf(materialIdOf(model, n)).id));
+  if (!heat || heat.warmer <= (soft ? 35 : 60)) return [];
+  return [{
+    level: 'warn', nodeId: model.nodes.find((n) => n.link === 'worm').id,
+    text: `It gets hot. The worm turns ${fmtNum(heat.lost, 2)} W into heat, and that makes a box of this size about ${fmtNum(heat.warmer, 2)} °C warmer than the room.${soft ? ' Plastic gets soft before that.' : ' The oil does not last at that.'} Give the worm more threads, turn it slower, or make the box bigger, with ribs or a fan.`,
+  }];
 }
 
 function shakeProblems(model, layout, result) {

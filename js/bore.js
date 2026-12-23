@@ -340,7 +340,7 @@ export function boreProblems(spec, geometry) {
   if (bore.radius >= thin) {
     problems.push({
       level: 'error',
-      text: `A ${bore.diameter} mm bore is bigger than ${geometry.core ? 'the gear is at its narrow end' : 'the root circle'} (${(thin * 2).toFixed(1)} mm). There would be no gear left.`,
+      text: `A ${bore.diameter} mm bore is bigger than ${geometry.core ? 'the gear is at its narrow end' : 'the root circle'} (${(thin * 2).toFixed(1)} mm). There would be no gear left.${geometry.worm ? ' Give the worm a bigger pitch diameter.' : ''}`,
     });
   } else if (wall <= 0) {
     problems.push({

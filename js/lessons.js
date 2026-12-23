@@ -175,7 +175,8 @@ export const LESSONS = [
     instead: 'Use as few stages as the size allows, and count about 2% for each. The heat matters more than the lost power: it is what ages the oil.',
     numbers: ({ model }) => {
       const n = model.nodes.filter((x) => ['mesh', 'internal', 'bevel'].includes(x.link)).length;
-      return `Yours has ${n} pair${n === 1 ? '' : 's'} of gears.\n0.98${n > 1 ? `^${n}` : ''} = ${fmtNum(0.98 ** n * 100, 3)}% comes out, if every one is in the path.`;
+      const worms = model.nodes.some((x) => x.link === 'worm') ? '\nA worm is not in this: it loses far more. See its own explanation.' : '';
+      return `Yours has ${n} pair${n === 1 ? '' : 's'} of gears.\n0.98${n > 1 ? `^${n}` : ''} = ${fmtNum(0.98 ** n * 100, 3)}% comes out, if every one is in the path.${worms}`;
     },
   },
   {

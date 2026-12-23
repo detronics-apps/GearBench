@@ -32,6 +32,7 @@ import { canMiss, movesOf, moveOn } from '../../halves.js';
 import { teethSection } from '../teeth-panel.js';
 import { shapeSection, shapeStats, shapePanels, teethHint } from '../shape-panel.js';
 import { cornerFields, cornerPanels, coneSizes, laidFlat } from '../corner-panel.js';
+import { wormFields, wormPanels, wormSizes, wheelHint } from '../worm-panel.js';
 import { motorSection, motorShafts, setMotor, addMotor, ringHoleFields } from '../motor-panel.js';
 import { canRack, rackForces, strokeOf } from '../../rack.js';
 import { SCREWS, MOST_SCREWS, MOST_FEET, suggestScrew } from '../../mount.js';
@@ -44,7 +45,7 @@ import {
   addGear, removeNode, updateNode, setDrive, toggleGround,
   setSoleDrive, setParent, setMember, reparentOptions, setGroup, updateShaft, scaleTrain,
   widthOf, materialIdOf, handOf, isWheel, canSprocket, shiftChain, setChain, setBelt, beltStopper,
-  shaftsInReach, shareShaft, hostOf, canTurnFree, isLoose, isShaped, isBevel, canBevel, mustBeRound, shapeStep,
+  shaftsInReach, shareShaft, hostOf, canTurnFree, isLoose, isShaped, isBevel, canBevel, isWorm, canWorm, turnsCorner, faceOf, mustBeRound, shapeStep,
 } from '../../train.js';
 import { BELTS, FLANGES, beltFor, beltWidthOf } from '../../pulley.js';
 import { CHAINS, DEFAULT_CHAIN, chainPitchDiameter } from '../../sprocket.js';
@@ -234,7 +235,7 @@ export function render(ctx) {
 
   /* -- the teaching panel ---------------------------------------------- */
 
-  explainHost.append(...explainStack([...swingPanels(model, layout, result), ...shapePanels(model, layout, result, selectedId), ...cornerPanels(model, result, strength, selectedId), ...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
+  explainHost.append(...explainStack([...swingPanels(model, layout, result), ...shapePanels(model, layout, result, selectedId), ...cornerPanels(model, result, strength, selectedId), ...wormPanels(model, result, box, selectedId), ...rackPanels(model, box, result, rack), ...explainPanels(model, layout, result, output, box, strength, selected ?? nodeById(model, first), update, chains), ...upkeepPanels(upkeep)]));
 
   const shift = selected ? shiftTo(model, selectedId) : null;
   const stroke = strokeOf(model, result.speeds);
@@ -390,13 +391,14 @@ function addTo(update, parentId, link) {
   update((draft) => {
     const parent = nodeById(draft.train, parentId);
     const { model, id } = link === 'tension' ? addTensioner(draft.train, parentId, solveTrain(draft.train).speeds) : addGear(draft.train, parentId, link, {
-      z: link === 'internal' ? Math.max(40, (parent?.z || 20) + 24) : 20,
+      z: link === 'internal' ? Math.max(40, (parent?.z || 20) + 24) : link === 'worm' ? 40 : 20,
       angle: nextFreeAngle(draft.train, parentId),
       // A belt is something you buy, so it starts as the one nearest in size to these gears.
       ...(link === 'belt' ? { belt: beltFor(draft.train.defaults.m) } : {}),
     });
     // Its own teeth are ordinary ones. So there is a cone beside it now, and nobody asked for that by name.
     if (link === 'bevel' && !isBevel(model, nodeById(model, parentId))) toast(`${parent.name || parentId} has ordinary teeth, so there is a cone beside it on its shaft now`);
+    if (link === 'worm' && !isWorm(model, nodeById(model, parentId))) toast(`${parent.name || parentId} has ordinary teeth, so there is a worm beside it on its shaft now`);
     draft.train = model;
     draft.selectedId = id;
   });
@@ -449,7 +451,7 @@ function designShaft(update, id) {
  * change ripple through everything else.
  */
 function dimensionList({ geometry: g, width }) {
-  const rows = g.cone ? coneSizes(g) : g.sprocket ? [
+  const rows = g.cone ? coneSizes(g) : g.worm ? wormSizes(g) : g.sprocket ? [
     ['Pitch Ø', g.d, 'the circle the pins of the chain sit on'],
     ['Tip Ø', g.da, 'the blank you start from'],
     ['Root Ø', g.df, 'the bottom of the gaps the rollers sit in'],
@@ -1088,12 +1090,14 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
   } else if (node.link === 'tension') {
     fields.push(...tensionerFields(model, node, layout, result, patch, more), ...(more ? runsInFields(shaft, (values) => update((draft) => { draft.train = updateShaft(draft.train, shaft.id, values); })) : []));
   } else {
+    const worm = isWorm(model, node);
+    fields.push(...wormFields(model, node, patch));
     fields.push(
-      numberField('Teeth', node.z, (z) => patch({ z }), {
+      worm ? null : numberField('Teeth', node.z, (z) => patch({ z }), {
         ...(isShaped(node) ? { min: shapeStep(model, node.id).step, step: shapeStep(model, node.id).step, hint: teethHint(model, node) } : { min: 6, step: 1 }), max: 300, integer: true,
         info: node.chain ? 'One link of the chain goes over for every tooth.' : node.belt ? 'One tooth of the belt goes over for every tooth here. Under about fifteen it has to bend sharply, and wears sooner.' : 'Everything follows from this and the module: the diameter, the ratio, and where the next gear has to sit.',
       }),
-      more && canSprocket(model, node) && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
+      more && canSprocket(model, node) && !turnsCorner(node) && !worm && !model.nodes.some((n) => n.link === 'chain' && (n === node || n.parent === node.id)) ? chipField('Teeth for', [
         { value: 'gear', label: 'A gear' }, { value: 'chain', label: 'A chain' }, { value: 'belt', label: 'A belt' },
       ], node.chain ? 'chain' : node.belt ? 'belt' : 'gear', (value) => patch({
         chain: value === 'chain' ? parent?.chain ?? DEFAULT_CHAIN : undefined, belt: value === 'belt' ? parent?.belt ?? beltFor(model.defaults.m) : undefined,
@@ -1111,7 +1115,7 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
         materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
     );
     if (!isWheel(node) && more) fields.push(
-      ...(isShaped(node) || cone ? [] : [chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
+      ...(isShaped(node) || cone || worm || node.link === 'worm' ? [] : [chipField('Teeth run', Object.values(TOOTH_CUTS).map((cut) => ({
         value: cut.id, label: cut.label, title: cut.hint,
       })), node.helix || 'spur', (helix) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, { helix });
@@ -1126,13 +1130,13 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
       ...grooveFields(geometryOf(model, node), widthOf(model, node), (values) => update((draft) => {
         draft.train = setGroup(draft.train, node.id, values);
       }))]),
-      cone ? null : numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
+      cone || worm ? null : numberField('Face width', widthOf(model, node), (width) => patch({ width }), {
         min: 0.5, max: 1000, step: 1, unit: 'mm', key: 'node-width',
-        hint: node.width ? 'Set for this gear alone.' : 'Follows the whole train. Type here to change just this gear.',
+        hint: node.link === 'worm' ? wheelHint(gear.geometry) : node.width ? 'Set for this gear alone.' : 'Follows the whole train. Type here to change just this gear.',
       }),
       selectField('Material', Object.values(MATERIALS).map((m) => ({ value: m.id, label: m.label })),
         materialIdOf(model, node), (material) => patch({ material }), { key: 'node-material' }),
-      atLeast('expert') && !isShaped(node) && !cone ? numberField('Profile shift', node.x ?? 0, (x) => patch({ x }), {
+      atLeast('expert') && !isShaped(node) && !cone && !worm && node.link !== 'worm' ? numberField('Profile shift', node.x ?? 0, (x) => patch({ x }), {
         min: -1, max: 1.2, step: 0.05,
         info: 'Cuts the tooth from further out on the rack. A positive shift fattens the root of a small pinion and cures undercut; it also pushes the centres apart.',
       }) : null,
@@ -1168,7 +1172,8 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
     if (!isSet && parent.kind !== 'planetary') {
       fields.push(chipField('Attached by', Object.values(LINKS).filter((link) => link.id !== 'tension' && canAdd(model, parent, link) && (link.id !== 'chain' || parent.chain)
         // One with ordinary teeth on it cannot be a cone as well.
-        && (link.id !== 'bevel' || node.link === 'bevel' || isBevel(model, parent) || canBevel({ ...model, nodes: model.nodes.filter((n) => n !== node) }, parent))).map((link) => ({
+        && (link.id !== 'bevel' || node.link === 'bevel' || isBevel(model, parent) || canBevel({ ...model, nodes: model.nodes.filter((n) => n !== node) }, parent))
+        && (link.id !== 'worm' || node.link === 'worm' || isWorm(model, parent) || canWorm({ ...model, nodes: model.nodes.filter((n) => n !== node) }, parent))).map((link) => ({
         value: link.id, label: link.label, title: link.summary,
       })), node.link, (value) => patch({ link: value, ...(value === 'belt' && !parent.belt ? { belt: beltFor(model.defaults.m) } : {}) }), {
         info: 'How this gear takes its drive from the one before it.',
@@ -1192,7 +1197,7 @@ function selectedSection(model, node, layout, shaft, result, box, update) {
       }));
     }
     if (node.link === 'bevel') fields.push(laidFlat());
-    else if (move.edge === node.id) {
+    else if (move.edge === node.id && node.link !== 'worm') {
       fields.push(sliderField(`Angle round ${nameOf(model, move.pivot)}`, Number(node.angle) || 0, (angle) => patch({ angle }), {
         min: -180, max: 180, step: 1, format: (v) => `${v}°`,
         info: isLoop(node) ? 'Where this wheel sits around the one it hangs off. How far away it is, you choose just below.' : 'Where this gear sits around its parent. The distance is fixed by the tooth counts — this is the only part of the position that is yours.',
@@ -1677,6 +1682,7 @@ function factorsSection(model, update) {
     field('idler', 'A gear bent both ways may carry', { step: 0.05, unit: '× the rest', info: 'The teeth of an idler are pushed from one side and then from the other, and that tires them sooner.' }),
     field('twist', 'Size shafts for', { step: 5, unit: 'MPa', info: 'How hard the steel of a shaft may be twisted when the bench picks its diameter. Lower gives thicker shafts.' }),
     field('bend', 'A shaft may reach', { step: 5, unit: 'MPa', info: 'Bending and twisting together, on the Shafts page. Low for steel on purpose: there is a key slot in it, and it bends the other way on every half turn.' }),
+    model.nodes.some((n) => n.link === 'worm') ? field('friction', 'Friction of a worm', { min: 0, step: 0.01, optional: true, info: 'Between the worm and its wheel. Left empty, it goes by the two materials and by how fast they slide. Dry plastic is around 0.3, oiled steel on bronze from 0.15 down to 0.03.', hint: now.friction ? 'Empty it to go by the materials again.' : 'By the materials and the speed.' }) : null,
     JSON.stringify(now) === JSON.stringify(FACTORS) ? null : buttonRow([button('Back to the usual ones', () => update((draft) => {
       draft.train = { ...draft.train, factors: { ...FACTORS } };
     }), { small: true, key: 'factors-reset' })]),
@@ -1707,7 +1713,7 @@ function partsSection({ parts, upkeep }) {
 }
 
 export function upkeepPanels({ service, oil, wear, bearings }) {
-  const pair = [...wear].sort((a, b) => b.stress - a.stress)[0];
+  const pair = wear.filter((w) => w.stress !== null).sort((a, b) => b.stress - a.stress)[0];
   const first = [...bearings].sort((a, b) => a.hours - b.hours)[0];
   return [
     {
@@ -1843,20 +1849,23 @@ export function explainPanels(model, layout, result, output, box, strength, sele
   });
 
   if (output && Number.isFinite(output.ratio)) {
+    // Only a worm takes something off on the way.
+    const share = Math.abs((output.torque ?? 0) / (model.inputTorque * output.ratio));
+    const kept = share < 1 - 1e-9 ? share : 1;
     panels.push({
       level: 'advanced',
       title: 'Speed, torque and power',
       plain: [
         'Gears do not create power, they trade speed for turning force. Whatever a shaft gives up in speed it gains in torque, in exactly the same proportion.',
-        'These figures assume no losses. A real spur stage gives back about 1–2% per mesh, so a three-stage box arrives at roughly 95% of what went in.',
+        kept < 1 ? 'What the worm loses to rubbing is taken off here, and nothing else is. Every pair of ordinary gears really costs another 1–2%.' : 'These figures assume no losses. A real spur stage gives back about 1–2% per mesh, so a three-stage box arrives at roughly 95% of what went in.',
       ],
-      formula: 'P = T · ω,  and P is the same all the way through\n\n  ⇒  T_out = T_in · (n_in / n_out)\n\n  T  torque, N·m\n  n  speed, rpm',
+      formula: kept < 1 ? 'P = T · ω,  and of P the part η comes out\n\n  ⇒  T_out = T_in · (n_in / n_out) · η\n\n  T  torque, N·m\n  n  speed, rpm' : 'P = T · ω,  and P is the same all the way through\n\n  ⇒  T_out = T_in · (n_in / n_out)\n\n  T  torque, N·m\n  n  speed, rpm',
       worked: [
         `n_in  = ${fmtNum(result.referenceRpm ?? 0, 5)} rpm`,
         `n_out = ${fmtNum(output.rpm, 5)} rpm`,
         `ratio = ${fmtNum(result.referenceRpm ?? 0, 5)} / ${fmtNum(output.rpm, 5)} = ${fmtNum(output.ratio, 5)}`,
         '',
-        `T_out = ${fmtNum(model.inputTorque, 4)} × ${fmtNum(output.ratio, 5)}`,
+        `T_out = ${fmtNum(model.inputTorque, 4)} × ${fmtNum(output.ratio, 5)}${kept < 1 ? ` × ${fmtNum(kept, 3)}` : ''}`,
         `      = ${fmtNum(output.torque, 5)} N·m`,
         '',
         `Power both ends: ${fmtNum(Math.abs((result.referenceRpm ?? 0) * model.inputTorque * Math.PI / 30), 4)} W in, ${fmtNum(Math.abs(output.rpm * output.torque * Math.PI / 30), 4)} W out.`,
@@ -1882,7 +1891,7 @@ export function explainPanels(model, layout, result, output, box, strength, sele
 
   if (strength.weakest) panels.push(toothPanel(model, strength, strength.weakest));
 
-  const slanted = [selected, ...model.nodes].find((node) => node?.kind === 'gear' && gearSpec(model, node).betaDeg);
+  const slanted = [selected, ...model.nodes].find((node) => node?.kind === 'gear' && node.link !== 'worm' && !isWorm(model, node) && gearSpec(model, node).betaDeg);
   if (slanted) panels.push(helicalPanel(gearSpec(model, slanted), nameOf(model, slanted.id), strength.gears[slanted.id]?.forces));
 
   const meshed = own((node) => node.link === 'mesh' && !isShaped(node));
@@ -1953,8 +1962,8 @@ export function toothPanel(model, strength, id) {
     formula: 'F = σ · b · m · Y · K_v        what the tooth can take\nF = 2000 · T / d               what the torque asks of it\n\n  σ    working stress, MPa        b  face width, mm\n  Y    tooth shape, from the tooth count\n  K_v  6.1 / (6.1 + v), an allowance for speed',
     worked: [
       `${nameOf(model, node.id)}: ${materialOf(materialIdOf(model, node)).label}, σ = ${weak.sigma} MPa`,
-      `F = ${weak.sigma} × ${fmtNum(widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.both ? ` × ${fmtNum(factorsOf(model).idler, 3)} (${weak.idler ? 'an idler bends both ways' : 'it is pushed one way and then the other'})` : ''}${factorsOf(model).margin === 1 ? '' : ` / ${fmtNum(factorsOf(model).margin, 3)} (your margin)`} = ${fmtNum(weak.force, 4)} N`,
-      `asked for: 2000 × ${fmtNum(weak.load, 4)} / ${fmtNum(weak.d, 4)}${isShaped(node) ? ` × ${fmtNum(geometryOf(model, node).shape.peak, 3)} (not round)` : ''} = ${fmtNum(weak.forces.tangential, 4)} N, ${fmtNum(weak.use * 100, 3)}% of it`,
+      `F = ${weak.sigma} × ${fmtNum(node.kind === 'gear' ? faceOf(model, node) : widthOf(model, node), 4)} × ${fmtNum(weak.mn, 4)} × ${fmtNum(weak.Y, 3)} × ${fmtNum(weak.speed, 3)}${weak.both ? ` × ${fmtNum(factorsOf(model).idler, 3)} (${weak.idler ? 'an idler bends both ways' : 'it is pushed one way and then the other'})` : ''}${factorsOf(model).margin === 1 ? '' : ` / ${fmtNum(factorsOf(model).margin, 3)} (your margin)`} = ${fmtNum(weak.force, 4)} N`,
+      isWorm(model, node) ? `asked for: ${fmtNum(weak.forces.axial, 4)} N along the worm, ${fmtNum(weak.use * 100, 3)}% of it` : `asked for: 2000 × ${fmtNum(weak.load, 4)} / ${fmtNum(weak.d, 4)}${isShaped(node) ? ` × ${fmtNum(geometryOf(model, node).shape.peak, 3)} (not round)` : ''} = ${fmtNum(weak.forces.tangential, 4)} N, ${fmtNum(weak.use * 100, 3)}% of it`,
       '',
       weak.use > 0 ? `so the input can take ${fmtNum(model.inputTorque, 4)} / ${fmtNum(weak.use, 4)} = ${fmtNum(model.inputTorque / weak.use, 4)} N·m` : 'so nothing is asked of it yet',
     ].join('\n'),

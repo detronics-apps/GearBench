@@ -32,6 +32,7 @@ export const SEARCH_ALIASES = {
   feet: ['flange', 'mounting holes', 'mount', 'bolt it down', 'fix to a table', 'bracket', 'mounting plate'],
   rack: ['straight gear', 'linear', 'slide', 'back and forth', 'rack and pinion', 'stroke', 'travel', 'gripper', 'steering', 'reciprocating'],
   'missing teeth': ['take teeth out', 'delete teeth', 'remove a tooth', 'hide teeth', 'half gear', 'mutilated gear', 'intermittent', 'index', 'step by step', 'sector gear', 'gap in the teeth'],
+  worm: ['worm', 'worm gear', 'worm wheel', 'screw', 'thread', 'self-locking', 'self locking', 'holds by itself', 'hold a load', 'winch', 'hoist', 'tuning', 'efficiency', 'friction', 'lead angle', 'heat', 'big reduction', 'slow and strong'],
   corner: ['bevel', 'bevel gear', 'mitre', 'miter', 'right angle', '90 degrees', 'angle gear', 'cone', 'conical', 'crown', 'turn the drive', 'square shafts', 'crossing', 'mounting distance'],
   shape: ['oval', 'elliptical', 'ellipse', 'square gear', 'triangular', 'non-circular', 'noncircular', 'eccentric', 'off centre', 'cam', 'quick return', 'variable speed', 'flow meter', 'not round'],
   servo: ['rc servo', 'hobby servo', 'sg90', 'mg996r', 'mg90s', 'servo horn', 'servo arm', 'servo motor', '180 degrees'],
@@ -150,6 +151,17 @@ export const HOWTOS = [
       'Choose what goes between the halves. The app takes its thickness off the two halves, so the holes for the bearings are round once it is in.',
       'Under Export, Gasket (DXF) is its shape with every hole in it. The 3D files have both halves, lying down to be printed.',
       'Start from the Idler example to see one. Its double helical gears cannot slide into each other from the end, so a box like this is the usual way to build them.',
+    ],
+  },
+  {
+    id: 'worm', title: 'Turn a wheel with a worm', category: 'Gear train',
+    steps: [
+      'The quickest way: Start from → Worm gear. The worm has one thread and the wheel 40 teeth, so it goes 40 times slower in one step.',
+      'In a train of your own, pick a gear and click Add → Worm. If that gear already has ordinary teeth in it, a worm is put beside it on the same shaft.',
+      'Pick the worm and choose how many threads it has. One is the slowest, and the wheel cannot turn it back. With more, less is lost to rubbing. Pick the wheel to choose its teeth and on which side of the worm it sits.',
+      'At Advanced you choose which way the thread goes round, how thick the worm is and how long. How it works says how much gets through, if the wheel stays where it is by itself, and how warm the box gets.',
+      'Do not let it hold up something that could fall on somebody. Shaking and oil can make it creep, so that needs a brake as well.',
+      'Print the wheel flat and the worm standing on its end. Dry plastic rubs a lot and gets warm, so turn it slowly and put some grease on it.',
     ],
   },
   {
@@ -678,6 +690,7 @@ export const FEATURES = [
   { name: 'Screws and feet', where: 'Gear train → Screws and feet, at Advanced', what: 'Screw holes all round the lid, and feet with holes to bolt the box to something. Both follow the box when it changes, and the screws are on the parts list.' },
   { name: 'A box that opens between the shafts', where: 'Gear train → Screws and feet → It opens, at Advanced', what: 'Two halves with bolts, pins and a gasket, so a finished shaft can be laid in with its bearings on. The Idler example has one.' },
   { name: 'Gears with teeth missing', where: 'Gear train → Missing teeth, at Advanced', what: 'Click any tooth away. The gear next to it then goes in steps, or there and back if two of them take turns, while the motor only turns one way. Half ring and Ring and gear show two ways to do that.' },
+  { name: 'Worm gears', where: 'Gear train → Add → Worm, or Start from → Worm gear', what: 'A screw that turns a wheel, with their shafts square to each other. How much is lost to rubbing, whether the wheel holds by itself and how warm the box gets are worked out.' },
   { name: 'Bevel gears, round a corner', where: 'Gear train → Add → Round a corner, or Start from → Round a corner', what: 'Two cones that turn the drive square to where it came from, with a box that has a bearing in the right wall for every shaft. How far each gear has to sit from the crossing is worked out.' },
   { name: 'Gears that are not round', where: 'Gear train → Shape, at Advanced, or Start from → Oval gears', what: 'Off centre, oval, three-sided or square. What it meshes with gets a shape that fits, the shafts stay where they are, and a graph shows how the speed goes up and down.' },
   { name: 'A rack, for going back and forth', where: 'Gear train → Add → Rack, or Start from → Rack gripper', what: 'Turns turning into sliding. Give the travel and the length follows. The whole train turns back at each end, and the box gets an opening for it.' },
