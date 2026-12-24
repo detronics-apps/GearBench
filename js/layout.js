@@ -19,7 +19,7 @@ import { racksOf, placeRack } from './rack.js';
 import { ringMount } from './stages.js';
 import { closingOf } from './halves.js';
 import { fold } from './corner.js';
-import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf, sideOf, hasCorner, wheelsOn, widthOf } from './train.js';
+import { geometryOf, gearSpec, meshApart, planetarySpec, nodeById, shaftIdOf, hostOf, sprocketsBeside, subtree, updateNode, rowsOf, rowOf, sideOf, hasCorner, wheelsOn, widthOf, turnsCorner } from './train.js';
 
 const DEG = Math.PI / 180;
 
@@ -190,6 +190,11 @@ export function wormAcross(model, positions, node) {
   const [first, ...rest] = wheels.map((n) => Math.atan2(positions[n.id].y - positions[node.id].y, positions[n.id].x - positions[node.id].x));
   return rest.some((a) => Math.abs(Math.sin(a - first)) > 1e-6) ? null : first;
 }
+
+/** Is this the wheel of a worm that is drawn lying across? Then the two are drawn as they are, and nothing is folded between them. */
+export const besideWorm = (model, positions, node) => node.link === 'worm' && wormAcross(model, positions, nodeById(model, node.parent)) !== null;
+/** Is there a corner in the front drawing where it is folded? */
+export const hasFold = (model, positions) => model.nodes.some((n) => turnsCorner(n) && positions[n.id] && !besideWorm(model, positions, n));
 
 function boundsOf(model, positions, radii, planets, racks) {
   let minX = Infinity;

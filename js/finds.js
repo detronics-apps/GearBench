@@ -22,7 +22,8 @@ export const FINDS = [
     id: 'ratio', name: 'Changed the ratio', group: 'Getting going',
     what: 'Slower always means stronger, by exactly the same amount. A pair of gears cannot give you both, and everything else on this bench is that one trade, repeated.',
     hint: 'Give a gear a different number of teeth and watch the numbers.',
-    earn: ({ model, ratio }) => model.nodes.length === 2 && !!ratio && Math.abs(Math.abs(ratio) - 3) > 1e-6,
+    // Not with a worm: that loses too much for "exactly".
+    earn: ({ model, ratio }) => model.nodes.length === 2 && !model.nodes.some((n) => n.link === 'worm') && !!ratio && Math.abs(Math.abs(ratio) - 3) > 1e-6,
   },
   {
     id: 'grew', name: 'Grew the train', group: 'Getting going',
@@ -48,7 +49,8 @@ export const FINDS = [
     id: 'hunting', name: 'Shared out the wear', group: 'What gears really do',
     what: 'These two tooth counts share no divisor, so every tooth meets every other one before the pattern repeats. That is why real gearboxes are full of odd numbers like 11 and 41.',
     hint: 'Find two tooth counts that nothing divides into both of.',
-    earn: ({ model }) => touching(model).some((n) => gcd(n.z, nodeById(model, n.parent).z) === 1),
+    // A worm has one tooth, or a few, and those meet every other one anyway.
+    earn: ({ model }) => touching(model).some((n) => n.link !== 'worm' && gcd(n.z, nodeById(model, n.parent).z) === 1),
   },
   {
     id: 'corner', name: 'Turned a corner', group: 'What gears really do',

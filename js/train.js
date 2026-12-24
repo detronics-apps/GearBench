@@ -1461,9 +1461,10 @@ export function addGear(model, parentId, link, spec = {}) {
     const { model: ready, id: pulley } = addGear(model, parentId, 'shaft', { z: spec.z, belt: spec.belt, name: spec.name });
     return addGear(ready, pulley, 'belt', spec);
   }
-  if (host?.kind === 'gear' && (link === 'worm' ? !isWorm(model, host) && !canWorm(model, host) : host.link === 'worm' && link !== 'shaft')) {
-    // Any other gear keeps the teeth it has, and gets a worm beside it on its shaft. And a wheel gets a gear for what cannot run on it.
-    const { model: ready, id: beside } = addGear(model, parentId, 'shaft', { chain: null, belt: null, ...(link === 'worm' ? { name: 'Worm' } : { z: host.z }) });
+  const screw = isWorm(model, host);
+  if (host?.kind === 'gear' && (link === 'worm' ? !screw && !canWorm(model, host) : (screw || host.link === 'worm') && link !== 'shaft')) {
+    // Any other gear keeps the teeth it has, and gets a worm beside it on its shaft. And a worm or its wheel gets a gear for what cannot run on it.
+    const { model: ready, id: beside } = addGear(model, parentId, 'shaft', { chain: null, belt: null, ...(link === 'worm' ? { name: 'Worm' } : { z: screw ? spec.z : host.z }) });
     return addGear(ready, beside, link, spec);
   }
   if (host?.kind === 'gear' && !host.chain && !host.belt && (link === 'bevel' ? !isBevel(model, host) && !canBevel(model, host) : ['mesh', 'internal', 'belt'].includes(link) && isBevel(model, host))) {
@@ -1588,7 +1589,8 @@ export function setParent(model, id, parentId, link = null) {
     Object.assign(node, onPart({ ...next, nodes: next.nodes.filter((n) => n !== node) }, parent, member));
   } else {
     delete node.parentMember;
-    node.link = LINKS[link] ? link : (LINKS[node.link] ? node.link : 'mesh');
+    // A planetary set has no teeth on the outside: all it can do is sit on a shaft.
+    node.link = node.kind === 'planetary' ? 'shaft' : LINKS[link] ? link : (LINKS[node.link] ? node.link : 'mesh');
   }
   return settleChains(matchParent(next, id));
 }

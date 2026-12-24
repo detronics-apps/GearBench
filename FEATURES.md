@@ -128,6 +128,13 @@ carry a load for a living still needs ISO 6336.
 **Show it:** Planetary set → Planets fitted → 8.
 **For the skill:** a message about something on the screen should say where that is, and take you there.
 
+### Worm gears            (v2.17.0, 2026-12-24)
+**What it does:** a screw that turns a wheel, anywhere in a train, with one to four threads. The box, bearings, forces, 3D files, parts list and report go with it.
+**Why it is there:** "add something like a worm gear."
+**How it was decided:** a worm is a gear with one tooth that is slanted almost all the way over, so the same outline and the same solid draw it. What is new is the rubbing. Every other gear on this bench passes on all of the work, and here that would be wrong by half, so this is the first loss that is taken off the torque. The friction goes by the two materials and the speed, and can be filled in by whoever has measured it. A gear with ordinary teeth gets a worm beside it on its shaft, and it says so.
+**What it says out loud:** that the wheel usually stays where it is but shaking can make it creep, that a wheel cannot turn a flat thread, how hot the box gets, and that the wheel wears thin like a brake block.
+**Show it:** Start from → Worm gear. Then pick the worm and go from 1 to 4 threads: faster, less lost, and it no longer holds.
+
 ### Round a corner            (v2.16.0, 2026-12-24)
 **What it does:** bevel gears at 90°, anywhere in a train and as often as you like, with a box, bearings, forces, 3D files, a parts list and a report that all go round the corner.
 **Why it is there:** "Which then also adjusts the angle at which the gearbox would be, because it needs to be perpendicular to the shaft for that gear. So for example, we can start making like 90-degree gears. That mesh with each other."

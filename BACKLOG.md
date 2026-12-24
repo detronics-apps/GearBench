@@ -126,28 +126,17 @@ Which then also adjusts the angle at which the gearbox would be."* What is left:
 
 ---
 
-## Worm gears
+## More for the worm
 
-*Asked for on 2026-12-23: "add something like a worm gear."*
+*Worm gears shipped in 2.17.0, asked for on 2026-12-23: "add something like a worm gear."* What is left:
 
-**Where:** Gear train, under *Add*. A shaft can lie at a right angle since 2.16.0 (js/corner.js).
-
-A worm is a screw that turns a gear. One turn of a worm with a single thread moves the
-wheel by one tooth, so 40 teeth is 40:1 in one step.
-
-- **Sizes.** Ratio = teeth of the wheel ÷ threads of the worm (1 to 4). The wheel is m·z
-  across, as always. How thick the worm is, is a free choice (8 to 16 times the module is
-  usual), so unlike a gear pair the distance between the shafts does not follow from the
-  teeth alone. Slant of the thread: tan γ = threads × m ÷ thickness.
-- **The shafts pass each other** without crossing, square to one another.
-- **What to explain:** the wheel usually cannot turn the worm. That is why it holds a load
-  by itself, and why it wastes so much: η = tan γ / tan(γ + ρ), often under half. Say that
-  shaking can still make it creep, so it is no brake for anything that can hurt somebody.
-- **Teeth.** First a wheel that is an ordinary slanted gear: easy to print, but it touches
-  the worm in one point. A wheel that is hollowed out round the worm carries far more, and
-  needs its shape worked out by cutting it with the worm.
-- **Forces:** the worm pushes hard along its own shaft, so its bearings have to take that.
-- **Strength** goes by wear and heat, not by bending. It needs a rule of its own.
+- **A wheel that is hollowed out** round the worm. Ours is straight across: easy to print, but it touches the worm in
+  a point. A hollow one touches along a line and carries far more. Its shape has to be worked out by cutting it with
+  the worm (js/solid.js).
+- **How fast it wears.** Sliding wears the wheel thin long before a tooth breaks. The app says so, and what to look
+  for, but gives no number of hours.
+- **A worm by itself** on the page of a single gear, without a train to start from.
+- **A motor on a worm that lies across** is not outlined in the front drawing. It is from above and in 3D.
 
 ---
 

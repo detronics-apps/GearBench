@@ -21,7 +21,7 @@
 import { svg } from './dom.js';
 import { gearOutline, toPath, rimRadius } from '../involute.js';
 import { wormSide } from '../worm.js';
-import { wormAcross, WORM_STUB } from '../layout.js';
+import { wormAcross, besideWorm, WORM_STUB } from '../layout.js';
 import { curveOf } from '../oval.js';
 import { geometryOf, planetarySpec, chainEnds, nodeById, handOf, turnsCorner } from '../train.js';
 import { partById, ringMount } from '../stages.js';
@@ -671,7 +671,7 @@ export function buildTrainScene(model, layout, result, {
 
   // Where a corner is folded. The drawing is laid flat, so both gears of it are seen from where their shafts cross.
   // With a worm that lies across there is nothing to fold: the two are drawn as they are.
-  for (const node of model.nodes.filter((n) => turnsCorner(n) && layout.positions[n.id] && lies(n.parent) === null)) {
+  for (const node of model.nodes.filter((n) => turnsCorner(n) && layout.positions[n.id] && !besideWorm(model, layout.positions, n))) {
     const [a, b] = [layout.positions[node.parent], layout.positions[node.id]];
     const [r1, r2] = [node.parent, node.id].map((id) => geometryOf(model, nodeById(model, id)).r);
     const [ux, uy] = [(b.x - a.x) / (r1 + r2), (b.y - a.y) / (r1 + r2)];

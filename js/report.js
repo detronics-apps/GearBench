@@ -17,7 +17,7 @@ import { boreSpecOf } from './gearbox.js';
 import { partById, partName, outputBody } from './stages.js';
 import { gearPart, rackPart, shaftPart } from './assembly.js';
 import { shaftLoads, assumedLoads, shaftDuty } from './loads.js';
-import { coordinateTable, originNode } from './layout.js';
+import { coordinateTable, originNode, hasFold } from './layout.js';
 import { resolveBore } from './bore.js';
 import { labelOf, gramsOf, stockOf } from './holes.js';
 import { materialOf, factorsOf } from './strength.js';
@@ -331,7 +331,8 @@ function gearboxBlocks(work) {
   ];
   return [
     draw('gears'),
-    box.corner ? text('This drawing is laid flat, as if the paper were folded at every dashed line. The next one, from above, shows where everything really is.') : null,
+    !box.corner ? null : hasFold(model, layout.positions) ? text('This drawing is laid flat, as if the paper were folded at every dashed line. The next one, from above, shows where everything really is.')
+      : text('Here you look along the shaft of the wheel, so the worm lies across. The next drawing is from above.'),
     draw('box'),
     facts([
       [`${box.open ? 'Over everything' : 'Outside'} (L × H × W)`, `${mm(box.size.length)} × ${mm(box.size.height)} × ${mm(box.size.width)} mm`],
@@ -352,7 +353,7 @@ function gearboxBlocks(work) {
       rpm: s.still ? 'still' : Number.isFinite(s.rpm) ? fmtNum(s.rpm, 4) : '—', torque: s.torque === null ? '—' : fmtNum(s.torque, 3),
       hole: s.motor?.servo ? `${mm(s.motor.servo.caseLong + 0.4)} × ${mm(s.motor.servo.caseWide + 0.4)}, ${s.ends[s.motor.side]}` : s.motor ? `Ø${mm(s.motor.hole)}, ${s.ends[s.motor.side]}` : s.slot ? 'slot' : s.bearing ? `Ø${mm(s.bearing.D ?? s.d)}` : '—',
     }))),
-    text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, as in the first drawing.${box.corner ? ' Z goes down into the box from the outside of its lid. A shaft that comes out of a side has a place along that wall, and the size along the shaft itself is left out.' : ''}`),
+    text(`X to the right and Y up from the middle of ${partName(model, originNode(model))}, ${!box.corner || hasFold(model, layout.positions) ? 'as in the first drawing' : `as you look along the shaft of ${partName(model, model.nodes.find((n) => n.link === 'worm').parent)} towards the lid`}.${box.corner ? ' Z goes down into the box from the outside of its lid. A shaft that comes out of a side has a place along that wall, and the size along the shaft itself is left out.' : ''}`),
     ...through.flatMap(({ what, side, d, spots, corners = [], on }) => [
       head(what),
       text(`${spots.length} holes Ø${mm(d)} mm in the ${wallName(box, side, on)}${corners.length ? ', and an opening with four corners for its case' : ''}.`),

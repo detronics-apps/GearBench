@@ -398,7 +398,9 @@ function addTo(update, parentId, link) {
     });
     // Its own teeth are ordinary ones. So there is a cone beside it now, and nobody asked for that by name.
     if (link === 'bevel' && !isBevel(model, nodeById(model, parentId))) toast(`${parent.name || parentId} has ordinary teeth, so there is a cone beside it on its shaft now`);
-    if (link === 'worm' && !isWorm(model, nodeById(model, parentId))) toast(`${parent.name || parentId} has ordinary teeth, so there is a worm beside it on its shaft now`);
+    const [who, wheel] = [parent.name || parentId, parent.link === 'worm'];
+    if (link === 'worm' && !isWorm(model, nodeById(model, parentId))) toast(`${who} has ${wheel ? 'the teeth of a wheel' : 'ordinary teeth'}, so there is a worm beside it on its shaft now`);
+    else if (link !== 'worm' && nodeById(model, id).parent !== parentId && (wheel || isWorm(model, nodeById(model, parentId)))) toast(`The teeth of ${who} only fit ${wheel ? 'a worm' : 'a worm wheel'}, so there is another gear beside it on its shaft now`);
     draft.train = model;
     draft.selectedId = id;
   });
@@ -676,8 +678,12 @@ function onGripKey(event) {
     const { x, y } = live.layout.positions[live.selectedId];
     const by = event.shiftKey ? 1 : 5;
     slide({ x: x + by * ({ ArrowLeft: -1, ArrowRight: 1 }[event.key] ?? 0), y: y + by * ({ ArrowUp: 1, ArrowDown: -1 }[event.key] ?? 0) });
-  } else if (grip === 'move' && step) turnTo(angleTo() + step * (event.shiftKey ? 1 : 5));
-  else return;
+  } else if (grip === 'move' && step) {
+    const from = angleTo();
+    turnTo(from + step * (event.shiftKey ? 1 : 5));
+    // Round a corner there are only four ways to go, so a small step ends where it began.
+    if (Math.abs(angleTo() - from) < 1e-6) turnTo(from + step * 90);
+  } else return;
   event.preventDefault();
 }
 

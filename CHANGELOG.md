@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.17.0
+
+**Worm gears.** Pick a gear, open *Add* and take *Worm*. It is a screw that turns a wheel: with one thread, a wheel
+of 40 teeth goes 40 times slower in a single step. Choose one to four threads, and which side of the worm the wheel
+is on. At Advanced you also choose how thick the worm is, how long, and which way its thread goes round.
+
+**It says what that costs.** The thread slides along the teeth instead of rolling, and in the example more than half
+of the work turns into heat. So the torque that comes out is what is really left. *How this works* shows how much is
+lost, how warm the box gets, whether the wheel stays where it is when you let go, and how hard the worm pushes along
+its own shaft. At Expert you can fill in the friction you have measured yourself.
+
+**The front drawing shows a worm from the side**, lying across its wheel like a screw. If there are other gears on
+its shaft it is seen from the end, and the drawing folds there as it does at a corner.
+
+There is an example, *Worm gear*, a page for the worm and one for its wheel under *Single gear*, and the DXF of a worm
+is its bar for the lathe. The 3D files, the parts list, the oil, putting it together and the report all know about worms.
+
+**Not there yet:** a wheel that is hollowed out to go round the worm, and how many hours it lasts.
+
+**Also:** the arrow keys on the move handle now take a bevel gear round to the next side. They did nothing before.
+
 ## 2.16.0
 
 **Round a corner.** Add a bevel gear and the drive turns square to where it came from. Choose which

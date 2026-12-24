@@ -54,6 +54,8 @@ screen.
   of one set turns the sun of the next, and rings that match become one long ring.
 - **Bevel gears** — turn the drive round a corner of 90°, as often as you like, with a box that has a bearing in
   the right wall for every shaft
+- **Worm gears** — a screw that turns a wheel, 40 : 1 in one step, with what it loses to rubbing, how warm that makes
+  the box, and whether it stays put when you let go
 - **Gears that are not round** — off centre, oval, three-sided or square. What they mesh with gets a shape that
   fits, and a graph shows how the speed goes up and down over a turn.
 - **The gearbox** — shaft and bearing sizes, a rectangular or shrink-wrapped box, and the torque
@@ -188,6 +190,7 @@ js/split.js           a box that opens between the shafts: where, and its bolts,
 js/box-halves.js      the two halves of such a box and its gasket, as solids
 js/motor.js           a motor on the wall: its sizes, its holes, and the first gear on its shaft
 js/bevel.js           bevel gears: their cone, their teeth and how they push
+js/worm.js            worm gears: how steep the thread is, what it loses to rubbing, and how it pushes
 js/corner.js          where everything is once the flat drawing is folded round its corners
 js/oval.js            gears that are not round: their shape, their teeth, and how one turns the other
 js/servo.js           a servo on the wall: its sizes, its arm, and the gear that sits on that
@@ -305,6 +308,12 @@ Where the figures are indicative rather than authoritative:
 - **Bevel gears** have straight teeth, shafts at 90°, and the tooth shape of an ordinary gear with `z / cos δ`
   teeth (Tredgold), made smaller towards the point of the cone. That is the usual approximation. In the tests two
   of them never run into each other by more than 0.05 mm. The strength is that in the middle of the teeth.
+- **Worm gears** are of the involute kind: the worm is a gear with one to four teeth, slanted almost all the way
+  over. The wheel is straight across. The friction at a standstill for bronze (0.15) and for steel on steel (0.3) is
+  [KHK's](https://khkgears.net/new/worm_gear.html), who also give 30 to 60% as what gets through, and call the way it holds
+  itself "not a totally dependable function". How it drops with speed is the usual AGMA curve. Cast iron, aluminium
+  and the plastics are estimates. If you can, measure yours and fill it in at Expert. The strength is that of the teeth of the wheel in
+  bending: wear, which usually comes first, is only said. The heat counts 15 W through every square metre of wall for each °C.
 - **Gears that are not round** follow `r = p / (1 + e·cos(n·angle))`, a shape that rolls on itself with the shafts
   standing still. The teeth are cut by rolling a rack along it, and the tests check that two of them never run
   into each other. The strength is for the worst place on the gear. What it takes to speed everything up and slow it

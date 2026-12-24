@@ -4,10 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wormOf, wormWork, wormFriction, wormForces, wormSide, warmerBy, MOST_THREADS } from '../js/worm.js';
 import { fold, unfold } from '../js/corner.js';
-import { PRESETS, addGear, updateNode, updateShaft, setGroup, setSoleDrive, scaleTrain, geometryOf, handOf, isWorm, isBevel, faceOf, migrateTrain, nodeById, removeNode, shaftIdOf, wheelsOn, widthOf } from '../js/train.js';
+import { PRESETS, addGear, addPlanetary, setParent, updateNode, updateShaft, setGroup, setSoleDrive, scaleTrain, geometryOf, handOf, isWorm, isBevel, faceOf, migrateTrain, nodeById, removeNode, shaftIdOf, wheelsOn, widthOf } from '../js/train.js';
 import { workOut, warmthOf } from '../js/bench.js';
 import { shaftLoads, shaftStatics } from '../js/loads.js';
-import { layoutTrain, coordinateTable, wormAcross } from '../js/layout.js';
+import { layoutTrain, coordinateTable, wormAcross, hasFold } from '../js/layout.js';
 import { trainPhases } from '../js/phase.js';
 import { assemblyOf, poseOf } from '../js/assembly.js';
 import { gearSolid, housingSolids, placed, twistAt } from '../js/solid.js';
@@ -18,6 +18,7 @@ import { gearSettings, soloTrain, applyGearSettings } from '../js/gearbox.js';
 import { likenessOptions } from '../js/copies.js';
 import { reportOf, assumptionsOf } from '../js/report.js';
 import { boreOutline } from '../js/bore.js';
+import { FINDS } from '../js/finds.js';
 import { closed } from './closed.js';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} vs ${b}`);
@@ -203,6 +204,12 @@ test('a gear with ordinary teeth gets a worm beside it, and the other way round'
   // The wheel's teeth only fit the worm, so what has to mesh with it gets a gear beside it.
   const more = addGear(model, id, 'mesh', { z: 30 });
   assert.equal(nodeById(more.model, nodeById(more.model, more.id).parent).link, 'shaft');
+  // The same goes for the worm: what is added to it does not turn it back into a gear.
+  for (const link of ['mesh', 'internal', 'bevel', 'belt', 'chain']) {
+    const { model: next, id: last } = addGear(PRESETS.worm.build(), 'g1', link, { z: 50 });
+    assert.ok(isWorm(next, nodeById(next, 'g1')) && nodeById(next, 'g2').link === 'worm', link);
+    assert.equal(shaftIdOf(next, nodeById(next, last).parent), 'g1', link);
+  }
   // And a worm turns more than one wheel.
   const two = addGear(PRESETS.worm.build(), 'g1', 'worm', { z: 30 }).model;
   assert.equal(wheelsOn(two, nodeById(two, 'g1')).length, 2);
@@ -236,6 +243,19 @@ test('from the front a worm lies across if it is alone on its shaft, and the dra
   assert.equal(across(PRESETS.worm.build(), 'g2'), null);
   const beside = longer(0);
   assert.equal(across(beside, beside.nodes.find((n) => isWorm(beside, n)).id), null);
+  // Then the box in that drawing is the real one: seen along the shaft of the wheel it is a plain rectangle.
+  for (const angle of [-90, 0, 90, 180]) {
+    const { box } = workOut(worm({}, { angle }));
+    const [loop] = box.side.outer;
+    const [xs, ys] = [loop.map((p) => p.x), loop.map((p) => p.y)];
+    const size = [xs, ys].map((list) => Math.max(...list) - Math.min(...list));
+    assert.ok(box.side.outer.length === 1 && loop.length === 4, `${angle}: ${loop.length} corners`);
+    // The worm is in the middle of its wheel, so along its shaft the box is as long as the wheel needs.
+    near(size[angle % 180 ? 0 : 1], box.size.width);
+    near(size[angle % 180 ? 1 : 0], angle % 180 ? box.size.height : box.size.length);
+  }
+  assert.ok(!hasFold(PRESETS.worm.build(), layoutTrain(PRESETS.worm.build()).positions));
+  assert.ok(hasFold(beside, layoutTrain(beside).positions));
   // On one line it can have two wheels, and round a corner from each other it cannot.
   const two = (angle) => addGear(PRESETS.worm.build(), 'g1', 'worm', { angle }).model;
   assert.notEqual(across(two(90), 'g1'), null);
@@ -278,6 +298,14 @@ test('it cannot go where its teeth do not fit', () => {
   const both = addGear(PRESETS.worm.build(), 'g1', 'bevel').model;
   assert.ok(!isBevel(both, nodeById(both, 'g1')));
   assert.equal(workOut(both).result.status, 'unique');
+  // A planetary set can only sit on a shaft, whatever it is asked to do.
+  const { model: set, id } = addPlanetary(PRESETS.worm.build(), 'g2');
+  assert.equal(nodeById(setParent(set, id, 'g1', 'worm'), id).link, 'shaft');
+});
+
+test('a find that is not true for a worm is not given for one', () => {
+  const earned = (model) => { const work = workOut(model); return FINDS.filter((f) => ['ratio', 'hunting', 'worm'].includes(f.id) && f.earn({ state: { train: model }, model, result: work.result, strength: work.strength, ratio: 40, events: [] })).map((f) => f.id); };
+  assert.deepEqual(earned(PRESETS.worm.build()), ['worm']);
 });
 
 test('the files and the report say what it is', () => {
@@ -289,7 +317,10 @@ test('the files and the report say what it is', () => {
   for (const n of model.nodes) assert.ok(dimensionRows(geometryOf(model, n), 2).every((r) => Number.isFinite(r.value) && r.from));
   const work = workOut(model);
   const text = JSON.stringify(reportOf(work, {}));
-  assert.ok(/Slope of the thread/.test(text) && /for a worm with 1 thread/.test(text) && /screws itself in/.test(text));
+  assert.ok(/Slope of the thread/.test(text) && /for a worm with 1 thread/.test(text) && /screws itself in/.test(text) && /laid flat/.test(text));
+  const simple = JSON.stringify(reportOf(workOut(PRESETS.worm.build()), {}));
+  assert.ok(/from the middle of Wheel, as you look along the shaft of Worm/.test(JSON.stringify(reportOf(workOut(setSoleDrive(worm({ z: 4 }), 'g2')), {}))));
+  assert.ok(/so the worm lies across/.test(simple) && !/laid flat|dashed line/.test(simple));
   assert.ok(assumptionsOf(model).some(([, value]) => /only in the worm/.test(value)));
   assert.ok(!/undefined|NaN/.test(text));
   assert.ok(work.parts.some((p) => /^worm, module 2, 1 thread, right-hand/.test(p.size)) && work.parts.some((p) => /^worm wheel, module 2, 40 teeth/.test(p.size)));

@@ -22,7 +22,7 @@ import {
   shaftIdOf, sprocketsBeside, scaleTrain, setGroup, updateNode, updateShaft, solveTrain, stepsFromInput, isLoose, turnsWith, bodyOf, parentBodyOf, missesTeeth, isShaped, tipOf, sideOf, mateOf, MODEL_VERSION, wormPush, wheelsOn,
 } from './train.js';
 import { MEMBERS, ringMount, partById, partName, sidesOf, throughOf, torquesOf, buildOf, discGeometry, carrierProblems, sideProblems as setProblems, setStrength, setFix } from './stages.js';
-import { layoutTrain } from './layout.js';
+import { layoutTrain, besideWorm } from './layout.js';
 import { boreProblems, boreOutline, resolveBore, cornersOf, flatsOf, HEX_BARS, HEX_PLAY } from './bore.js';
 import { rimRadius } from './involute.js';
 import { grooveOf } from './gearmath.js';
@@ -540,7 +540,10 @@ export function gearboxOf(model, layout, result = null) {
   const stuck = corner ? blockedEnds({ sides: corner.sides, gears, shafts, ownOf: (s) => spanning(s.gearIds.map(gearOf)) }) : {};
 
   const circles = sets.map((set, k) => [...placesOf(set).map(({ x, y, r }) => ({ x, y, r })), ...bridges(model, set), ...bosses(set, hollow[k])]);
-  const rooms = corner ? corner.sides.map(({ flat, room: { z0, z1 } }) => ({ ...flat, z0, z1 })) : !wrapped ? spans : hollow.map((room, k) => ({
+  // A worm that lies across and its wheels are drawn as they are, so there the box is one rectangle round them all.
+  const drawnWith = (side) => (side.from && besideWorm(model, layout.positions, nodeById(model, side.node)) ? drawnWith(corner.sides.find((s) => s.id === side.from)) : side.id);
+  const drawnOf = (side) => spanning(corner.sides.filter((s) => drawnWith(s) === drawnWith(side)).map((s) => s.flat));
+  const rooms = corner ? corner.sides.map((side) => ({ ...drawnOf(side), z0: side.room.z0, z1: side.room.z1 })) : !wrapped ? spans : hollow.map((room, k) => ({
     ...room, ...grown({ ...spanning(circles[k].map(squareRound)), z0: 0, z1: 0 }, clearance), z0: room.z0, z1: room.z1,
   }));
   const outsides = rooms.map((room) => grown(room, wall));
